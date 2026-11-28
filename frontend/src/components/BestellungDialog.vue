@@ -7,6 +7,7 @@
 import { ref, computed, watch, onBeforeUnmount, defineAsyncComponent } from 'vue';
 import { X, FileUp, AlertTriangle, CheckCircle2, CircleHelp, ShoppingCart, Link2, Columns3, Save, Plus, Trash2, Hash } from '@lucide/vue';
 import PartImage from './PartImage.vue';
+import BestellnrFeld from './BestellnrFeld.vue';
 import NumField from './NumField.vue';
 import SerienFeld from './SerienFeld.vue';
 import CustomerCombobox from './CustomerCombobox.vue';
@@ -296,7 +297,7 @@ function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.
           <div class="min-h-0 min-w-0 space-y-4 overflow-auto px-6 py-5">
             <div class="grid gap-3 md:grid-cols-[1.4fr_1fr_1fr]">
               <div v-if="!auftrag"><CustomerCombobox v-model="kunde" /></div>
-              <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><input v-model="kopf.bestellnr" class="field" placeholder="z. B. 4500012345" @change="neuAbgleichen" /></label>
+              <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="kopf.bestellnr" :kunde-id="kunde" @change="neuAbgleichen" /></label>
               <label class="block"><span class="label mb-1 block">Bestelldatum</span><input v-model="kopf.datum" type="date" class="field" /></label>
             </div>
             <p v-if="vorhanden.length" class="flex items-center gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-sm text-warn"><AlertTriangle :size="15" /> Zu dieser Bestellnummer gibt es schon

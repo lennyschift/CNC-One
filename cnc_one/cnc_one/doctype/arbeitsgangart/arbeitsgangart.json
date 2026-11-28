@@ -7,7 +7,8 @@
   "bezeichnung",
   "typ",
   "aktiv",
-  "serie"
+  "serie",
+  "verfahren"
  ],
  "fields": [
   {
@@ -40,6 +41,12 @@
    "label": "Seriennummern-Arbeitsgang",
    "read_only": 1,
    "description": "Systemart: bringt die Seriennummer an, lässt sich nicht löschen oder umbenennen"
+  },
+  {
+   "fieldname": "verfahren",
+   "fieldtype": "JSON",
+   "label": "Verfahren mit Farben und Schichtdicken",
+   "description": "z. B. bei Oberfläche: [{ name: Eloxieren, farben: [natur, schwarz], schichten: [10 µm, 20 µm] }]; im Arbeitsplan als Auswahl"
   }
  ],
  "links": [],

@@ -75,6 +75,29 @@ def iban_formatiert(iban):
 	return " ".join(s[i:i + 4] for i in range(0, len(s), 4))
 
 
+def iban_kurz(iban):
+	"""IBAN ohne Leerzeichen, groß geschrieben (zum Vergleichen und Speichern)."""
+	return "".join((iban or "").split()).upper()
+
+
+def bank_waehlen(banken, iban=""):
+	"""Die Bank mit dieser IBAN aus den Firmendaten, sonst die erste; None ohne Banken."""
+	gesucht = iban_kurz(iban)
+	return next((b for b in banken or [] if gesucht and iban_kurz(b.get("iban")) == gesucht), None) or ((banken or [None])[0])
+
+
+def zahlungshinweis(bank, nummer="", faellig=None, brutto=None):
+	"""Text unter der Rechnungstabelle: bis wann, auf welches Konto; zweite Zeile die Bankverbindung."""
+	wann = f" bis zum {datum_de(faellig)}" if faellig else ""
+	betrag = f" von {euro(brutto)}" if brutto else ""
+	nr = f" unter Angabe der Rechnungsnummer {nummer}" if nummer else " unter Angabe der Rechnungsnummer"
+	if not bank:
+		return f"Bitte überweisen Sie den Betrag{betrag}{wann}{nr}."
+	zeilen = [f"Bitte überweisen Sie den Betrag{betrag}{wann}{nr} auf folgendes Konto:"]
+	zeilen.append(" · ".join(x for x in (bank.get("bezeichnung"), f"IBAN {iban_formatiert(bank.get('iban'))}", f"BIC {bank['bic']}" if bank.get("bic") else "") if x))
+	return "\n".join(zeilen)
+
+
 def euro(betrag):
 	"""1234.5 -> '1.234,50 €'"""
 	t = f"{(betrag or 0):,.2f}"

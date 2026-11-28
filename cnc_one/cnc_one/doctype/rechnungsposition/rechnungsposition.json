@@ -18,7 +18,8 @@
   "auftragskosten_name",
   "lieferungen",
   "lieferungen_text",
-  "serien_text"
+  "serien_text",
+  "hinweis"
  ],
  "fields": [
   {
@@ -114,6 +115,12 @@
    "fieldname": "serien_text",
    "fieldtype": "Data",
    "label": "Seriennummern"
+  },
+  {
+   "fieldname": "hinweis",
+   "fieldtype": "Small Text",
+   "label": "Hinweis zur Position",
+   "description": "formatierter Text, in der Rechnung unter der Position"
   }
  ],
  "links": [],

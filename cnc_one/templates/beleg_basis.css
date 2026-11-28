@@ -3,9 +3,9 @@ body { font-family: "Inter", "DejaVu Sans", sans-serif; font-size: 8.6pt; line-h
 .block { display: flex; justify-content: space-between; margin-top: 9mm; gap: 12mm; }
 .block > div { flex: 1; }
 .label { font-size: 6.6pt; letter-spacing: 0.8pt; text-transform: uppercase; color: #555; margin-bottom: 1mm; }
-.meta { width: 68mm; flex: none; border-collapse: collapse; }
+.meta { min-width: 68mm; flex: none; border-collapse: collapse; }
 .meta td { border: 0; padding: 0.3mm 0; }
-.meta .k { color: #444; padding-right: 4mm; }
+.meta .k { color: #444; padding-right: 4mm; white-space: nowrap; }
 .meta .v { text-align: right; white-space: nowrap; }
 h1 { font-size: 13pt; margin: 9mm 0 2mm; }
 .einleitung { color: #222; margin-bottom: 4mm; white-space: pre-line; }

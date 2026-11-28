@@ -12,6 +12,9 @@ from cnc_one.logic.lieferung import geliefert_je_position
 from cnc_one.logic.serien import STANDARD_STELLEN, bereich, hoechste
 
 
+EINLEITUNG = "Wir liefern Ihnen folgende Bauteile:"
+
+
 def adresse_zeilen(kunde):
 	"""Lieferadresse des Kunden als Zeilen: Name, Straße, PLZ und Ort, Land."""
 	a = next((x for x in kunde.adressen if x.typ in ("Lieferung", "Rechnung und Lieferung") and x.standard), None) \
@@ -37,6 +40,7 @@ def lieferschein_ui(d, rechnungen=None):
 		"gelieferAm": datum(d.geliefert_am),
 		"kundenbestellnr": d.kundenbestellnr or "",
 		"adresse": [z for z in (d.lieferadresse or "").split("\n") if z],
+		"einleitung": d.einleitung or "",
 		"bemerkung": d.bemerkung or "",
 		"positionen": [
 			{
@@ -48,6 +52,8 @@ def lieferschein_ui(d, rechnungen=None):
 				"serienVon": p.serien_von or None,
 				"serienBis": p.serien_bis or None,
 				"serienStellen": p.serien_stellen or STANDARD_STELLEN,
+				"idx": p.idx,
+				"hinweis": p.get("hinweis") or "",
 			}
 			for p in d.positionen
 		],
@@ -164,6 +170,7 @@ def anlegen(kunde, positionen, bemerkung="", kundenbestellnr="", lieferdatum=Non
 	doc.lieferdatum = lieferdatum or None
 	doc.kundenbestellnr = (kundenbestellnr or "").strip()
 	doc.lieferadresse = "\n".join(adresse_zeilen(k))
+	doc.einleitung = EINLEITUNG
 	doc.bemerkung = (bemerkung or "").strip()
 	bereits = {}
 	for p in positionen:

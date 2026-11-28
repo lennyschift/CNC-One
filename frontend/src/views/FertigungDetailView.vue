@@ -9,6 +9,7 @@ import FertigungCheckliste from '../components/FertigungCheckliste.vue';
 import FertigungMaterial from '../components/FertigungMaterial.vue';
 import FertigungSerien from '../components/FertigungSerien.vue';
 import NumField from '../components/NumField.vue';
+import VerfahrenWahl from '../components/VerfahrenWahl.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import { repo } from '../data/repo.js';
 import { useFertigung } from '../stores/fertigung.js';
@@ -197,6 +198,9 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
                 <button class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-accent-soft hover:text-accent" title="Arbeitsgang entfernen" @click="f.arbeitsgangWeg(fb.id, ag.id)"><Trash2 :size="15" /></button>
               </div>
             </div>
+
+            <!-- Verfahren, Farbe, Schichtdicke (z. B. Oberfläche) -->
+            <VerfahrenWahl :ag="ag" class="mt-3" />
 
             <!-- Hinweis zu diesem Arbeitsgang an diesem Bauteil -->
             <div v-if="agHinweisZeigen(ag)" class="mt-3 flex items-start gap-2 rounded-xl border border-warn/40 bg-warn/5 px-3 py-2">

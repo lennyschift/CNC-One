@@ -7,6 +7,8 @@ import StammDialog from './StammDialog.vue';
 import PartImage from './PartImage.vue';
 import NumField from './NumField.vue';
 import StatusBadge from './StatusBadge.vue';
+import BankWahl from './BankWahl.vue';
+import { useFirma } from '../stores/firma.js';
 import { eur } from '../lib/format.js';
 import { r2 } from '../lib/calc.js';
 import { useRechnung } from '../stores/rechnung.js';
@@ -19,11 +21,19 @@ const SATZ = 19;
 const daten = ref(null);
 const art = ref('gesamt');
 const mengen = reactive({});
-const kopf = reactive({ rechnungsdatum: '', bemerkung: '' });
+const kopf = reactive({ rechnungsdatum: '', bemerkung: '', bankIban: '' });
 const speichert = ref(false);
+// Vorschau des Satzes unter der Rechnungstabelle (Datum und Nummer kommen beim Anlegen bzw. Festschreiben dazu)
+const firma = useFirma();
+const bankText = computed(() => {
+  const b = (firma.firma.banken ?? []).find((x) => x.iban.replace(/\s/g, '') === kopf.bankIban) ?? firma.firma.banken?.[0];
+  if (!b) return '';
+  return `Bitte überweisen Sie den Betrag von ${eur(brutto.value)} bis zum Fälligkeitsdatum unter Angabe der Rechnungsnummer auf folgendes Konto:\n${b.bezeichnung} · IBAN ${b.iban}${b.bic ? ` · BIC ${b.bic}` : ''}`;
+});
 
 onMounted(async () => {
   daten.value = await store.vorschlag(props.auftragId);
+  kopf.bankIban = daten.value?.bankIban ?? '';
   for (const ls of daten.value?.lieferscheine ?? []) for (const p of ls.positionen) mengen[`${ls.id}|${p.auftragPosKey}`] = p.frei;
   // Gibt es noch nichts Geliefertes, bleibt nur die Gesamtrechnung
   if (!daten.value?.lieferscheine.some((l) => l.positionen.some((p) => p.frei > 0))) art.value = 'gesamt';
@@ -64,7 +74,7 @@ const fehler = computed(() => {
 
 async function anlegen() {
   speichert.value = true;
-  const werte = { auftrag: props.auftragId, art: art.value === 'gesamt' ? 'Gesamtrechnung' : 'Teilrechnung', rechnungsdatum: kopf.rechnungsdatum || null, bemerkung: kopf.bemerkung };
+  const werte = { auftrag: props.auftragId, art: art.value === 'gesamt' ? 'Gesamtrechnung' : 'Teilrechnung', rechnungsdatum: kopf.rechnungsdatum || null, bemerkung: kopf.bemerkung, bank_iban: kopf.bankIban };
   if (art.value === 'teil') {
     werte.mengen = lieferscheine.value.flatMap((l) => l.positionen
       .map((x) => ({ lieferschein: l.id, auftragsposition: x.auftragPosKey, menge: Math.floor(Number(mengen[`${l.id}|${x.auftragPosKey}`]) || 0) }))
@@ -137,6 +147,7 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '');
         <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><input v-model="kopf.rechnungsdatum" type="date" class="field" /><span class="mt-1 block text-[11px] text-mute">Beim Festschreiben gilt das Tagesdatum.</span></label>
         <label class="block"><span class="label mb-1 block">Bemerkung (steht auf der Rechnung)</span><input v-model="kopf.bemerkung" class="field" /></label>
       </div>
+      <BankWahl v-model="kopf.bankIban" :text="bankText" />
     </template>
   </StammDialog>
 </template>

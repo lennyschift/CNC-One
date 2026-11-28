@@ -18,13 +18,23 @@ export function planAus(arbeitsgaenge, uid) {
     fremdEinmal: num(a.fremdEinmal),
     anfrageId: a.anfrageId ?? '',
     serie: !!a.serie,
+    verfahren: a.verfahren ?? '',
+    farbe: a.farbe ?? '',
+    schicht: a.schicht ?? '',
   }));
 }
+
+// Verfahren, Farbe und Schichtdicke eines Arbeitsgangs als Zusatz, z. B. „Eloxieren schwarz 20 µm“
+export const agDetail = (ag) => [ag?.verfahren, ag?.farbe, ag?.schicht].map((x) => String(x ?? '').trim()).filter(Boolean).join(' ');
+// Arbeitsgang als Text für Anfragen und Listen: „Oberfläche: Eloxieren schwarz 20 µm“
+export const agText = (ag) => { const d = agDetail(ag); return ag?.name && d ? `${ag.name}: ${d}` : ag?.name || d; };
+// Verfahren der Arbeitsgangart eines Arbeitsgangs (leer, wenn die Art keine hat)
+export const verfahrenDerArt = (arten, name) => (arten ?? []).find((a) => a.name === name)?.verfahren ?? [];
 
 export function leererArbeitsgang(typ, uid, name = '') {
   return {
     id: uid(), name, typ, maschine: '', satz: 0, ruestMin: 0, stueckMin: 0,
-    lieferant: '', fremdProStk: 0, fremdEinmal: 0, anfrageId: '', serie: false,
+    lieferant: '', fremdProStk: 0, fremdEinmal: 0, anfrageId: '', serie: false, verfahren: '', farbe: '', schicht: '',
   };
 }
 
@@ -126,6 +136,7 @@ export function felderVon(fb) {
     arbeitsgaenge: fb.arbeitsgaenge.map((a) => ({
       id: a.id, name: a.name, typ: a.typ, geplantAm: a.geplantAm || '', maschine: a.maschine ?? '', ruestMin: num(a.ruestMin), stueckMin: num(a.stueckMin),
       lieferant: a.lieferant ?? '', bestellung: a.bestellung ?? '', hinweis: a.hinweis ?? '',
+      verfahren: a.verfahren ?? '', farbe: a.farbe ?? '', schicht: a.schicht ?? '',
     })),
   };
 }

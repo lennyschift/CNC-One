@@ -59,6 +59,8 @@ def kunde_voll_ui(d):
 		"leitwegId": d.leitweg_id or "",
 		"lieferantennr": d.lieferantennummer or "",
 		"zahlungszielTage": d.zahlungsziel_tage or 0,
+		"bankIban": d.get("bank_iban") or "",
+		"bestellPraefix": d.get("bestellnr_praefix") or "",
 		"materialZeugnis": d.material_zeugnis or "",
 		"materialPruefungen": [z.strip() for z in (d.material_pruefungen or "").splitlines() if z.strip()],
 		"adressen": [
@@ -86,6 +88,10 @@ def kunde_setzen(doc, d):
 	doc.leitweg_id = _text(d.get("leitwegId"))
 	doc.lieferantennummer = _text(d.get("lieferantennr"))
 	doc.zahlungsziel_tage = max(0, int(d.get("zahlungszielTage") or 0))
+	if "bankIban" in d:
+		doc.bank_iban = "".join(str(d.get("bankIban") or "").split()).upper()[:40]
+	if "bestellPraefix" in d:
+		doc.bestellnr_praefix = _text(d.get("bestellPraefix"))[:40]
 	if "materialZeugnis" in d:
 		doc.material_zeugnis = d.get("materialZeugnis") if d.get("materialZeugnis") in ("2.2", "3.1", "3.2") else ""
 	if "materialPruefungen" in d:

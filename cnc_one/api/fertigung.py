@@ -732,6 +732,9 @@ def felder_speichern(id, felder):
 		if "fremdEinmal" in neu:
 			ag.fremd_einmal = neu.get("fremdEinmal") or 0
 		ag.bestellung = neu.get("bestellung") or ""
+		for feld in ("verfahren", "farbe", "schicht"):
+			if feld in neu:
+				ag.set(feld, str(neu.get(feld) or "").strip()[:140])
 		ag.serie = 1 if ist_serienart(ag.bezeichnung, serienarten) else 0
 		if "hinweis" in neu:
 			text = str(neu.get("hinweis") or "").strip()[:1000]

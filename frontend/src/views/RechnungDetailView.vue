@@ -1,12 +1,16 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
+import { watchDebounced } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert } from '@lucide/vue';
+import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert, PenLine, FileType } from '@lucide/vue';
 import BelegPdf from '../components/BelegPdf.vue';
+import BelegEditor from '../components/BelegEditor.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
 import { belegPdfUrl, pdfDrucken } from '../lib/belegpdf.js';
 import { useUi } from '../stores/ui.js';
 import StatusBadge from '../components/StatusBadge.vue';
+import BestellnrFeld from '../components/BestellnrFeld.vue';
+import BankWahl from '../components/BankWahl.vue';
 import NumField from '../components/NumField.vue';
 import { useRechnung } from '../stores/rechnung.js';
 import { useFirma } from '../stores/firma.js';
@@ -23,14 +27,29 @@ const festgeschrieben = computed(() => ['Offen', 'Teilbezahlt', 'Bezahlt'].inclu
 const mitNummer = computed(() => !!r.value?.nummer && r.value.status !== 'Entwurf');
 const zahlbar = computed(() => ['Offen', 'Teilbezahlt'].includes(r.value?.status));
 
-// ---- Entwurf bearbeiten
-const form = reactive({ rechnungsdatum: '', zahlungszielTage: 0, kundenbestellnr: '', einleitung: '', bemerkung: '' });
-watch(r, (x) => {
+// ---- Entwurf bearbeiten: Einleitung, Hinweise je Position und Bemerkung direkt im Blatt (BelegEditor),
+// Datum, Zahlungsziel, Bestellnummer und Konto rechts; beides wird gleich gespeichert und die Vorschau zeigt es
+const form = reactive({ rechnungsdatum: '', zahlungszielTage: 0, kundenbestellnr: '', bankIban: '' });
+const ausForm = () => JSON.stringify({ ...form, zahlungszielTage: Number(form.zahlungszielTage) || 0 });
+let gespeichert = '';
+watch(() => r.value?.id, () => {
+  const x = r.value;
   if (!x) return;
-  Object.assign(form, { rechnungsdatum: x.rechnungsdatum, zahlungszielTage: x.zahlungszielTage, kundenbestellnr: x.kundenbestellnr, einleitung: x.einleitung, bemerkung: x.bemerkung });
+  Object.assign(form, { rechnungsdatum: x.rechnungsdatum, zahlungszielTage: x.zahlungszielTage, kundenbestellnr: x.kundenbestellnr, bankIban: x.bankIban });
+  gespeichert = ausForm();
 }, { immediate: true });
 const speichert = ref(false);
-async function speichern() { speichert.value = true; await store.speichern(r.value.id, { ...form }); speichert.value = false; }
+watchDebounced(form, async () => {
+  if (r.value?.status !== 'Entwurf' || ausForm() === gespeichert || !form.rechnungsdatum) return;
+  const stand = ausForm();
+  speichert.value = true;
+  if (await store.speichern(r.value.id, { ...form, zahlungszielTage: Number(form.zahlungszielTage) || 0 })) { gespeichert = stand; geladen.value = Date.now(); }
+  speichert.value = false;
+}, { debounce: 600, deep: true });
+// Entwurf: im Blatt bearbeiten oder das PDF ansehen, wie es gedruckt wird
+const ansicht = ref('bearbeiten');
+const editor = ref(null);
+const textGeaendert = ref(0); // nach dem Speichern eines Textes ist das PDF neu zu erzeugen
 
 // zweite Bestätigung bei Aktionen, die sich nicht zurücknehmen lassen
 const frage = ref('');
@@ -64,7 +83,7 @@ const naechsteStufe = computed(() => {
 });
 async function mahnen() { const m = await store.mahnungAnlegen(r.value.id); if (m) router.push(`/mahnungen/${m.id}`); }
 
-const lieferscheine = computed(() => [...new Set((r.value?.positionen ?? []).flatMap((p) => (p.lieferungen ?? []).map((l) => l.lieferschein)))]);
+const lieferscheine = computed(() => r.value?.lieferscheine ?? []);
 // ---- E-Rechnung
 const laedt = ref(false);
 const datei = computed(() => `/api/method/cnc_one.api.erechnung.herunterladen?id=${encodeURIComponent(r.value.id)}`);
@@ -73,17 +92,35 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '');
 // Angezeigt und gedruckt wird das PDF: als Entwurf mit Stempel, festgeschrieben die abgelegte E-Rechnung
 const ui = useUi();
 const geladen = ref(Date.now()); // neu laden, wenn z. B. die Bauteilbilder umgeschaltet werden
-const pdfUrl = computed(() => (r.value ? belegPdfUrl('Rechnung', r.value.id, `${r.value.status}-${r.value.nummer ?? ''}-${r.value.eRechnung?.status ?? ''}-${geladen.value}`) : ''));
+const pdfUrl = computed(() => (r.value ? belegPdfUrl('Rechnung', r.value.id, `${r.value.status}-${r.value.nummer ?? ''}-${r.value.eRechnung?.status ?? ''}-${geladen.value}-${textGeaendert.value}`) : ''));
+const bearbeitbar = computed(() => r.value?.status === 'Entwurf');
 async function drucken() {
+  await editor.value?.alleSpeichern();
   try { await pdfDrucken(pdfUrl.value); } catch (e) { ui.toast(e.message, 'warn'); }
+}
+async function festschreiben() {
+  await editor.value?.alleSpeichern();
+  store.festschreiben(r.value.id);
+}
+function zeigePdf() {
+  editor.value?.alleSpeichern();
+  ansicht.value = 'pdf';
 }
 </script>
 
 <template>
   <div v-if="r" class="mx-auto grid max-w-[1300px] items-start gap-6 xl:grid-cols-[1fr_360px]">
     <div class="min-w-0">
-      <BilderSchalter :doctype="'Rechnung'" :beleg-id="r.id" class="no-print mx-auto mb-3 max-w-[820px] justify-end" @geaendert="geladen = Date.now()" />
-      <BelegPdf :url="pdfUrl" :name="`${r.nummer ? `Rechnung ${r.nummer}` : 'Rechnung Entwurf'}.pdf`" />
+      <div class="no-print mx-auto mb-3 flex max-w-[820px] flex-wrap items-center justify-between gap-2">
+        <div v-if="bearbeitbar" class="inline-flex rounded-xl border border-line bg-surface p-0.5 text-sm">
+          <button class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition" :class="ansicht === 'bearbeiten' ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="ansicht = 'bearbeiten'"><PenLine :size="14" /> Im Blatt bearbeiten</button>
+          <button class="flex items-center gap-1.5 rounded-lg px-3 py-1.5 transition" :class="ansicht === 'pdf' ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="zeigePdf"><FileType :size="14" /> PDF ansehen</button>
+        </div>
+        <span v-else />
+        <BilderSchalter :doctype="'Rechnung'" :beleg-id="r.id" class="justify-end" @geaendert="geladen = Date.now()" />
+      </div>
+      <BelegEditor v-if="bearbeitbar && ansicht === 'bearbeiten'" ref="editor" doctype="Rechnung" :beleg-id="r.id" :stand="String(geladen)" @gespeichert="textGeaendert++" />
+      <BelegPdf v-else :url="pdfUrl" :name="`${r.nummer ? `Rechnung ${r.nummer}` : 'Rechnung Entwurf'}.pdf`" />
     </div>
 
     <aside class="no-print space-y-4 xl:sticky xl:top-0">
@@ -101,7 +138,7 @@ async function drucken() {
 
         <div class="mt-4 space-y-2">
           <template v-if="r.status === 'Entwurf'">
-            <button v-if="darfBuchen" class="btn w-full justify-center" :class="frage === 'fest' ? 'btn-primary' : 'btn-primary'" @click="bestaetigt('fest', () => store.festschreiben(r.id))"><Lock :size="16" /> {{ frage === 'fest' ? 'Wirklich festschreiben?' : 'Festschreiben' }}</button>
+            <button v-if="darfBuchen" class="btn w-full justify-center" :class="frage === 'fest' ? 'btn-primary' : 'btn-primary'" @click="bestaetigt('fest', festschreiben)"><Lock :size="16" /> {{ frage === 'fest' ? 'Wirklich festschreiben?' : 'Festschreiben' }}</button>
             <p v-else class="text-xs text-mute">Festschreiben darf nur die Buchhaltung.</p>
             <p class="text-xs text-mute">Beim Festschreiben bekommt die Rechnung ihre lückenlose Nummer und das heutige Datum. Danach lässt sie sich nur noch stornieren.</p>
             <button class="btn w-full justify-center !text-mute" @click="bestaetigt('weg', verwerfen)"><Trash2 :size="16" /> {{ frage === 'weg' ? 'Wirklich verwerfen?' : 'Entwurf verwerfen' }}</button>
@@ -126,11 +163,10 @@ async function drucken() {
         <div class="grid grid-cols-2 gap-3">
           <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><input v-model="form.rechnungsdatum" type="date" class="field" /></label>
           <NumField v-model="form.zahlungszielTage" label="Zahlungsziel" unit="Tage" :decimals="0" />
-          <label class="col-span-2 block"><span class="label mb-1 block">Bestellnummer des Kunden</span><input v-model="form.kundenbestellnr" class="field" /></label>
-          <label class="col-span-2 block"><span class="label mb-1 block">Einleitungstext</span><textarea v-model="form.einleitung" rows="2" class="field resize-y" /></label>
-          <label class="col-span-2 block"><span class="label mb-1 block">Bemerkung</span><textarea v-model="form.bemerkung" rows="2" class="field resize-y" /></label>
+          <label class="col-span-2 block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="form.kundenbestellnr" :kunde-id="r.kundeId" /></label>
+          <BankWahl v-model="form.bankIban" :text="r.zahlungshinweis" class="col-span-2" />
         </div>
-        <button class="btn mt-3 w-full justify-center" :disabled="speichert" @click="speichern">Angaben speichern</button>
+        <p class="mt-3 text-xs text-mute">{{ speichert ? 'Wird gespeichert …' : 'Änderungen werden gleich gespeichert und im Blatt gezeigt.' }} Einleitung, Hinweise zu den Positionen und Bemerkung schreibst du direkt im Blatt.</p>
       </section>
 
       <!-- Zahlung -->
@@ -184,7 +220,7 @@ async function drucken() {
         <h3 class="mb-2 text-sm font-semibold">Herkunft</h3>
         <ul class="space-y-1 text-sm">
           <li class="flex items-center gap-2"><FileText :size="14" class="text-mute" /> Auftrag <RouterLink :to="`/auftraege/${r.auftragId}`" class="text-accent hover:underline tnum">{{ r.auftragId }}</RouterLink></li>
-          <li v-for="l in lieferscheine" :key="l" class="flex items-center gap-2"><Truck :size="14" class="text-mute" /> Lieferschein <RouterLink :to="`/lieferscheine/${l}`" class="text-accent hover:underline tnum">{{ l }}</RouterLink></li>
+          <li v-for="l in lieferscheine" :key="l.id" class="flex items-center gap-2"><Truck :size="14" class="text-mute" /> Lieferschein <RouterLink :to="`/lieferscheine/${l.id}`" class="text-accent hover:underline tnum">{{ l.id }}</RouterLink><span v-if="l.datum" class="text-xs text-mute">vom {{ de(l.datum) }}</span></li>
         </ul>
         <p v-if="r.inhaltHash" class="mt-3 flex items-start gap-1.5 break-all text-[11px] text-mute"><ShieldCheck :size="13" class="mt-0.5 shrink-0" /> Prüfsumme (SHA-256) {{ r.inhaltHash }}<br />festgeschrieben {{ de(r.festgeschriebenAm) }} von {{ r.festgeschriebenVon }}</p>
       </section>

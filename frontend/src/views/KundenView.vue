@@ -11,6 +11,9 @@ import StammDialog from '../components/StammDialog.vue';
 import Toggle from '../components/Toggle.vue';
 import AngelerntAnzeige from '../components/AngelerntAnzeige.vue';
 import { useStammdaten } from '../stores/stammdaten.js';
+import { useFirma } from '../stores/firma.js';
+
+const firma = useFirma();
 
 const store = useStammdaten();
 const ws = useWerkstoff();
@@ -33,7 +36,7 @@ const vorgefiltert = computed(() => {
 const leerAdresse = () => ({ typ: 'Rechnung und Lieferung', strasse: '', plz: '', ort: '', land: '', standard: false });
 const TELEFON_ARTEN = ['Arbeit', 'Mobil', 'Zentrale', 'Fax', 'Privat', 'Sonstige'];
 const leerKontakt = () => ({ anrede: '', vorname: '', nachname: '', email: '', telefon: '', telefonnummern: [{ art: 'Arbeit', nummer: '' }], rechnungskontakt: false });
-const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, materialZeugnis: '', materialPruefungen: [], telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
+const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', materialZeugnis: '', materialPruefungen: [], telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
 
 const k = ref(null);
 const schwaerzen = ref(null); // Reiter „Zeichnungen“: speichert beim Speichern des Kunden mit
@@ -122,6 +125,16 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
         <label class="block"><span class="label mb-1 block">Leitweg-ID (E-Rechnung)</span><input v-model="k.leitwegId" class="field" /></label>
         <label class="block"><span class="label mb-1 block">Unsere Lieferantennummer beim Kunden</span><input v-model="k.lieferantennr" class="field" /></label>
         <label class="block"><span class="label mb-1 block">Zahlungsziel (Tage)</span><input v-model.number="k.zahlungszielTage" type="number" min="0" class="field" placeholder="leer oder 0 = Standard der Firma" /></label>
+        <label class="block"><span class="label mb-1 block">Überweisung auf Konto</span>
+          <select v-model="k.bankIban" class="field">
+            <option value="">{{ firma.firma.banken[0] ? `Standard (${firma.firma.banken[0].bezeichnung})` : 'Standard' }}</option>
+            <option v-for="b in firma.firma.banken" :key="b.iban" :value="b.iban.replace(/\s/g, '')">{{ b.bezeichnung }} · {{ b.iban }}</option>
+          </select>
+          <span class="mt-1 block text-[11px] text-mute">Vorgabe für Rechnungen an diesen Kunden, in der Rechnung änderbar.</span>
+        </label>
+        <label class="block"><span class="label mb-1 block">Anfang der Bestellnummern</span><input v-model="k.bestellPraefix" class="field tnum" placeholder="z. B. 60000" />
+          <span class="mt-1 block text-[11px] text-mute">Steht beim Eintragen einer Bestellnummer dieses Kunden schon im Feld.</span>
+        </label>
       </div>
       <section>
         <div class="mb-2 flex items-center justify-between"><h3 class="flex items-center gap-2 text-sm font-semibold"><Phone :size="15" class="text-accent" /> Telefon der Firma</h3><button type="button" class="btn !py-1 !text-xs" @click="nummerDazu(k.telefonnummern, 'Zentrale')"><Plus :size="13" /> Nummer</button></div>

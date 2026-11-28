@@ -6,6 +6,7 @@ import { pdfjs } from '../lib/pdf.js';
 import { textAusSeite } from '../lib/zeichnungText.js';
 import { bestellungLesen } from '../lib/bestellung.js';
 import PartImage from './PartImage.vue';
+import BestellnrFeld from './BestellnrFeld.vue';
 import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import ArbeitsplanEditor from './ArbeitsplanEditor.vue';
@@ -175,7 +176,7 @@ async function anlegen() {
 
           <div class="min-h-0 flex-1 space-y-3 overflow-auto px-6 py-5">
             <div class="flex flex-wrap items-end gap-3">
-              <label class="block w-full max-w-sm"><span class="label mb-1 block">Bestellnummer des Kunden</span><input v-model="bestellnr.wert" class="field" placeholder="z. B. PO-48211" /></label>
+              <label class="block w-full max-w-sm"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="bestellnr.wert" :kunde-id="kundeId" platzhalter="z. B. PO-48211" /></label>
               <label class="btn cursor-pointer" title="Mengen, Termine und Bestellnummer aus dem PDF übernehmen; nach dem Anlegen wird die Bestellung mit dem Auftrag abgeglichen"
                 @dragover.prevent @drop.prevent.stop="bestellungGewaehlt($event.dataTransfer?.files?.[0])">
                 <Loader v-if="liest" :size="15" class="animate-spin" /><FileUp v-else :size="15" /> {{ bestellPdf ? bestellPdf.name : 'Bestellung des Kunden (PDF)' }}

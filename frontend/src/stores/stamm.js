@@ -90,7 +90,7 @@ export const useStamm = defineStore('stamm', () => {
     return !!a;
   }
   async function artSpeichern(art) {
-    return sicher(() => call('cnc_one.api.stamm.art_speichern', { name: art.name, typ: art.typ, id: art.id }));
+    return sicher(() => call('cnc_one.api.stamm.art_speichern', { name: art.name, typ: art.typ, id: art.id, verfahren: art.verfahren ?? [] }));
   }
   async function artLoeschen(id) {
     if (await sicher(() => call('cnc_one.api.stamm.art_loeschen', { id }))) arten.value = arten.value.filter((a) => a.id !== id);

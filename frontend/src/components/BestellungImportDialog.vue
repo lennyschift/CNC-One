@@ -8,6 +8,7 @@
 import { ref, computed } from 'vue';
 import { X, FileUp, Loader, AlertTriangle, FileText, Box, CheckCircle2, History, Sparkles, PackageCheck, ShoppingCart, Trash2 } from '@lucide/vue';
 import PartImage from './PartImage.vue';
+import BestellnrFeld from './BestellnrFeld.vue';
 import CustomerCombobox from './CustomerCombobox.vue';
 import { call } from '../data/api.js';
 import { pdfjs } from '../lib/pdf.js';
@@ -163,7 +164,7 @@ const de = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('de-DE
             <template v-if="bestellPdf">
               <div class="grid gap-3 md:grid-cols-[minmax(240px,1.3fr)_1fr_1fr_1fr]">
                 <CustomerCombobox :model-value="kunde" @update:model-value="kundeGeaendert" />
-                <label class="block"><span class="label mb-1 block">Bestellnummer</span><input v-model="kopf.bestellnr" class="field" /></label>
+                <label class="block"><span class="label mb-1 block">Bestellnummer</span><BestellnrFeld v-model="kopf.bestellnr" :kunde-id="kunde" platzhalter="" /></label>
                 <label class="block"><span class="label mb-1 block">Bestelldatum</span><input v-model="kopf.datum" type="date" class="field" /></label>
                 <div class="text-xs text-mute"><span class="label mb-1 block">Bestellung</span><span class="inline-flex items-center gap-1"><FileText :size="13" class="text-accent" /> {{ bestellPdf.name }}</span><div v-if="kopf.liefertermin">Liefertermin {{ de(kopf.liefertermin) }}</div></div>
               </div>

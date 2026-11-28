@@ -1,0 +1,137 @@
+{
+ "actions": [],
+ "creation": "2026-10-18 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "aktiv",
+  "sb_server",
+  "benutzer",
+  "passwort",
+  "verschluesselung",
+  "imap_server",
+  "imap_port",
+  "postfach_ordner",
+  "abholen_ab",
+  "sb_stand",
+  "letzter_abruf",
+  "letzter_fehler"
+ ],
+ "fields": [
+  {
+   "fieldname": "aktiv",
+   "fieldtype": "Check",
+   "label": "Rechnungen automatisch abholen",
+   "description": "Alle 5 Minuten; jede Mail mit PDF- oder XML-Anhang wird als Eingangsrechnung angelegt"
+  },
+  {
+   "fieldname": "sb_server",
+   "fieldtype": "Section Break",
+   "label": "Postfach"
+  },
+  {
+   "fieldname": "benutzer",
+   "fieldtype": "Data",
+   "label": "Benutzer (E-Mail-Adresse)",
+   "description": "z. B. rechnung@cnc-hohenstein.de"
+  },
+  {
+   "fieldname": "passwort",
+   "fieldtype": "Password",
+   "label": "Passwort"
+  },
+  {
+   "fieldname": "verschluesselung",
+   "fieldtype": "Select",
+   "label": "Verschlüsselung",
+   "options": "SSL/TLS\nSTARTTLS\nOhne (nur Test)",
+   "default": "SSL/TLS"
+  },
+  {
+   "fieldname": "imap_server",
+   "fieldtype": "Data",
+   "label": "IMAP-Server",
+   "default": "imap.ionos.de"
+  },
+  {
+   "fieldname": "imap_port",
+   "fieldtype": "Int",
+   "label": "IMAP-Port",
+   "default": "993"
+  },
+  {
+   "fieldname": "postfach_ordner",
+   "fieldtype": "Data",
+   "label": "Ordner im Postfach",
+   "default": "INBOX"
+  },
+  {
+   "fieldname": "abholen_ab",
+   "fieldtype": "Date",
+   "label": "Mails ab",
+   "description": "Ältere Mails werden nicht geholt"
+  },
+  {
+   "fieldname": "sb_stand",
+   "fieldtype": "Section Break",
+   "label": "Stand"
+  },
+  {
+   "fieldname": "letzter_abruf",
+   "fieldtype": "Datetime",
+   "label": "Letzter Abruf",
+   "read_only": 1
+  },
+  {
+   "fieldname": "letzter_fehler",
+   "fieldtype": "Small Text",
+   "label": "Letzter Fehler",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-18 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Rechnungspostfach",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "read": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "icon": "receipt",
+ "issingle": 1
+}

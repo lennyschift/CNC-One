@@ -12,16 +12,18 @@ from cnc_one.api.angebot import _bild, mit_bildern
 from cnc_one.api.bauteil import vorschau
 from cnc_one.api.firma import firma_ui
 from cnc_one.api.stamm import nur_cnc
-from cnc_one.logic import briefbogen, pdf
+from cnc_one.logic import briefbogen, pdf, richtext
 from cnc_one.logic.serien import formatiert
 
 
-def _vorlage(name, kontext):
+def _vorlage(name, kontext, bearbeiten=False):
 	from cnc_one.api.erechnung import _de, _eur
 
 	from cnc_one.logic import vorlagen
 
-	return frappe.render_template(vorlagen.lesen(name), {**kontext, "de": _de, "eur": _eur, "rahmen": briefbogen.rahmen(kontext["f"])})
+	return frappe.render_template(vorlagen.lesen(name), {
+		**kontext, "de": _de, "eur": _eur, "rahmen": briefbogen.rahmen(kontext["f"]), **richtext.vorlagen_kontext(bearbeiten),
+	})
 
 
 def _ablegen(doctype, doc, dateiname, offen, erzeugen, neu=False):
@@ -49,7 +51,7 @@ def _serien(p):
 	return von if von == bis else f"{von} – {bis}"
 
 
-def lieferschein_pdf_erzeugen(doc):
+def lieferschein_html(doc, bearbeiten=False):
 	from cnc_one.api.lieferschein import lieferschein_ui
 
 	l = lieferschein_ui(doc, {})
@@ -67,7 +69,12 @@ def lieferschein_pdf_erzeugen(doc):
 	html = _vorlage("lieferschein_pdf.html", {
 		"l": l, "f": firma, "auftraege": auftraege, "datum": doc.geliefert_am or doc.lieferdatum or getdate(doc.creation),
 		"stempel": "STORNIERT" if doc.status == "Storniert" else "",
-	})
+	}, bearbeiten)
+	return html, firma
+
+
+def lieferschein_pdf_erzeugen(doc):
+	html, firma = lieferschein_html(doc)
 	return pdf.pdf_a3(html, titel=f"Lieferschein {doc.name}", autor=firma.get("firmenname", ""))
 
 
@@ -214,6 +221,66 @@ def bilder(doctype, id, an=None, neu_erzeugen=0):
 	elif doctype == "Lieferschein" and doc.status != "Bereit":
 		lieferschein_pdf_ablegen(doc, neu=True)
 	return _bilder_stand(doc)
+
+
+# ----------------------------------------------------------------- Bearbeiten in der Vorschau
+# Offene Belege lassen sich direkt im Blatt beschriften: Einleitung, Hinweis je Position, Bemerkung (formatiert).
+BEARBEITBAR = {"Rechnung": "Entwurf", "Lieferschein": "Bereit"}
+FELDER = ("einleitung", "bemerkung")
+
+
+def _bearbeitbar(doc):
+	return BEARBEITBAR.get(doc.doctype) == doc.status
+
+
+@frappe.whitelist(methods=["POST"])
+def vorschau_html(doctype, id):
+	"""Der Beleg als HTML für die Vorschau in der App (dieselbe Vorlage wie das PDF). Offen: mit den bearbeitbaren Stellen.
+	{ html, bearbeitbar }"""
+	nur_cnc()
+	if doctype not in BEARBEITBAR:
+		frappe.throw(_("Für {0} gibt es hier keine Vorschau.").format(doctype))
+	doc = frappe.get_doc(doctype, id)
+	doc.check_permission("read")
+	bearbeitbar = _bearbeitbar(doc) and frappe.has_permission(doctype, "write", doc)
+	if doctype == "Rechnung":
+		from cnc_one.api import erechnung
+		from cnc_one.api.rechnung import lieferungen_auffrischen
+
+		# was seit dem Anlegen geliefert wurde, gleich zeigen
+		if bearbeitbar and lieferungen_auffrischen(doc):
+			doc.save()
+		html = erechnung._html(doc, erechnung._firma(doc), bearbeiten=bearbeitbar)
+	else:
+		html, _f = lieferschein_html(doc, bearbeiten=bearbeitbar)
+	return {"html": richtext.fuer_browser(html), "bearbeitbar": bearbeitbar}
+
+
+@frappe.whitelist(methods=["POST"])
+def text_speichern(doctype, id, feld, html=""):
+	"""Einen Text aus der Vorschau speichern: `feld` ist einleitung, bemerkung oder pos:<Zeile> (Hinweis zur Position).
+	Gespeichert wird bereinigtes HTML (fett, kursiv, Größe, Farbe). { feld, html }"""
+	nur_cnc()
+	if doctype not in BEARBEITBAR:
+		frappe.throw(_("{0} lässt sich hier nicht bearbeiten.").format(doctype))
+	doc = frappe.get_doc(doctype, id)
+	doc.check_permission("write")
+	if not _bearbeitbar(doc):
+		frappe.throw(_("Nur ein Rechnungsentwurf lässt sich ändern.") if doctype == "Rechnung" else _("Ein gelieferter oder stornierter Lieferschein lässt sich nicht mehr ändern."))
+	if len(html or "") > 4 * richtext.MAX_LAENGE:
+		frappe.throw(_("Der Text ist zu lang."))
+	wert = richtext.bereinigen(html)
+	if feld in FELDER:
+		doc.set(feld, wert)
+	elif (feld or "").startswith("pos:"):
+		zeile = next((p for p in doc.positionen if str(p.idx) == feld[4:]), None)
+		if not zeile:
+			frappe.throw(_("Diese Position gibt es nicht."))
+		zeile.hinweis = wert
+	else:
+		frappe.throw(_("Unbekanntes Feld {0}.").format(feld))
+	doc.save()
+	return {"feld": feld, "html": wert}
 
 
 # ----------------------------------------------------------------- Abruf

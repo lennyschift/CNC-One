@@ -5,6 +5,7 @@ import { ref, computed, onMounted } from 'vue';
 import { Mail, PlugZap, RefreshCw, Check, AlertTriangle, KeyRound, X, Plus } from '@lucide/vue';
 import StammNav from '../components/StammNav.vue';
 import Toggle from '../components/Toggle.vue';
+import RechnungspostfachKarte from '../components/RechnungspostfachKarte.vue';
 import { call } from '../data/api.js';
 import { benutzer } from '../data/repo.js';
 import { useUi } from '../stores/ui.js';
@@ -196,5 +197,6 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
         <p v-if="test" class="w-full rounded-xl px-3 py-2 text-sm" :class="test.ok ? 'bg-ok/10 text-ok' : 'bg-warn/10 text-warn'">{{ test.text }}</p>
       </section>
     </form>
+    <RechnungspostfachKarte v-if="darf && e" class="mt-4" />
   </div>
 </template>

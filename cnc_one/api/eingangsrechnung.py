@@ -14,6 +14,7 @@ from cnc_one.logic.daten import datum, iso
 from cnc_one.logic.kalkulation import num, r2
 
 STATUS = ("Neu", "Geprüft", "Bezahlt", "Abgelehnt")
+HINWEIS_OHNE_LIEFERANT = "ist noch kein Lieferant"  # Hinweis beim Einlesen; entfällt, sobald ein Lieferant zugeordnet ist
 FELDER = {
 	"lieferantId": "lieferant", "lieferantName": "lieferant_name", "lieferantUstId": "lieferant_ust_id", "rechnungsnr": "rechnungsnr",
 	"rechnungsdatum": "rechnungsdatum", "faelligAm": "faellig_am", "art": "art", "netto": "netto", "steuer": "steuer", "brutto": "brutto",
@@ -27,9 +28,11 @@ def er_ui(d, kurz=False):
 		"lieferantUstId": d.lieferant_ust_id or "", "rechnungsnr": d.rechnungsnr or "", "rechnungsdatum": datum(d.rechnungsdatum),
 		"faelligAm": datum(d.faellig_am), "art": d.art or "Rechnung", "netto": d.netto or 0, "steuer": d.steuer or 0, "brutto": d.brutto or 0,
 		"waehrung": d.waehrung or "EUR", "iban": d.iban or "", "bestellreferenz": d.bestellreferenz or "", "mailId": d.mail or "",
-		"pdf": d.pdf_datei or "", "xml": d.xml_datei or "", "hinweise": [x for x in (d.pruefhinweise or "").splitlines() if x.strip()],
+		"pdf": d.pdf_datei or "", "xml": d.xml_datei or "", "hinweise": [x for x in (d.pruefhinweise or "").splitlines() if x.strip() and not (d.lieferant and HINWEIS_OHNE_LIEFERANT in x)],
 		"bemerkung": d.bemerkung or "", "geprueftVon": d.geprueft_von or "", "geprueftAm": iso(d.geprueft_am) if d.geprueft_am else "",
 		"erstellt": iso(d.creation),
+		# Rechnungssteller laut Rechnung, solange kein Lieferant zugeordnet ist: Vorschlag zum Anlegen
+		"lieferantDaten": (_daten(d.lieferant_daten) or None) if not d.lieferant else None,
 	}
 	if not kurz:
 		out["positionen"] = [
@@ -141,7 +144,8 @@ def aus_datei(file_url, mail=""):
 			frappe.throw(_("Nur PDF- oder XML-Rechnungen lassen sich übernehmen."))
 		fmt = "PDF"
 	absender = frappe.db.get_value("Mail Anfrage", mail, "von_email") if mail else ""
-	doc, hinweis = logik.anlegen(fmt, xml, pdf_url=file_url if fmt in ("ZUGFeRD", "PDF") else "", xml_url=file_url if fmt == "XRechnung" else "", mail=mail or None, absender=absender or "")
+	doc, hinweis = logik.anlegen(fmt, xml, pdf_url=file_url if fmt in ("ZUGFeRD", "PDF") else "", xml_url=file_url if fmt == "XRechnung" else "", mail=mail or None, absender=absender or "",
+		pdf_daten=inhalt if fmt == "PDF" else None)
 	if not doc:
 		frappe.throw(hinweis)
 	if mail and frappe.db.exists("Mail Anfrage", mail):
@@ -149,6 +153,49 @@ def aus_datei(file_url, mail=""):
 		if not doc.lieferant and frappe.db.get_value("Mail Anfrage", mail, "lieferant"):
 			doc.db_set("lieferant", frappe.db.get_value("Mail Anfrage", mail, "lieferant"))
 	return {"rechnung": er_ui(frappe.get_doc("Eingangsrechnung", doc.name)), "hinweis": hinweis}
+
+
+def _daten(wert):
+	if not wert:
+		return {}
+	try:
+		return frappe.parse_json(wert) if isinstance(wert, str) else dict(wert)
+	except Exception:
+		return {}
+
+
+@frappe.whitelist(methods=["POST"])
+def lieferant_anlegen(id, daten):
+	"""Legt den Rechnungssteller als neuen Lieferanten an (Vorschlag aus der Rechnung, in der Oberfläche geprüft) und ordnet
+	ihn der Rechnung zu, dazu weiteren neuen Rechnungen desselben Rechnungsstellers ohne Lieferant."""
+	nur_cnc()
+	daten = frappe.parse_json(daten) if isinstance(daten, str) else (daten or {})
+	d = _geladen(id)
+	if d.lieferant:
+		frappe.throw(_("Die Rechnung hat schon einen Lieferanten."))
+	name = (daten.get("name") or "").strip()
+	if not name:
+		frappe.throw(_("Bitte den Namen des Lieferanten eintragen."))
+	if frappe.db.exists("Lieferant", name):
+		frappe.throw(_("Den Lieferanten {0} gibt es schon; bitte in der Liste auswählen.").format(name))
+	t = lambda k, n=140: str(daten.get(k) or "").strip()[:n]
+	adresse = "\n".join(x for x in (t("strasse"), " ".join(x for x in (t("plz", 20), t("ort")) if x), t("land", 10) if t("land", 10) not in ("", "DE") else "") if x)
+	email = t("email").lower()
+	absender = (frappe.db.get_value("Mail Anfrage", d.mail, "von_email") or "").lower() if d.mail else ""
+	l = frappe.get_doc({
+		"doctype": "Lieferant", "lieferantenname": name, "leistung": t("leistung"), "email": email or None, "telefon": t("telefon"),
+		"adresse": adresse, "ust_id": t("ust_id", 40).replace(" ", "").upper(), "aktiv": 1,
+		"weitere_emails": absender if absender and absender != email else "",
+	})
+	l.insert()
+	ust = l.ust_id
+	alte = d.lieferant_name
+	for n in frappe.get_all("Eingangsrechnung", filters={"lieferant": ["is", "not set"], "status": "Neu"}, fields=["name", "lieferant_name", "lieferant_ust_id"]):
+		if n.name == d.name or (ust and logik._ust(n.lieferant_ust_id) == logik._ust(ust)) or (alte and n.lieferant_name == alte):
+			frappe.db.set_value("Eingangsrechnung", n.name, {"lieferant": l.name, "lieferant_name": l.name})
+	if not d.iban and t("iban", 40):
+		frappe.db.set_value("Eingangsrechnung", d.name, "iban", t("iban", 40).replace(" ", "").upper())
+	return {"rechnung": er_ui(frappe.get_doc("Eingangsrechnung", d.name)), "lieferant": {"id": l.name, "name": l.name}}
 
 
 @frappe.whitelist(methods=["POST"])

@@ -6,6 +6,7 @@ import { ref, reactive, computed, onMounted } from 'vue';
 import { Plus, Trash2, Hash, AlertTriangle, Search } from '@lucide/vue';
 import StammDialog from './StammDialog.vue';
 import PartImage from './PartImage.vue';
+import BestellnrFeld from './BestellnrFeld.vue';
 import NumField from './NumField.vue';
 import CustomerCombobox from './CustomerCombobox.vue';
 import SerienFeld from './SerienFeld.vue';
@@ -136,7 +137,7 @@ async function anlegen() {
 
       <div class="grid gap-3 sm:grid-cols-3">
         <label class="block"><span class="label mb-1 block">Lieferdatum</span><input v-model="kopf.lieferdatum" type="date" class="field" /></label>
-        <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><input v-model="kopf.kundenbestellnr" class="field" /></label>
+        <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="kopf.kundenbestellnr" :kunde-id="kundeId" /></label>
         <label class="block"><span class="label mb-1 block">Bemerkung</span><input v-model="kopf.bemerkung" class="field" /></label>
       </div>
 

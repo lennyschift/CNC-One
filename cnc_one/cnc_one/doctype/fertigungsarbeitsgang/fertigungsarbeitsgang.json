@@ -24,6 +24,9 @@
   "bestellung",
   "serie",
   "hinweis",
+  "verfahren",
+  "farbe",
+  "schicht",
   "geplant_am",
   "ist_ruest_min",
   "ist_bearb_min",
@@ -150,6 +153,22 @@
    "fieldname": "hinweis",
    "fieldtype": "Small Text",
    "label": "Hinweis für die Fertigung"
+  },
+  {
+   "fieldname": "verfahren",
+   "fieldtype": "Data",
+   "label": "Verfahren",
+   "description": "z. B. Eloxieren, Hartcoatieren (aus der Arbeitsgangart)"
+  },
+  {
+   "fieldname": "farbe",
+   "fieldtype": "Data",
+   "label": "Farbe"
+  },
+  {
+   "fieldname": "schicht",
+   "fieldtype": "Data",
+   "label": "Schichtdicke"
   },
   {
    "fieldname": "geplant_am",

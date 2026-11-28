@@ -148,6 +148,14 @@ def _cii(b):
 		"brutto": _zahl(_x(summe, "GrandTotalAmount")),
 		"iban": _x(sett, "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID"),
 		"positionen": positionen,
+		"lieferant_daten": {
+			"name": _x(seller, "Name"), "strasse": _x(seller, "PostalTradeAddress/LineOne"), "plz": _x(seller, "PostalTradeAddress/PostcodeCode"),
+			"ort": _x(seller, "PostalTradeAddress/CityName"), "land": _x(seller, "PostalTradeAddress/CountryID") or "DE", "ust_id": ust,
+			"email": _x(seller, "URIUniversalCommunication/URIID") or _x(seller, "DefinedTradeContact/EmailURIUniversalCommunication/URIID"),
+			"telefon": _x(seller, "DefinedTradeContact/TelephoneUniversalCommunication/CompleteNumber"), "web": "",
+			"iban": _x(sett, "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID"),
+			"bic": _x(sett, "SpecifiedTradeSettlementPaymentMeans/PayeeSpecifiedCreditorFinancialInstitution/BICID"),
+		},
 	}
 
 
@@ -182,6 +190,14 @@ def _ubl(b):
 		"brutto": _zahl(_x(summe, "TaxInclusiveAmount")) or _zahl(_x(summe, "PayableAmount")),
 		"iban": _x(b, "PaymentMeans/PayeeFinancialAccount/ID"),
 		"positionen": positionen,
+		"lieferant_daten": {
+			"name": _x(party, "PartyLegalEntity/RegistrationName") or _x(party, "PartyName/Name"), "strasse": _x(party, "PostalAddress/StreetName"),
+			"plz": _x(party, "PostalAddress/PostalZone"), "ort": _x(party, "PostalAddress/CityName"),
+			"land": _x(party, "PostalAddress/Country/IdentificationCode") or "DE", "ust_id": _x(party, "PartyTaxScheme/CompanyID"),
+			"email": _x(party, "Contact/ElectronicMail") or (_x(party, "EndpointID") if "@" in _x(party, "EndpointID") else ""),
+			"telefon": _x(party, "Contact/Telephone"), "web": "",
+			"iban": _x(b, "PaymentMeans/PayeeFinancialAccount/ID"), "bic": _x(b, "PaymentMeans/PayeeFinancialAccount/FinancialInstitutionBranch/ID"),
+		},
 	}
 
 
@@ -231,12 +247,41 @@ def doppelt(lieferant, lieferant_name, rechnungsnr):
 	return frappe.db.get_value("Eingangsrechnung", filters, "name")
 
 
-def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", freemail=()):
-	"""Legt eine Eingangsrechnung an (Status Neu). Mit `xml` werden die Angaben gelesen; ohne (PDF-Rechnung) bleibt sie zum
-	Ausfüllen. Liefert (doc, hinweis); eine schon vorhandene Rechnung wird nicht doppelt angelegt (doc ist dann None)."""
+def eigene_angaben():
+	"""Unsere Angaben als Rechnungsempfänger, die beim Lesen einer PDF-Rechnung nicht zum Rechnungssteller gehören."""
+	from cnc_one.api.firma import firma_ui
+
+	f = firma_ui()
+	s = frappe.get_single("Mail Einstellungen")
+	adressen = [f.get("email"), s.get("benutzer"), frappe.db.get_single_value("Rechnungspostfach", "benutzer") or ""]
+	return {
+		"namen": [x for x in (f.get("firmenname"), " ".join(x for x in (f.get("firmenname"), f.get("rechtsform")) if x)) if x],
+		"ibans": [b["iban"] for b in f.get("banken") or []], "ust": [f.get("ustId")] if f.get("ustId") else [],
+		"plz": [f.get("plz")] if f.get("plz") else [], "domains": sorted({a.rsplit("@", 1)[-1].lower() for a in adressen if a and "@" in a}),
+	}
+
+
+def aus_pdf(pdf_daten):
+	"""Angaben einer PDF-Rechnung ohne XML aus dem Text (Heuristik) oder {}."""
+	from cnc_one.logic import rechnungstext
+
+	text = rechnungstext.pdf_text(pdf_daten) if pdf_daten else ""
+	if len(text.strip()) < 40:
+		return {}
+	return rechnungstext.lesen(text, eigene_angaben())
+
+
+def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", freemail=(), pdf_daten=None):
+	"""Legt eine Eingangsrechnung an (Status Neu). Mit `xml` werden die Angaben gelesen; eine PDF-Rechnung ohne XML wird aus
+	dem Text vorausgefüllt (`pdf_daten`) und von Hand geprüft. Liefert (doc, hinweis); eine schon vorhandene Rechnung wird
+	nicht doppelt angelegt (doc ist dann None)."""
 	daten, hinweise = {}, []
 	if xml:
 		daten = lesen(xml)
+	elif pdf_daten:
+		daten = aus_pdf(pdf_daten)
+		if daten:
+			hinweise.append(_("PDF-Rechnung ohne E-Rechnungsdaten: Angaben aus dem Text gelesen, bitte prüfen."))
 	lieferant = lieferant_finden(daten.get("lieferant_ust_id"), daten.get("email") or absender, daten.get("lieferant_name"), freemail) if daten else (
 		lieferant_finden("", absender, "", freemail) if absender else None)
 	vorhanden = doppelt(lieferant, daten.get("lieferant_name"), daten.get("rechnungsnr"))
@@ -244,7 +289,7 @@ def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", fr
 		return None, _("Rechnung {0} gibt es schon ({1}).").format(daten.get("rechnungsnr"), vorhanden)
 	if daten and not lieferant:
 		hinweise.append(_("Rechnungssteller {0} ist noch kein Lieferant.").format(daten.get("lieferant_name") or "?"))
-	if daten:
+	if daten and xml:
 		summe = round(sum(p["betrag"] for p in daten["positionen"]), 2)
 		if daten["positionen"] and abs(summe - daten["netto"]) > 0.02:
 			hinweise.append(_("Summe der Positionen ({0}) weicht vom Nettobetrag ({1}) ab, z. B. wegen Zu- oder Abschlägen.").format(summe, daten["netto"]))
@@ -253,8 +298,11 @@ def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", fr
 	doc = frappe.get_doc({
 		"doctype": "Eingangsrechnung", "status": "Neu", "format": format, "lieferant": lieferant,
 		**{k: daten.get(k) for k in ("lieferant_name", "lieferant_ust_id", "rechnungsnr", "rechnungsdatum", "faellig_am", "art", "netto", "steuer", "brutto", "waehrung", "iban", "bestellreferenz") if daten.get(k) not in (None, "")},
-		"lieferant_name": daten.get("lieferant_name") or (frappe.db.get_value("Lieferant", lieferant, "lieferantenname") if lieferant else ""),
+		# bei PDF-Rechnungen ist der gelesene Name nur geraten: ist der Lieferant bekannt, gilt sein Name
+		"lieferant_name": (frappe.db.get_value("Lieferant", lieferant, "lieferantenname") if lieferant and not xml else daten.get("lieferant_name"))
+		or (frappe.db.get_value("Lieferant", lieferant, "lieferantenname") if lieferant else ""),
 		"mail": mail, "pdf_datei": pdf_url, "xml_datei": xml_url, "pruefhinweise": "\n".join(hinweise),
+		"lieferant_daten": frappe.as_json(daten.get("lieferant_daten")) if daten.get("lieferant_daten") and not lieferant else None,
 	})
 	for p in daten.get("positionen") or []:
 		doc.append("positionen", p)

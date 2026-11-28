@@ -10,6 +10,7 @@ import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import RohmaterialKarte from './RohmaterialKarte.vue';
 import FremdAngebote from './FremdAngebote.vue';
+import VerfahrenWahl from './VerfahrenWahl.vue';
 import { eur, zahl } from '../lib/format.js';
 import { kostenTabelle, festerPreis, hatPlan, materialProStueck, ruestKosten } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
@@ -210,6 +211,7 @@ function bedarfText(menge) {
                     <select class="field min-w-0 flex-1 !py-1 !text-xs" :value="ag.maschine" @change="maschineWechsel(ag, $event.target.value)"><option value="">Maschine (optional) …</option><option v-for="m in maschinenFuerAg(ag)" :key="m.name" :value="m.name">{{ m.name }}</option></select>
                     <NumField v-model="ag.satz" unit="€/h" class="mikro w-[84px] shrink-0" :class="ag.ruestDirekt && ag.stueckDirekt ? 'opacity-50' : ''" />
                   </div>
+                  <VerfahrenWahl :ag="ag" klein class="mt-1.5 pl-7" />
                   <p v-if="stamm.istSerienart(ag.name)" class="mt-1 flex items-center gap-1 pl-7 text-[11px] text-accent"><Hash :size="11" /> bringt die Seriennummern an</p>
                 </div>
                 <div v-for="sp in SPALTEN" :key="sp.art">
@@ -249,6 +251,7 @@ function bedarfText(menge) {
                       <button type="button" :class="ag.typ === 'fremd' ? 'aktiv' : ''" title="Extern (Fremdvergabe)" @click="typSetzen(ag, 'fremd')">extern</button>
                     </span>
                   </div>
+                  <VerfahrenWahl :ag="ag" klein class="mt-1.5 pl-7" />
                   <div class="mt-1.5 pl-7">
                     <select v-model="ag.lieferant" class="field !py-1 !text-xs"><option value="">Lieferant …</option><option v-for="l in lieferanten" :key="l.id" :value="l.name">{{ l.name }}</option></select>
                   </div>

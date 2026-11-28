@@ -13,7 +13,8 @@
   "auftragsposition_key",
   "serien_von",
   "serien_bis",
-  "serien_stellen"
+  "serien_stellen",
+  "hinweis"
  ],
  "fields": [
   {
@@ -76,6 +77,12 @@
    "fieldname": "serien_stellen",
    "fieldtype": "Int",
    "label": "Stellen der Seriennummer"
+  },
+  {
+   "fieldname": "hinweis",
+   "fieldtype": "Small Text",
+   "label": "Hinweis zur Position",
+   "description": "formatierter Text, im Lieferschein unter der Position"
   }
  ],
  "links": [],

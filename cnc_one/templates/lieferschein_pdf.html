@@ -7,8 +7,12 @@
 <style>
 {{ rahmen.css | safe }}
   .menge { white-space: nowrap; font-weight: bold; font-size: 9.5pt; }
-  .bemerkung { margin-top: 5mm; border-top: 0.4pt solid #e2e2e2; padding-top: 3mm; color: #555; white-space: pre-line; }
-  .unterschrift { margin-top: 16mm; display: flex; gap: 14mm; break-inside: avoid; }
+  .hinweis { margin-top: 0.8mm; color: #222; }
+  .bemerkung { margin-top: 5mm; border-top: 0.4pt solid #e2e2e2; padding-top: 3mm; color: #333; break-inside: avoid; }
+  /* Unterschriften unten auf der letzten Seite: der Platzhalter hält dort Raum frei (sonst rutschen sie auf eine neue Seite),
+     die Linien selbst stehen am unteren Rand des Inhaltsbereichs über dem Fuß */
+  .unterschrift-platz { height: 28mm; break-inside: avoid; }
+  .unterschrift { position: absolute; bottom: 6mm; left: 0; right: 0; display: flex; gap: 14mm; }
   .unterschrift > div { flex: 1; border-top: 0.6pt solid #999; padding-top: 1mm; font-size: 7pt; color: #777; }
 </style>
 </head>
@@ -31,7 +35,7 @@
 </div>
 
 <h1>Lieferschein</h1>
-<div class="einleitung">Wir liefern Ihnen folgende Bauteile:</div>
+{% if l.einleitung or bearbeiten %}<div class="einleitung"{{ feld('einleitung', 'Einleitungstext …') }}>{{ rt(l.einleitung) }}</div>{% endif %}
 
 {% for p in l.positionen %}
 <div class="pos">
@@ -41,12 +45,14 @@
     <div class="zeile"><div class="name">{{ p.teil.name }}</div><div class="menge">{{ p.menge }} Stk</div></div>
     {% if p.angaben %}<div class="klein">{{ p.angaben }}</div>{% endif %}
     {% if p.serien %}<div style="margin-top:0.6mm">Seriennummern <strong>{{ p.serien }}</strong></div>{% endif %}
+    {% if p.hinweis or bearbeiten %}<div class="hinweis"{{ feld('pos:' ~ p.idx, 'Hinweis zu dieser Position …') }}>{{ rt(p.hinweis) }}</div>{% endif %}
   </div>
 </div>
 {% endfor %}
 
-{% if l.bemerkung %}<div class="bemerkung">{{ l.bemerkung }}</div>{% endif %}
+{% if l.bemerkung or bearbeiten %}<div class="bemerkung"{{ feld('bemerkung', 'Allgemeine Hinweise zur Lieferung …') }}>{{ rt(l.bemerkung) }}</div>{% endif %}
 
+<div class="unterschrift-platz"></div>
 <div class="unterschrift">
   <div>Datum, Unterschrift Warenausgang</div>
   <div>Datum, Unterschrift Empfänger</div>

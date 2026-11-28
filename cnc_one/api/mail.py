@@ -407,6 +407,79 @@ def verbindung_testen():
 	return {"ok": True, "passend": passend}
 
 
+# ----------------------------------------------------------------- Rechnungspostfach
+RP_PFLEGE = (*MAIL_PFLEGE, "CNC Buchhaltung")
+RP_FELDER = {"benutzer": "benutzer", "verschluesselung": "verschluesselung", "imapServer": "imap_server", "imapPort": "imap_port", "postfachOrdner": "postfach_ordner"}
+
+
+def rechnungspostfach_ui(s=None):
+	s = s or mail.rechnungspostfach()
+	out = {ui: s.get(feld) for ui, feld in RP_FELDER.items()}
+	out.update(
+		aktiv=bool(s.aktiv), abholenAb=str(s.abholen_ab or ""), passwortGesetzt=bool(s.get_password("passwort", raise_exception=False)),
+		letzterAbruf=_iso(s.letzter_abruf), letzterFehler=s.letzter_fehler or "",
+	)
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def rechnungspostfach():
+	frappe.only_for(RP_PFLEGE)
+	return rechnungspostfach_ui()
+
+
+@frappe.whitelist(methods=["POST"])
+def rechnungspostfach_speichern(daten):
+	"""Zugang zum Rechnungspostfach. Das Passwort nur, wenn eines eingegeben wurde; es wird nie zurückgegeben."""
+	frappe.only_for(RP_PFLEGE)
+	if isinstance(daten, str):
+		daten = frappe.parse_json(daten)
+	s = mail.rechnungspostfach()
+	for ui, feld in RP_FELDER.items():
+		if ui in daten:
+			wert = daten[ui]
+			s.set(feld, (int(wert or 0) or None) if feld == "imap_port" else ((wert or "").strip() or None if isinstance(wert, str) else wert))
+	if "aktiv" in daten:
+		s.aktiv = 1 if daten["aktiv"] else 0
+	if "abholenAb" in daten:
+		s.abholen_ab = daten["abholenAb"] or None
+	if daten.get("passwort"):
+		s.passwort = daten["passwort"]
+	haupt = (mail.einstellungen().benutzer or "").strip().lower()
+	if s.benutzer and haupt and s.benutzer.strip().lower() == haupt:
+		frappe.throw(_("Das Rechnungspostfach muss ein anderes Postfach sein als das für Anfragen."))
+	s.save()
+	return rechnungspostfach_ui(s)
+
+
+@frappe.whitelist(methods=["POST"])
+def rechnungspostfach_testen():
+	"""Meldet sich am Rechnungspostfach an und öffnet den Ordner (nur lesend). Liefert die Zahl der Mails seit „Mails ab“."""
+	frappe.only_for(RP_PFLEGE)
+	s = mail.rechnungspostfach()
+	m = mail.imap_verbinden(s)
+	try:
+		typ, _a = m.select(mail.ordnername(s.postfach_ordner or "INBOX"), readonly=True)
+		if typ != "OK":
+			frappe.throw(_("Den Ordner {0} gibt es im Postfach nicht.").format(s.postfach_ordner or "INBOX"))
+		_t, daten = m.uid("SEARCH", "SINCE", mail._imap_datum(s.abholen_ab or frappe.utils.add_days(frappe.utils.today(), -60)))
+		anzahl = len((daten[0] or b"").split())
+	finally:
+		try:
+			m.logout()
+		except Exception:
+			pass
+	return {"ok": True, "mails": anzahl}
+
+
+@frappe.whitelist(methods=["POST"])
+def rechnungspostfach_abrufen():
+	"""Jetzt abholen (auch wenn das automatische Abholen aus ist)."""
+	frappe.only_for(RP_PFLEGE)
+	neu = mail.rechnungen_abholen()
+	return {"neu": neu, "postfach": rechnungspostfach_ui()}
+
+
 # ----------------------------------------------------------------- Angebot per Mail
 STANDARD_VORLAGE = (
 	"{anrede},\n\nvielen Dank für Ihre Anfrage{anfrage}. Anbei erhalten Sie unser Angebot {angebot}.\n\n"

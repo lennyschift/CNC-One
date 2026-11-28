@@ -20,7 +20,10 @@
   "fremd_einmal",
   "anfrage",
   "serie",
-  "hinweis"
+  "hinweis",
+  "verfahren",
+  "farbe",
+  "schicht"
  ],
  "fields": [
   {
@@ -126,6 +129,22 @@
    "fieldtype": "Small Text",
    "label": "Hinweis für die Fertigung",
    "description": "Was bei diesem Arbeitsgang an diesem Bauteil zu beachten ist"
+  },
+  {
+   "fieldname": "verfahren",
+   "fieldtype": "Data",
+   "label": "Verfahren",
+   "description": "z. B. Eloxieren, Hartcoatieren (aus der Arbeitsgangart)"
+  },
+  {
+   "fieldname": "farbe",
+   "fieldtype": "Data",
+   "label": "Farbe"
+  },
+  {
+   "fieldname": "schicht",
+   "fieldtype": "Data",
+   "label": "Schichtdicke"
   }
  ],
  "links": [],

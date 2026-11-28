@@ -27,6 +27,7 @@
   "pdf_datei",
   "xml_datei",
   "pruefhinweise",
+  "lieferant_daten",
   "bemerkung",
   "geprueft_von",
   "geprueft_am"
@@ -172,6 +173,13 @@
    "fieldtype": "Small Text",
    "label": "Hinweise beim Einlesen",
    "read_only": 1
+  },
+  {
+   "fieldname": "lieferant_daten",
+   "fieldtype": "JSON",
+   "label": "Rechnungssteller laut Rechnung",
+   "read_only": 1,
+   "description": "Name, Anschrift, USt-IdNr., E-Mail, Telefon, IBAN: Vorschlag für einen neuen Lieferanten"
   },
   {
    "fieldname": "bemerkung",

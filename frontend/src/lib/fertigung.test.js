@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { planAus, felderVon, leererArbeitsgang, produziert, fortschritt, ueberproduktion, nachzuholen, fremdGebucht, nochNichtGesendet, arbeitsgangStatus, autoStatus, restMinuten, lasten, tageBis, checkOffen, checkStand, startPruefen, materialFehlt, wirdFertig, entnahmeRechnen, entnahmeVorschlag } from './fertigung.js';
+import { agText, agDetail, verfahrenDerArt, planAus, felderVon, leererArbeitsgang, produziert, fortschritt, ueberproduktion, nachzuholen, fremdGebucht, nochNichtGesendet, arbeitsgangStatus, autoStatus, restMinuten, lasten, tageBis, checkOffen, checkStand, startPruefen, materialFehlt, wirdFertig, entnahmeRechnen, entnahmeVorschlag } from './fertigung.js';
 
 const ag = (extra = {}) => ({ id: 'a', name: 'Fertigen', typ: 'intern', maschine: 'CTX400', ruestMin: 30, stueckMin: 2, status: 'Offen', gebucht: 0, lieferant: '', fremdStatus: '', ...extra });
 const fb = (extra = {}) => ({ id: 'f', menge: 10, status: 'Offen', termin: '', arbeitsgaenge: [ag()], ...extra });
@@ -12,8 +12,19 @@ describe('Arbeitsplan und Arbeitsgänge', () => {
   it('Plan wird ohne Buchungsstand zurückgespeichert', () => {
     const ags = plan.map((p) => ({ ...p, id: 'neu', planId: p.id, gebucht: 7 }));
     const p = planAus(ags, () => 'q');
-    expect(p[0]).toEqual({ id: 'p1', name: 'Drehen', typ: 'intern', maschine: 'CTX400', satz: 88, ruestMin: 45, stueckMin: 2.5, lieferant: '', fremdProStk: 0, fremdEinmal: 0, anfrageId: '', serie: false });
+    expect(p[0]).toEqual({ id: 'p1', name: 'Drehen', typ: 'intern', maschine: 'CTX400', satz: 88, ruestMin: 45, stueckMin: 2.5, lieferant: '', fremdProStk: 0, fremdEinmal: 0, anfrageId: '', serie: false, verfahren: '', farbe: '', schicht: '' });
     expect(p[0]).not.toHaveProperty('gebucht');
+  });
+  it('Verfahren, Farbe und Schichtdicke als Text', () => {
+    const ag = { name: 'Oberfläche', verfahren: 'Eloxieren', farbe: 'schwarz', schicht: '20 µm' };
+    expect(agDetail(ag)).toBe('Eloxieren schwarz 20 µm');
+    expect(agText(ag)).toBe('Oberfläche: Eloxieren schwarz 20 µm');
+    expect(agText({ name: 'Fräsen' })).toBe('Fräsen');
+    expect(agText({ name: 'Oberfläche', verfahren: 'Brünieren', farbe: '', schicht: ' ' })).toBe('Oberfläche: Brünieren');
+    const arten = [{ name: 'Oberfläche', verfahren: [{ name: 'Eloxieren', farben: ['schwarz'], schichten: [] }] }, { name: 'Fräsen' }];
+    expect(verfahrenDerArt(arten, 'Oberfläche')).toHaveLength(1);
+    expect(verfahrenDerArt(arten, 'Fräsen')).toEqual([]);
+    expect(verfahrenDerArt(arten, 'Gibt es nicht')).toEqual([]);
   });
   it('neuer Arbeitsgang ist leer und hat einen Typ', () => {
     expect(leererArbeitsgang('fremd', () => 'n')).toMatchObject({ id: 'n', typ: 'fremd', name: '' });
@@ -81,7 +92,7 @@ describe('bearbeitbare Felder', () => {
   it('enthalten keinen Buchungsstand', () => {
     const f = felderVon(fb({ prioritaet: 'Hoch', termin: '2026-12-01', rohmaterial: { charge: 'A' }, notizen: { pruefmasse: 'ok' }, arbeitsgaenge: [ag({ gebucht: 7, status: 'Läuft' })] }));
     expect(f).toMatchObject({ prioritaet: 'Hoch', termin: '2026-12-01', rohmaterial: { charge: 'A' }, notizen: { pruefmasse: 'ok' } });
-    expect(f.arbeitsgaenge[0]).toEqual({ id: 'a', name: 'Fertigen', typ: 'intern', geplantAm: '', maschine: 'CTX400', ruestMin: 30, stueckMin: 2, lieferant: '', bestellung: '', hinweis: '' });
+    expect(f.arbeitsgaenge[0]).toEqual({ id: 'a', name: 'Fertigen', typ: 'intern', geplantAm: '', maschine: 'CTX400', ruestMin: 30, stueckMin: 2, lieferant: '', bestellung: '', hinweis: '', verfahren: '', farbe: '', schicht: '' });
   });
   it('sind gleich, solange nichts geändert wird', () => {
     const x = fb({ rohmaterial: {}, notizen: {} });

@@ -5,10 +5,11 @@ from frappe.tests import IntegrationTestCase, UnitTestCase
 from frappe.utils import add_days, today
 
 from cnc_one.api import angebot, auftrag, bauteil, firma, lieferschein, mahnung, rechnung
-from cnc_one.logic.rechnung import euro, faellig_am, iban_gueltig, inhalt_hash, mahntext, naechste_mahnstufe, summen, zuteilen
+from cnc_one.logic.rechnung import bank_waehlen, euro, faellig_am, iban_gueltig, inhalt_hash, mahntext, naechste_mahnstufe, summen, zahlungshinweis, zuteilen
 from cnc_one.tests.test_angebot import teil
 
 PLAN = [{"id": "p1", "name": "Drehen", "typ": "intern"}]
+HEUTE = frappe.utils.getdate(today()).strftime("%d.%m.%Y")
 SPARKASSE = "DE64 6225 0030 0005 4437 72"
 VR = "DE50 6229 0110 0502 1440 09"
 
@@ -42,6 +43,17 @@ class TestRechnungLogik(UnitTestCase):
 		a = inhalt_hash({"x": 1, "y": [1, 2]})
 		self.assertEqual(a, inhalt_hash({"y": [1, 2], "x": 1}))
 		self.assertNotEqual(a, inhalt_hash({"x": 2, "y": [1, 2]}))
+
+	def test_bank_und_zahlungshinweis(self):
+		banken = [{"bezeichnung": "Sparkasse SHA", "iban": SPARKASSE, "bic": "SOLADES1SHA"}, {"bezeichnung": "VR Bank SHA", "iban": VR, "bic": ""}]
+		self.assertEqual(bank_waehlen(banken, VR.replace(" ", ""))["bezeichnung"], "VR Bank SHA")
+		self.assertEqual(bank_waehlen(banken, "")["bezeichnung"], "Sparkasse SHA")  # Standard: die erste
+		self.assertEqual(bank_waehlen(banken, "DE00 0000")["bezeichnung"], "Sparkasse SHA")
+		self.assertIsNone(bank_waehlen([], VR))
+		t = zahlungshinweis(banken[1], "RE-2026-0007", "2026-12-15", 309.4)
+		self.assertEqual(t.splitlines()[0], "Bitte überweisen Sie den Betrag von 309,40 € bis zum 15.12.2026 unter Angabe der Rechnungsnummer RE-2026-0007 auf folgendes Konto:")
+		self.assertEqual(t.splitlines()[1], f"VR Bank SHA · IBAN {VR}")
+		self.assertIn("BIC SOLADES1SHA", zahlungshinweis(banken[0]))
 
 	def test_euro_und_mahntext(self):
 		self.assertEqual(euro(1234.5), "1.234,50 €")
@@ -113,7 +125,7 @@ class TestRechnung(IntegrationTestCase):
 		auf = self.auftrag(10, serien=True, serienStart=1)
 		l1, l2 = self.liefern(auf, 4), self.liefern(auf, 6)
 		p = self.gesamt(auf)["positionen"][0]
-		self.assertEqual(p["lieferungenText"], f"Geliefert mit {l1['id']} (4 Stk), {l2['id']} (6 Stk)")
+		self.assertEqual(p["lieferungenText"], f"Geliefert mit {l1['id']} vom {HEUTE} (4 Stk), {l2['id']} vom {HEUTE} (6 Stk)")
 		self.assertEqual(p["lieferungen"], [{"lieferschein": l1["id"], "menge": 4}, {"lieferschein": l2["id"], "menge": 6}])
 		self.assertEqual(p["serienText"], "0001–0004, 0005–0010")
 
@@ -121,7 +133,7 @@ class TestRechnung(IntegrationTestCase):
 		auf = self.auftrag(10)
 		l1 = self.liefern(auf, 4)
 		p = self.gesamt(auf)["positionen"][0]
-		self.assertEqual(p["lieferungenText"], f"Geliefert mit {l1['id']} (4 Stk) · noch nicht geliefert: 6 Stk")
+		self.assertEqual(p["lieferungenText"], f"Geliefert mit {l1['id']} vom {HEUTE} (4 Stk) · noch nicht geliefert: 6 Stk")
 		self.assertEqual(self.gesamt(self.auftrag(5, nr="ZZ-R2"))["positionen"][0]["lieferungenText"], "Noch nicht geliefert")
 
 	# ------------------------------------------------------------- Teilrechnung
@@ -131,7 +143,7 @@ class TestRechnung(IntegrationTestCase):
 		r = self.teil_re(auf, (l1["id"], 3))
 		self.assertEqual(r["art"], "Teilrechnung")
 		p = r["positionen"][0]
-		self.assertEqual((p["menge"], p["netto"], p["lieferungenText"]), (3, 42.0, f"Geliefert mit {l1['id']} (3 Stk)"))
+		self.assertEqual((p["menge"], p["netto"], p["lieferungenText"]), (3, 42.0, f"Geliefert mit {l1['id']} vom {HEUTE} (3 Stk)"))
 		# Sonderkosten kommen vollständig in die erste Rechnung
 		self.assertEqual([x["art"] for x in r["positionen"]], ["Bauteil", "Sonderkosten", "Sonderkosten"])
 		self.assertEqual(r["netto"], 162.0)
@@ -183,6 +195,24 @@ class TestRechnung(IntegrationTestCase):
 		self.assertTrue(all(k["inRechnung"] for k in p["kosten"]))
 		self.assertEqual(v["lieferscheine"][0]["positionen"][0], {"auftragPosKey": p["key"], "menge": 4, "berechnet": 3, "frei": 1})
 
+	def test_konto_vom_kunden_und_in_der_rechnung_waehlbar(self):
+		frappe.db.set_value("Kunde", self.kunde, "bank_iban", VR.replace(" ", ""))
+		auf = self.auftrag(10)
+		self.assertEqual(rechnung.vorschlag(auf["id"])["bankIban"], VR.replace(" ", ""))
+		r = self.gesamt(auf)
+		self.assertEqual(r["bankIban"], VR.replace(" ", ""))
+		self.assertIn(VR, r["zahlungshinweis"])  # schon im Entwurf als Vorschau
+		r = rechnung.speichern(r["id"], {"bankIban": SPARKASSE})
+		self.assertEqual(r["bankIban"], SPARKASSE.replace(" ", ""))
+		with self.assertRaises(frappe.ValidationError):
+			rechnung.speichern(r["id"], {"bankIban": "DE02120300000000202051"})
+		fest = rechnung.festschreiben(r["id"])
+		self.assertIn(SPARKASSE, fest["zahlungshinweis"])
+		self.assertNotIn(VR, fest["zahlungshinweis"])
+		# beim Anlegen direkt gewählt
+		r2 = self.gesamt(self.auftrag(5, nr="ZZ-R3"), bank_iban=SPARKASSE)
+		self.assertEqual(r2["bankIban"], SPARKASSE.replace(" ", ""))
+
 	# ------------------------------------------------------------- Festschreiben
 	def test_festschreiben_vergibt_lueckenlose_nummern_und_sperrt(self):
 		a1, a2 = self.auftrag(10), self.auftrag(5, nr="ZZ-R2")
@@ -194,9 +224,10 @@ class TestRechnung(IntegrationTestCase):
 		self.assertEqual(r1["faelligAm"], str(add_days(today(), 30)))
 		self.assertEqual(len(r1["inhaltHash"]), 64)
 		self.assertEqual(r1["firma"]["firmenname"], "ZZ Firma")
-		self.assertIn(SPARKASSE, r1["zahlungshinweis"])
-		self.assertIn(VR, r1["zahlungshinweis"])
+		self.assertIn(SPARKASSE, r1["zahlungshinweis"])  # ohne Vorgabe am Kunden die erste Bank
+		self.assertNotIn(VR, r1["zahlungshinweis"])
 		self.assertIn(r1["nummer"], r1["zahlungshinweis"])
+		self.assertIn("bis zum", r1["zahlungshinweis"])
 		# unveränderlich
 		doc = frappe.get_doc("Rechnung", r1["id"])
 		doc.bemerkung = "geändert"

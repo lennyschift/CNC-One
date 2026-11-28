@@ -12,7 +12,7 @@ from frappe import _
 from cnc_one.api.firma import firma_ui
 from cnc_one.api.rechnung import BUCHHALTUNG, FESTGESCHRIEBEN, kaeufer_felder, rechnung_ui
 from cnc_one.api.stamm import nur_cnc
-from cnc_one.logic import briefbogen, erechnung, pdf
+from cnc_one.logic import briefbogen, erechnung, pdf, richtext
 from cnc_one.logic.kalkulation import r2
 
 STATUS_ZUGFERD = "ZUGFeRD"
@@ -72,6 +72,10 @@ def _hinweis(p):
 	teile = [p.lieferungen_text] if p.lieferungen_text else []
 	if p.serien_text:
 		teile.append(f"Seriennummern {p.serien_text}")
+	if p.get("hinweis"):
+		from cnc_one.logic.richtext import klartext
+
+		teile.append(" ".join(klartext(p.hinweis).split()))
 	return " · ".join(teile)
 
 
@@ -101,7 +105,9 @@ def daten_aus_rechnung(doc, firma=None):
 	"""Das Eingabe-Dictionary für `logic.erechnung` aus einer (festgeschriebenen) Rechnung."""
 	firma = firma or _firma(doc)
 	storno = doc.art == "Storno"
-	bank = firma["banken"][0] if firma.get("banken") else {}
+	from cnc_one.logic.rechnung import bank_waehlen
+
+	bank = bank_waehlen(firma.get("banken"), doc.get("bank_iban")) or {}
 	vorgaenger = None
 	if storno and doc.storno_zu:
 		v = frappe.db.get_value("Rechnung", doc.storno_zu, ["rechnungsnummer", "rechnungsdatum"], as_dict=True)
@@ -151,7 +157,7 @@ def _zuschlaege_markieren(positionen):
 					frueher.pop("positionssumme", None)
 
 
-def _html(doc, firma):
+def _html(doc, firma, bearbeiten=False):
 	from cnc_one.api.angebot import _bild, mit_bildern
 	from cnc_one.api.bauteil import vorschau
 
@@ -166,6 +172,7 @@ def _html(doc, firma):
 		"r": r, "f": firma, "storno": storno, "de": _de, "eur": _eur, "rahmen": briefbogen.rahmen(firma),
 		"leistung": von if von == bis else f"{von} – {bis}" if von and bis else "",
 		"vorgaenger_nummer": frappe.db.get_value("Rechnung", doc.storno_zu, "rechnungsnummer") if doc.storno_zu else "",
+		**richtext.vorlagen_kontext(bearbeiten),
 	}
 	from cnc_one.logic import vorlagen
 

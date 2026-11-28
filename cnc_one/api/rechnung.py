@@ -2,6 +2,7 @@
 über ausgewählte Mengen aus Lieferscheinen. Sonderkosten kommen vollständig in die erste Rechnung."""
 
 import json
+import re
 
 import frappe
 from frappe import _
@@ -14,7 +15,7 @@ from cnc_one.logic import abrechnung, erechnung, nummernkreis
 from cnc_one.logic.daten import datum, iso
 from cnc_one.logic.kalkulation import r2
 from cnc_one.logic.lieferung import geliefert_je_position
-from cnc_one.logic.rechnung import STEUERSATZ_STANDARD, faellig_am, iban_formatiert, inhalt_hash, summen, tage_ueberfaellig, zeilenbetrag, zuteilen
+from cnc_one.logic.rechnung import STEUERSATZ_STANDARD, bank_waehlen, faellig_am, iban_formatiert, iban_kurz, inhalt_hash, summen, tage_ueberfaellig, zahlungshinweis, zeilenbetrag, zuteilen
 from cnc_one.logic.serien import STANDARD_STELLEN, formatiert
 
 BUCHHALTUNG = ("CNC Admin", "CNC Buchhaltung", "System Manager")
@@ -26,10 +27,50 @@ def _zahlung_ui(z):
 	return {"id": z.name, "betrag": z.betrag or 0, "datum": datum(z.datum), "referenz": z.referenz or "", "konto": z.konto or "", "storniert": bool(z.storniert), "stornoGrund": z.storno_grund or "", "benutzer": z.benutzer or ""}
 
 
+def _refs(p):
+	"""Lieferscheine einer Rechnungsposition: [{ lieferschein, menge }]."""
+	return json.loads(p.lieferungen) if p.lieferungen and isinstance(p.lieferungen, str) else list(p.lieferungen or [])
+
+
+def _datum_de(wert):
+	return getdate(wert).strftime("%d.%m.%Y") if wert else ""
+
+
+def _ls_daten(namen):
+	"""{ Lieferschein: Datum } – geliefert am, sonst das geplante Lieferdatum, sonst angelegt."""
+	namen = list(dict.fromkeys(n for n in namen if n))
+	if not namen:
+		return {}
+	return {r.name: _ls_datum(r) for r in frappe.get_all("Lieferschein", filters={"name": ["in", namen]}, fields=["name", "lieferdatum", "geliefert_am", "creation"])}
+
+
+def _mit_datum(text, daten):
+	"""„Geliefert mit LS-2026-0024 (10 Stk)“ → „Geliefert mit LS-2026-0024 vom 28.11.2026 (10 Stk)“ (Entwürfe von früher)."""
+	def ersetzen(m):
+		return f"{m.group(1)} vom {_datum_de(daten[m.group(1)])}" if daten.get(m.group(1)) else m.group(1)
+
+	return re.sub(r"(LS-\d{4}-\d+)(?! vom)", ersetzen, text or "")
+
+
+def _lieferungen_text(refs, rest, daten):
+	"""„Geliefert mit LS-2026-0024 vom 28.11.2026 (10 Stk)“ bzw. „Noch nicht geliefert“, dazu der ungelieferte Rest."""
+	teile = []
+	for x in refs:
+		ls = x["lieferschein"]
+		vom = f" vom {_datum_de(daten[ls])}" if daten.get(ls) else ""
+		teile.append(f"{ls}{vom} ({x['menge']} Stk)")
+	text = ("Geliefert mit " + ", ".join(teile)) if teile else "Noch nicht geliefert"
+	if teile and rest:
+		text += f" · noch nicht geliefert: {rest} Stk"
+	return text
+
+
 def rechnung_ui(d):
 	zahlungen = frappe.get_all("Zahlung", filters={"rechnung": d.name}, fields=["*"], order_by="datum asc, creation asc")
 	mahnungen = frappe.get_all("Mahnung", filters={"rechnung": d.name}, fields=["name", "stufe", "status", "datum", "frist_bis"], order_by="creation asc")
 	offen_status = d.status in ("Offen", "Teilbezahlt")
+	ls_daten = _ls_daten([x["lieferschein"] for p in d.positionen for x in _refs(p)])
+	entwurf = d.status == "Entwurf"
 	return {
 		"id": d.name,
 		"nummer": d.rechnungsnummer or "",
@@ -51,7 +92,8 @@ def rechnung_ui(d):
 		"leitwegId": d.leitweg_id or "",
 		"einleitung": d.einleitung or "",
 		"bemerkung": d.bemerkung or "",
-		"zahlungshinweis": d.zahlungshinweis or "",
+		"zahlungshinweis": d.zahlungshinweis or (_zahlungshinweis(firma_ui(), "", d) if d.status == "Entwurf" else ""),
+		"bankIban": iban_kurz(d.get("bank_iban")),
 		"fusstext": d.fusstext or "",
 		"firma": json.loads(d.firma_snapshot) if d.firma_snapshot and isinstance(d.firma_snapshot, str) else (d.firma_snapshot or (firma_ui() if d.status == "Entwurf" else None)),
 		"steuersatz": d.steuersatz or 0,
@@ -69,11 +111,14 @@ def rechnung_ui(d):
 					"bestellposition": (frappe.db.get_value("Auftragsposition", {"parent": d.auftrag, "position_key": p.auftragsposition_key}, "bestellposition") or "") if d.auftrag and p.auftragsposition_key else ""},
 				"bezeichnung": p.bezeichnung or "", "menge": p.menge, "einheit": p.einheit or "Stk", "einzelpreis": p.einzelpreis or 0, "netto": p.netto or 0,
 				"auftragPosKey": p.auftragsposition_key or "", "auftragskosten": p.auftragskosten_name or "",
-				"lieferungen": json.loads(p.lieferungen) if p.lieferungen and isinstance(p.lieferungen, str) else (p.lieferungen or []),
-				"lieferungenText": p.lieferungen_text or "", "serienText": p.serien_text or "",
+				"lieferungen": _refs(p),
+				# im Entwurf mit Datum der Lieferung; festgeschrieben genau wie festgeschrieben
+				"lieferungenText": _mit_datum(p.lieferungen_text, ls_daten) if entwurf else (p.lieferungen_text or ""), "serienText": p.serien_text or "",
+				"idx": p.idx, "hinweis": p.get("hinweis") or "",
 			}
 			for p in d.positionen
 		],
+		"lieferscheine": [{"id": ls, "datum": datum(t)} for ls, t in sorted(ls_daten.items(), key=lambda x: (getdate(x[1]), x[0]))],
 		"zahlungen": [_zahlung_ui(z) for z in zahlungen],
 		"mahnungen": [{"id": m.name, "stufe": m.stufe, "status": m.status, "datum": datum(m.datum), "fristBis": datum(m.frist_bis)} for m in mahnungen],
 	}
@@ -135,6 +180,8 @@ def vorschlag(auftrag):
 	return {
 		"auftragId": auf.name, "kundeId": auf.kunde, "kundeName": auf.kunde_name,
 		"positionen": positionen, "lieferscheine": list(lieferscheine.values()),
+		# Konto für die Überweisung: Vorgabe des Kunden, sonst die erste Bank
+		"bankIban": iban_kurz((bank_waehlen(firma_ui()["banken"], frappe.db.get_value("Kunde", auf.kunde, "bank_iban")) or {}).get("iban")),
 	}
 
 
@@ -181,7 +228,7 @@ def _serien_text(von, bis, stellen, schon, menge):
 
 
 @frappe.whitelist(methods=["POST"])
-def anlegen(auftrag, art, mengen=None, rechnungsdatum=None, bemerkung=""):
+def anlegen(auftrag, art, mengen=None, rechnungsdatum=None, bemerkung="", bank_iban=""):
 	"""Legt einen Rechnungsentwurf aus einem Auftrag an.
 
 	art "Gesamtrechnung": alles, was noch nicht berechnet ist (Bestellmenge minus schon berechnet).
@@ -258,6 +305,7 @@ def anlegen(auftrag, art, mengen=None, rechnungsdatum=None, bemerkung=""):
 	doc.update(kaeufer_felder(kunde))
 	doc.einleitung = firma["rechnungText"]
 	doc.bemerkung = (bemerkung or "").strip()
+	doc.bank_iban = iban_kurz((bank_waehlen(firma["banken"], bank_iban or kunde.get("bank_iban")) or {}).get("iban"))
 	schluessel, satz = _steuer()
 	doc.steuerschluessel = schluessel
 	doc.steuersatz = satz
@@ -272,11 +320,8 @@ def anlegen(auftrag, art, mengen=None, rechnungsdatum=None, bemerkung=""):
 		refs = wahl[p.position_key]
 		menge = sum(n for _ls, n in refs) if art == "Teilrechnung" else (p.menge - berechnet.get(p.position_key, {}).get("menge", 0))
 		lieferungen = [{"lieferschein": ls, "menge": n} for ls, n in refs]
-		teile = [f"{ls} ({n} Stk)" for ls, n in refs]
 		rest = rest_ungeliefert.get(p.position_key, 0)
-		text = ("Geliefert mit " + ", ".join(teile)) if teile else "Noch nicht geliefert"
-		if teile and rest:
-			text += f" · noch nicht geliefert: {rest} Stk"
+		text = _lieferungen_text(lieferungen, rest, {ls: frei[(ls, p.position_key)]["datum"] for ls, _n in refs})
 		serien = []
 		for ls, n in refs:
 			f = frei[(ls, p.position_key)]
@@ -319,6 +364,58 @@ def _geladen(id):
 	return doc
 
 
+def lieferungen_auffrischen(doc):
+	"""Gesamtrechnung im Entwurf: was seit dem Anlegen geliefert wurde, den Positionen zuordnen (Lieferschein mit Datum,
+	Seriennummern, Leistungsdatum). So zeigt die Rechnung, wann und womit die Teile verschickt wurden. True, wenn sich etwas änderte."""
+	if doc.art != "Gesamtrechnung" or doc.status != "Entwurf":
+		return False
+	je_ls = abrechnung.berechnet_je_lieferscheinposition(doc.auftrag)  # enthält diesen Entwurf schon
+	frei = {}
+	for r in _lieferstand(doc.auftrag):
+		k = (r.lieferschein, r.pos_key)
+		f = frei.setdefault(k, {"frei": 0, "schon": je_ls.get(k, 0), "von": r.serien_von, "bis": r.serien_bis, "stellen": r.serien_stellen or STANDARD_STELLEN, "datum": _ls_datum(r)})
+		f["frei"] += r.menge
+	for f in frei.values():
+		f["frei"] = max(0, f["frei"] - f["schon"])
+	daten = {ls: f["datum"] for (ls, _k), f in frei.items()}
+	geaendert = False
+	tage = []
+	for p in doc.positionen:
+		if p.art != "Bauteil":
+			continue
+		refs = _refs(p)
+		rest = (p.menge or 0) - sum(int(x.get("menge") or 0) for x in refs)
+		if rest > 0:
+			freie = [(k, f["frei"]) for k, f in frei.items() if k[1] == p.auftragsposition_key]
+			zugeteilt, rest = zuteilen(rest, freie)
+			if zugeteilt:
+				serien = [s for s in (p.serien_text or "").split(", ") if s]
+				for k, n in zugeteilt:
+					f = frei[k]
+					s = _serien_text(f["von"], f["bis"], f["stellen"], f["schon"], n)
+					f["schon"] += n
+					f["frei"] -= n
+					if s:
+						serien.append(s)
+					vorhanden = next((x for x in refs if x["lieferschein"] == k[0]), None)
+					if vorhanden:
+						vorhanden["menge"] = int(vorhanden.get("menge") or 0) + n
+					else:
+						refs.append({"lieferschein": k[0], "menge": n})
+				p.lieferungen = json.dumps(refs)
+				p.serien_text = ", ".join(serien)
+				geaendert = True
+		text = _lieferungen_text(refs, rest, daten)
+		if text != (p.lieferungen_text or ""):
+			p.lieferungen_text = text
+			geaendert = True
+		tage += [daten[x["lieferschein"]] for x in refs if daten.get(x["lieferschein"])]
+	if tage and (getdate(doc.leistung_von) != getdate(min(tage)) or getdate(doc.leistung_bis) != getdate(max(tage))):
+		doc.leistung_von, doc.leistung_bis = getdate(min(tage)), getdate(max(tage))
+		geaendert = True
+	return geaendert
+
+
 @frappe.whitelist(methods=["POST"])
 def speichern(id, felder):
 	"""Ändert einen Entwurf: Rechnungsdatum, Zahlungsziel, Bestellnummer, Einleitung, Bemerkung. Die Positionen ändert man nicht, dafür neu anlegen."""
@@ -335,7 +432,13 @@ def speichern(id, felder):
 	for ui, feld in (("kundenbestellnr", "kundenbestellnr"), ("einleitung", "einleitung"), ("bemerkung", "bemerkung")):
 		if ui in felder:
 			doc.set(feld, (felder[ui] or "").strip())
+	if "bankIban" in felder:
+		bank = bank_waehlen(firma_ui()["banken"], felder["bankIban"])
+		if felder["bankIban"] and (not bank or iban_kurz(bank["iban"]) != iban_kurz(felder["bankIban"])):
+			frappe.throw(_("Diese Bankverbindung gibt es in den Firmendaten nicht."))
+		doc.bank_iban = iban_kurz((bank or {}).get("iban"))
 	doc.faellig_am = faellig_am(doc.rechnungsdatum, doc.zahlungsziel_tage)
+	lieferungen_auffrischen(doc)
 	doc.save()
 	return rechnung_ui(doc)
 
@@ -365,16 +468,16 @@ def _hash_inhalt(d):
 	return inhalt_hash({
 		"nummer": d.rechnungsnummer, "art": d.art, "kunde": d.kunde, "auftrag": d.auftrag, "datum": str(d.rechnungsdatum), "adresse": d.rechnungsadresse,
 		"faellig": str(d.faellig_am), "steuersatz": d.steuersatz, "netto": d.netto, "steuer": d.steuerbetrag, "brutto": d.brutto,
-		"positionen": [[p.zeilen_id, p.art, p.bezeichnung, p.menge, p.einzelpreis, p.netto, p.lieferungen_text, p.serien_text] for p in d.positionen],
+		# der Hinweis zur Position nur, wenn es einen gibt (die Prüfsumme älterer Rechnungen bleibt gleich)
+		"positionen": [[p.zeilen_id, p.art, p.bezeichnung, p.menge, p.einzelpreis, p.netto, p.lieferungen_text, p.serien_text] + ([p.hinweis] if p.get("hinweis") else []) for p in d.positionen],
 		"firma": d.firma_snapshot,
 	})
 
 
-def _zahlungshinweis(firma, nummer):
-	zeilen = [f"Bitte überweisen Sie den Betrag bis zum Fälligkeitsdatum unter Angabe der Rechnungsnummer {nummer} auf eines unserer Konten:"]
-	for b in firma["banken"]:
-		zeilen.append(f"{b['bezeichnung']}: IBAN {b['iban']}" + (f", BIC {b['bic']}" if b["bic"] else ""))
-	return "\n".join(zeilen)
+def _zahlungshinweis(firma, nummer, doc):
+	"""Bis wann auf welches Konto: das an der Rechnung gewählte (Vorgabe vom Kunden), sonst die erste Bank."""
+	faellig = doc.faellig_am or (faellig_am(doc.rechnungsdatum, doc.zahlungsziel_tage) if doc.rechnungsdatum else None)
+	return zahlungshinweis(bank_waehlen(firma["banken"], doc.get("bank_iban")), nummer, faellig, doc.brutto)
 
 
 def _erechnung(doc):
@@ -403,6 +506,10 @@ def festschreiben(id):
 			schon = frappe.db.get_value("Auftragskosten", z.auftragskosten_name, "abgerechnet_in")
 			if schon and schon != doc.name:
 				frappe.throw(_("Die Sonderkosten {0} sind schon in {1} abgerechnet.").format(z.bezeichnung, schon))
+	lieferungen_auffrischen(doc)
+	daten = _ls_daten([x["lieferschein"] for p in doc.positionen for x in _refs(p)])
+	for z in doc.positionen:
+		z.lieferungen_text = _mit_datum(z.lieferungen_text, daten) if z.lieferungen_text else z.lieferungen_text
 	firma = firma_ui()
 	heute = getdate(today())
 	doc.rechnungsdatum = heute
@@ -411,7 +518,7 @@ def festschreiben(id):
 	doc.leistung_bis = doc.leistung_bis or heute
 	doc.rechnungsnummer = nummernkreis.rechnungsnummer(heute.year)
 	doc.firma_snapshot = json.dumps(firma, ensure_ascii=False)
-	doc.zahlungshinweis = _zahlungshinweis(firma, doc.rechnungsnummer)
+	doc.zahlungshinweis = _zahlungshinweis(firma, doc.rechnungsnummer, doc)
 	doc.fusstext = firma["rechnungFusstext"]
 	doc.status = "Offen"
 	doc.festgeschrieben_am = now_datetime()

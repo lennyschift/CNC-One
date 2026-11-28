@@ -15,6 +15,7 @@ import { useRechnung } from '../stores/rechnung.js';
 import { bereichText } from '../lib/serien.js';
 import WorkflowSteps from '../components/WorkflowSteps.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import BestellnrFeld from '../components/BestellnrFeld.vue';
 import ProjektMarke from '../components/ProjektMarke.vue';
 import ProjektFeld from '../components/ProjektFeld.vue';
 import PartImage from '../components/PartImage.vue';
@@ -56,6 +57,8 @@ const stand = computed(() => auftragStand({
 }));
 const rechnungen = computed(() => (auftrag.value ? re.fuerAuftrag(auftrag.value.id) : []));
 function rechnungAngelegt(rec) { rechnungDialog.value = false; router.push(`/rechnungen/${rec.id}`); }
+// den neuen Lieferschein gleich als Blatt öffnen, um Hinweise einzutragen
+function lieferscheinAngelegt(rec) { lieferDialog.value = false; router.push(`/lieferscheine/${rec.id}`); }
 const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–');
 const fbZu = (key) => fbs.value.find((x) => x.auftragPosKey === key);
 // Kalkulation des Angebots in der Workbench ansehen (nur lesen), auf Wunsch gleich mit dieser Position
@@ -116,7 +119,7 @@ const bestellungDialog = ref(false);
         <div class="flex gap-2.5 rounded-xl bg-surface2 px-3.5 py-2.5"><Hash :size="16" class="mt-0.5 shrink-0 text-mute" />
           <div class="min-w-0 flex-1"><div class="text-xs text-mute">Bestellnummer des Kunden</div>
             <div v-if="bestellnrEdit" class="mt-0.5 flex items-center gap-1.5">
-              <input v-model="bestellnrWert" class="field !py-1 text-sm" placeholder="Bestellnummer" autofocus @keydown.enter="bestellnrFertig" @keydown.esc="bestellnrEdit = false" />
+              <BestellnrFeld v-model="bestellnrWert" :kunde-id="auftrag.kunde?.id ?? ''" class="!py-1 text-sm" platzhalter="Bestellnummer" autofocus @enter="bestellnrFertig" @esc="bestellnrEdit = false" />
               <button class="text-ok" title="Übernehmen" @click="bestellnrFertig"><Check :size="16" /></button>
               <button class="text-mute hover:text-ink" title="Abbrechen" @click="bestellnrEdit = false"><X :size="16" /></button>
             </div>
@@ -195,7 +198,7 @@ const bestellungDialog = ref(false);
     <AngebotMailDialog v-if="abDialog" :auftrag="auftrag" @schliessen="abDialog = false" @gesendet="abDialog = false" />
     <PdfVorschauDialog v-if="abPdf" :url="abPdf.url" :name="abPdf.name" doctype="Auftrag" :beleg-id="auftrag.id" @schliessen="abPdf = null" />
     <RechnungDialog v-if="rechnungDialog" :auftrag-id="auftrag.id" @schliessen="rechnungDialog = false" @angelegt="rechnungAngelegt" />
-    <LieferscheinDialog v-if="lieferDialog" :auftrag-id="auftrag.id" @schliessen="lieferDialog = false" @angelegt="lieferDialog = false" />
+    <LieferscheinDialog v-if="lieferDialog" :auftrag-id="auftrag.id" @schliessen="lieferDialog = false" @angelegt="lieferscheinAngelegt" />
   </div>
   <div v-else class="card mx-auto grid max-w-lg place-items-center p-14 text-center">
     <p class="font-medium">Auftrag nicht gefunden</p>

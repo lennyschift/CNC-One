@@ -403,17 +403,72 @@ def abholen(s=None):
 
 
 def geplant():
-	"""Alle 5 Minuten (Scheduler), nur wenn eingeschaltet. Fehler landen in den Einstellungen und im Fehlerprotokoll."""
+	"""Alle 5 Minuten (Scheduler), nur wenn eingeschaltet. Fehler landen in den Einstellungen und im Fehlerprotokoll.
+	Danach das Rechnungspostfach, wenn es eingeschaltet ist."""
 	s = einstellungen()
+	if s.aktiv:
+		try:
+			abholen(s)
+		except Exception as e:
+			frappe.db.rollback()
+			frappe.db.set_single_value("Mail Einstellungen", {"letzter_abruf": now_datetime(), "letzter_fehler": str(e)[:1000]})
+			frappe.db.commit()
+			frappe.log_error(title="CNC One: Mail-Abruf")
+	rechnungen_geplant()
+
+
+# ----------------------------------------------------------------- Rechnungspostfach
+def rechnungspostfach():
+	return frappe.get_single("Rechnungspostfach")
+
+
+def rechnungen_abholen(s=None):
+	"""Holt alle neuen Mails des Rechnungspostfachs (ohne Stichwörter, jede Mail ist eine Rechnung): Mail im Posteingang
+	(Kategorie Rechnung) und je E-Rechnung oder PDF eine Eingangsrechnung. Das Postfach bleibt unverändert (nur lesend).
+	Liefert die Anzahl der neuen Mails."""
+	from frappe.utils.synchronization import filelock
+
+	s = s or rechnungspostfach()
+	neu = 0
+	with filelock("cnc_one_rechnung_abruf", timeout=60):
+		m = imap_verbinden(s)
+		try:
+			typ, _antwort = m.select(ordnername(s.postfach_ordner or "INBOX"), readonly=True)
+			if typ != "OK":
+				frappe.throw(_("Den Ordner {0} gibt es im Postfach nicht.").format(s.postfach_ordner or "INBOX"))
+			ab = max(d for d in (getdate(s.abholen_ab) if s.abholen_ab else None, getdate(add_days(s.letzter_abruf, -3)) if s.letzter_abruf else None, getdate(add_days(now_datetime(), -60))) if d)
+			_typ, daten = m.uid("SEARCH", "SINCE", _imap_datum(ab))
+			kandidaten = kopfzeilen(m, [int(u) for u in (daten[0] or b"").split()])
+			bekannt = set(frappe.get_all("Mail Nachricht", filters={"message_id": ["in", [mid for mid, _v in kandidaten.values() if mid] or [""]]}, pluck="message_id"))
+			eigene = (s.benutzer or "").lower()
+			for uid, (mid, von) in kandidaten.items():
+				if (mid and mid in bekannt) or von == eigene:
+					continue
+				roh = laden(m, uid)
+				if roh and verarbeiten(roh, nur_rechnung=True):
+					neu += 1
+				frappe.db.commit()
+		finally:
+			try:
+				m.logout()
+			except Exception:
+				pass
+	frappe.db.set_single_value("Rechnungspostfach", {"letzter_abruf": now_datetime(), "letzter_fehler": ""})
+	frappe.db.commit()
+	return neu
+
+
+def rechnungen_geplant():
+	s = rechnungspostfach()
 	if not s.aktiv:
 		return
 	try:
-		abholen(s)
+		rechnungen_abholen(s)
 	except Exception as e:
 		frappe.db.rollback()
-		frappe.db.set_single_value("Mail Einstellungen", {"letzter_abruf": now_datetime(), "letzter_fehler": str(e)[:1000]})
+		frappe.db.set_single_value("Rechnungspostfach", {"letzter_abruf": now_datetime(), "letzter_fehler": str(e)[:1000]})
 		frappe.db.commit()
-		frappe.log_error(title="CNC One: Mail-Abruf")
+		frappe.log_error(title="CNC One: Rechnungspostfach")
 
 
 # ----------------------------------------------------------------- Eine Mail verarbeiten
@@ -664,8 +719,9 @@ def _verlauf(ids):
 	return r[0] if r else None
 
 
-def verarbeiten(roh):
-	"""Legt eine Mail als Anfrage an oder hängt sie an den Verlauf einer bestehenden. Liefert die Anfrage oder None (schon da)."""
+def verarbeiten(roh, nur_rechnung=False):
+	"""Legt eine Mail als Anfrage an oder hängt sie an den Verlauf einer bestehenden. Liefert die Anfrage oder None (schon da).
+	`nur_rechnung` (Rechnungspostfach): immer eine eigene Mail der Kategorie Rechnung, jedes PDF wird Eingangsrechnung."""
 	msg = email.message_from_bytes(roh, policy=POLICY)
 	mid = (msg.get("Message-ID") or "").strip() or f"<ohne-id-{hashlib.sha1(roh).hexdigest()}@cnc-one>"
 	if frappe.db.exists("Mail Nachricht", {"message_id": mid}):
@@ -681,7 +737,7 @@ def verarbeiten(roh):
 		"referenzen": referenzen, "text": _text(msg),
 	}
 
-	la = lieferantenanfrage_zur_mail(betreff, von, _ids(in_reply_to, referenzen))
+	la = None if nur_rechnung else lieferantenanfrage_zur_mail(betreff, von, _ids(in_reply_to, referenzen))
 	if la:
 		la.neue_antwort = 1
 		la.append("nachrichten", zeile)
@@ -689,7 +745,7 @@ def verarbeiten(roh):
 		_dateien_ablegen(msg, la, mid)
 		return la
 
-	bestehend = _verlauf(_ids(in_reply_to, referenzen))
+	bestehend = None if nur_rechnung else _verlauf(_ids(in_reply_to, referenzen))
 	if bestehend:
 		doc = frappe.get_doc("Mail Anfrage", bestehend)
 		if doc.status == "Keine Anfrage":
@@ -713,14 +769,14 @@ def verarbeiten(roh):
 		doc = frappe.get_doc({
 			"doctype": "Mail Anfrage", "status": "Neu", "betreff": betreff, "von_email": von, "von_name": von_name,
 			"datum": datum, "letzte_nachricht": datum, "kunde": kunde, "kunde_vorschlag": None if kunde else kunde_vorschlag(von),
-			"lieferant": lieferant, "kategorie": einordnen(s, betreff, namen, kunde, lieferant, erechnung),
+			"lieferant": lieferant, "kategorie": "Rechnung" if nur_rechnung else einordnen(s, betreff, namen, kunde, lieferant, erechnung),
 			"absender_warnung": 1 if warnung else 0, "absender_pruefung": pruefung,
 		})
 		doc.append("nachrichten", zeile)
 		doc.insert(ignore_permissions=True)
 
 	anhaenge = _dateien_ablegen(msg, doc, mid)
-	_eingangsrechnungen(msg, doc, anhaenge)
+	_eingangsrechnungen(msg, doc, anhaenge, alle_pdf=nur_rechnung)
 	return doc
 
 
@@ -730,13 +786,24 @@ def _ist_erechnung(name, daten):
 	return bool(eingangsrechnung.erkennen(name, daten)[0])
 
 
-def _eingangsrechnungen(msg, doc, anhaenge):
+def ist_rechnungs_pdf(daten):
+	"""Ein PDF aus dem Rechnungspostfach, das eine Rechnung sein kann: Text mit „Rechnung“, „Invoice“ oder „Gutschrift“
+	oder gar kein Text (Scan). Lieferbedingungen, AGB und Ähnliches bleiben nur Anhang der Mail."""
+	from cnc_one.logic import rechnungstext
+
+	text = rechnungstext.pdf_text(daten, seiten=2)
+	return len(text.strip()) < 40 or bool(re.search(r"rechnung|invoice|gutschrift|credit note", text, re.I))
+
+
+def _eingangsrechnungen(msg, doc, anhaenge, alle_pdf=False):
 	"""E-Rechnungen im Anhang als Eingangsrechnung anlegen (ZUGFeRD-PDF oder XRechnung-XML); eine XML neben einem PDF
-	derselben Rechnung zählt einmal. Fehler halten den Abruf nicht auf, sie stehen als Hinweis an der Nachricht."""
+	derselben Rechnung zählt einmal. Mit `alle_pdf` (Rechnungspostfach) werden auch PDFs ohne XML angelegt, vorausgefüllt
+	aus dem Text. Fehler halten den Abruf nicht auf, sie stehen als Hinweis an der Nachricht."""
 	from cnc_one.logic import eingangsrechnung
 
 	urls = {a["name"]: a["url"] for a in anhaenge or [] if not a.get("aus")}
 	pdf_urls = [u for n, u in urls.items() if n.lower().endswith(".pdf")]
+	benutzt = set()
 	hinweise = []
 	angelegt = False
 	for name, daten in _anhaenge(msg):
@@ -750,12 +817,32 @@ def _eingangsrechnungen(msg, doc, anhaenge):
 			r, hinweis = eingangsrechnung.anlegen(fmt, xml, pdf_url=pdf_url, xml_url=urls[name] if fmt == "XRechnung" else "", mail=doc.name, absender=doc.von_email, freemail=freemail())
 			if r:
 				angelegt = True
+				benutzt.add(urls[name])
+				if pdf_url:
+					benutzt.add(pdf_url)
 				hinweise.append(_("Eingangsrechnung {0} angelegt").format(r.name))
 			elif hinweis:
 				hinweise.append(hinweis)
 		except Exception as e:
 			frappe.clear_messages()
 			hinweise.append(_("{0}: E-Rechnung nicht lesbar ({1})").format(name, frappe.utils.strip_html(str(e))[:150]))
+	if alle_pdf:
+		for name, daten in _anhaenge(msg):
+			if name not in urls or urls[name] in benutzt or not name.lower().endswith(".pdf"):
+				continue
+			try:
+				if not ist_rechnungs_pdf(daten):
+					hinweise.append(_("{0}: keine Rechnung erkannt, nur als Anhang abgelegt").format(name))
+					continue
+				r, hinweis = eingangsrechnung.anlegen("PDF", None, pdf_url=urls[name], mail=doc.name, absender=doc.von_email, freemail=freemail(), pdf_daten=daten)
+				if r:
+					angelegt = True
+					hinweise.append(_("Eingangsrechnung {0} angelegt (PDF)").format(r.name))
+				elif hinweis:
+					hinweise.append(hinweis)
+			except Exception as e:
+				frappe.clear_messages()
+				hinweise.append(_("{0}: PDF-Rechnung nicht lesbar ({1})").format(name, frappe.utils.strip_html(str(e))[:150]))
 	if hinweise:
 		z = next(x for x in doc.nachrichten if x.message_id == (msg.get("Message-ID") or "").strip()) if any(x.message_id == (msg.get("Message-ID") or "").strip() for x in doc.nachrichten) else None
 		if z:

@@ -11,6 +11,8 @@
   .possumme { display: flex; justify-content: flex-end; gap: 6mm; padding: 1mm 0 1.6mm; font-weight: bold; break-inside: avoid; }
   .zahlung { margin-top: 7mm; break-inside: avoid; color: #444; }
   .zahlung strong { color: #1c1c1c; }
+  .hinweis { margin-top: 0.8mm; color: #222; }
+  .bemerkung { margin-top: 5mm; color: #333; break-inside: avoid; }
 </style>
 </head>
 <body>
@@ -32,12 +34,13 @@
     {% if not storno %}<tr><td class="k">Fällig am</td><td class="v">{{ de(r.faelligAm) }}</td></tr>{% endif %}
     {% if r.kundenbestellnr %}<tr><td class="k">Ihre Bestellung</td><td class="v">{{ r.kundenbestellnr }}</td></tr>{% endif %}
     <tr><td class="k">Unser Auftrag</td><td class="v">{{ r.auftragId }}</td></tr>
+    {% for ls in r.lieferscheine %}<tr><td class="k">{{ 'Lieferschein' if loop.first }}</td><td class="v">{{ ls.id }}{% if ls.datum %} vom {{ de(ls.datum) }}{% endif %}</td></tr>{% endfor %}
     {% if storno %}<tr><td class="k">Storno zu</td><td class="v">{{ vorgaenger_nummer }}</td></tr>{% endif %}
   </table>
 </div>
 
 <h1>{{ 'Stornorechnung' if storno else 'Rechnung' }}{% if r.art == 'Teilrechnung' %} <span style="font-size:9pt;font-weight:normal;color:#777">(Teilrechnung)</span>{% endif %}</h1>
-{% if r.einleitung %}<div class="einleitung">{{ r.einleitung }}</div>{% endif %}
+{% if r.einleitung or bearbeiten %}<div class="einleitung"{{ feld('einleitung', 'Einleitungstext …') }}>{{ rt(r.einleitung) }}</div>{% endif %}
 
 {% for p in r.positionen %}
 {% if p.art == 'Sonderkosten' %}
@@ -57,6 +60,7 @@
     {% if p.teil.bestellposition or p.teil.teilenummer or p.teil.zeichnungsnr %}<div class="klein">{% if p.teil.bestellposition %}Ihre Pos. {{ p.teil.bestellposition }}{% if p.teil.teilenummer or p.teil.zeichnungsnr %} · {% endif %}{% endif %}{% if p.teil.teilenummer %}Teilenummer {{ p.teil.teilenummer }}{% endif %}{% if p.teil.teilenummer and p.teil.zeichnungsnr %} · {% endif %}{% if p.teil.zeichnungsnr %}Zeichnung {{ p.teil.zeichnungsnr }}{% endif %}</div>{% endif %}
     {% if p.lieferungenText %}<div class="klein">{{ p.lieferungenText }}</div>{% endif %}
     {% if p.serienText %}<div class="klein">Seriennummern {{ p.serienText }}</div>{% endif %}
+    {% if p.hinweis or bearbeiten %}<div class="hinweis"{{ feld('pos:' ~ p.idx, 'Hinweis zu dieser Position …') }}>{{ rt(p.hinweis) }}</div>{% endif %}
   </div>
 </div>
 {% endif %}
@@ -72,10 +76,9 @@
 </table></div>
 
 {% if not storno and r.zahlungshinweis %}
-<div class="zahlung"><strong>Zahlbar bis {{ de(r.faelligAm) }} ohne Abzug.</strong><br>
-{% for z in r.zahlungshinweis.split('\n') %}{{ z }}<br>{% endfor %}</div>
+<div class="zahlung">{% for z in r.zahlungshinweis.split('\n') %}{% if loop.index > 1 %}<br><strong>{{ z }}</strong>{% else %}{{ z }}{% endif %}{% endfor %}</div>
 {% endif %}
-{% if r.bemerkung %}<p style="margin-top:4mm;white-space:pre-line;color:#555">{{ r.bemerkung }}</p>{% endif %}
+{% if r.bemerkung or bearbeiten %}<div class="bemerkung"{{ feld('bemerkung', 'Bemerkung, allgemeine Hinweise …') }}>{{ rt(r.bemerkung) }}</div>{% endif %}
 {% if r.fusstext %}<p class="klein" style="margin-top:3mm">{{ r.fusstext }}</p>{% endif %}
 
 </body>

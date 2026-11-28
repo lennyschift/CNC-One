@@ -9,6 +9,7 @@ import VorlagenChips from './VorlagenChips.vue';
 import AnfrageMailDialog from './AnfrageMailDialog.vue';
 import { repo } from '../data/repo.js';
 import { fremdPositionen, mailText } from '../lib/anfrage.js';
+import { agText } from '../lib/fertigung.js';
 import { artikelText, anforderungenVon, anforderungenText } from '../lib/werkstoffbaum.js';
 import { useAnfragen } from '../stores/anfragen.js';
 
@@ -53,7 +54,7 @@ const auswahl = computed(() => lieferanten.value.filter((l) => gewaehlt[l.id]));
 const vorschau = computed(() => mailText({
   id: `LA-${new Date().getFullYear()}-NNNN`,
   notiz: notiz.value,
-  positionen: aktiv.value.map((p) => ({ key: p.key, agName: p.ag.name, mengen: p.mengen, teil: { ...p.teil, material: artikelText(p.teil.material, p.teil.roh) || p.teil.material }, anforderungen: anforderungen(p.teil) })),
+  positionen: aktiv.value.map((p) => ({ key: p.key, agName: agText(p.ag), mengen: p.mengen, teil: { ...p.teil, material: artikelText(p.teil.material, p.teil.roh) || p.teil.material }, anforderungen: anforderungen(p.teil) })),
 }));
 
 function mengeHinzu(p) { p.mengen.push((Math.max(0, ...p.mengen) || 5) * 2); }
@@ -71,7 +72,7 @@ async function senden() {
     positionen: aktiv.value.map((p) => ({
       teil: p.teil,
       agId: p.ag.id,
-      agName: p.ag.name,
+      agName: agText(p.ag),
       mengen: [...new Set(p.mengen.map((m) => Math.floor(Number(m)) || 0).filter((m) => m > 0))].sort((a, b) => a - b),
     })),
   });

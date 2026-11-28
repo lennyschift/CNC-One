@@ -13,6 +13,7 @@
   "sb_kopf",
   "kundenbestellnr",
   "lieferadresse",
+  "einleitung",
   "bemerkung",
   "sb_pos",
   "positionen"
@@ -77,6 +78,11 @@
    "fieldname": "lieferadresse",
    "fieldtype": "Small Text",
    "label": "Lieferadresse"
+  },
+  {
+   "fieldname": "einleitung",
+   "fieldtype": "Small Text",
+   "label": "Einleitungstext"
   },
   {
    "fieldname": "bemerkung",

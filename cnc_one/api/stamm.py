@@ -78,7 +78,16 @@ def arbeitsgang_ui(r):
 		"anfrageId": r.anfrage or "",
 		"serie": bool(r.serie),
 		"hinweis": r.get("hinweis") or "",
+		"verfahren": r.get("verfahren") or "",
+		"farbe": r.get("farbe") or "",
+		"schicht": r.get("schicht") or "",
 	}
+
+
+def ag_text(name, verfahren="", farbe="", schicht=""):
+	"""Arbeitsgang als Text für Anfragen, Lieferscheine usw.: „Oberfläche: Eloxieren schwarz 20 µm“."""
+	details = " ".join(x for x in (verfahren, farbe, schicht) if (x or "").strip())
+	return f"{name}: {details}" if name and details else (name or details)
 
 
 def serienart_namen():
@@ -111,6 +120,9 @@ def arbeitsgang_zeile(a):
 		# ob der Arbeitsgang Seriennummern anbringt, ergibt sich allein aus der Arbeitsgangart (dem Namen)
 		"serie": 1 if ist_serienart(a.get("name")) else 0,
 		"hinweis": str(a.get("hinweis") or "").strip()[:1000],
+		"verfahren": str(a.get("verfahren") or "").strip()[:140],
+		"farbe": str(a.get("farbe") or "").strip()[:140],
+		"schicht": str(a.get("schicht") or "").strip()[:140],
 	}
 
 
@@ -129,6 +141,8 @@ def kunde_ui(d):
 		"kuerzel": d.kuerzel or "",
 		"lieferantennr": d.lieferantennummer or "",
 		"ustId": d.ust_id or "",
+		"bestellPraefix": d.get("bestellnr_praefix") or "",
+		"bankIban": d.get("bank_iban") or "",
 		"adresse": [z for z in (adresse.strasse, " ".join(x for x in (adresse.plz, adresse.ort) if x)) if z] if adresse else [],
 		"kontakt": {
 			"name": " ".join(x for x in (kontakt.anrede, kontakt.vorname, kontakt.nachname) if x),
@@ -153,8 +167,24 @@ def vorlage_ui(d):
 	}
 
 
+def verfahren_liste(wert):
+	"""Verfahren einer Arbeitsgangart: [{ name, farben: [], schichten: [] }], bereinigt."""
+	if isinstance(wert, str):
+		try:
+			wert = frappe.parse_json(wert) if wert.strip() else []
+		except Exception:
+			wert = []
+	out = []
+	for v in wert or []:
+		if not isinstance(v, dict) or not str(v.get("name") or "").strip():
+			continue
+		liste = lambda k: [str(x).strip()[:60] for x in (v.get(k) or []) if str(x).strip()][:40]
+		out.append({"name": str(v["name"]).strip()[:80], "farben": liste("farben"), "schichten": liste("schichten")})
+	return out[:60]
+
+
 def art_ui(d):
-	return {"id": d.name, "name": d.bezeichnung, "typ": typ_ui(d.typ), "serie": bool(d.serie)}
+	return {"id": d.name, "name": d.bezeichnung, "typ": typ_ui(d.typ), "serie": bool(d.serie), "verfahren": verfahren_liste(d.get("verfahren"))}
 
 
 # ----------------------------------------------------------------- Lesen
@@ -216,7 +246,7 @@ def stammdaten():
 
 # ----------------------------------------------------------------- Arbeitsgangarten
 @frappe.whitelist(methods=["POST"])
-def art_speichern(name, typ="intern", id=None):
+def art_speichern(name, typ="intern", id=None, verfahren=None):
 	nur_cnc()
 	if id:
 		doc = frappe.get_doc("Arbeitsgangart", id)
@@ -224,6 +254,8 @@ def art_speichern(name, typ="intern", id=None):
 		doc = frappe.new_doc("Arbeitsgangart")
 	doc.bezeichnung = name
 	doc.typ = typ_db(typ)
+	if verfahren is not None:
+		doc.verfahren = frappe.as_json(verfahren_liste(verfahren))
 	doc.save() if id else doc.insert()
 	return art_ui(doc)
 

@@ -36,6 +36,7 @@
   "kunde_land",
   "einleitung",
   "bemerkung",
+  "bank_iban",
   "zahlungshinweis",
   "fusstext",
   "firma_snapshot",
@@ -254,6 +255,12 @@
    "fieldname": "bemerkung",
    "fieldtype": "Small Text",
    "label": "Bemerkung"
+  },
+  {
+   "fieldname": "bank_iban",
+   "fieldtype": "Data",
+   "label": "Konto für die Überweisung",
+   "description": "IBAN einer unserer Banken; Vorgabe vom Kunden"
   },
   {
    "fieldname": "zahlungshinweis",
