@@ -1,0 +1,89 @@
+{
+ "actions": [],
+ "creation": "2026-10-18 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "benutzer",
+  "bezeichnung",
+  "schluessel_hash",
+  "zuletzt"
+ ],
+ "fields": [
+  {
+   "fieldname": "benutzer",
+   "fieldtype": "Link",
+   "label": "Benutzer",
+   "options": "User",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "bezeichnung",
+   "fieldtype": "Data",
+   "label": "PC",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "z. B. CAM-PC Halle"
+  },
+  {
+   "fieldname": "schluessel_hash",
+   "fieldtype": "Data",
+   "label": "Fingerabdruck des Schlüssels",
+   "read_only": 1,
+   "unique": 1,
+   "description": "SHA-256; der Schlüssel selbst wird nicht gespeichert"
+  },
+  {
+   "fieldname": "zuletzt",
+   "fieldtype": "Datetime",
+   "label": "Zuletzt verbunden",
+   "read_only": 1,
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-18 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Fusion Zugang",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "FZ-.#####",
+ "naming_rule": "Expression (old style)",
+ "title_field": "bezeichnung",
+ "show_title_field_in_link": 1,
+ "search_fields": "bezeichnung",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "icon": "key-round"
+}

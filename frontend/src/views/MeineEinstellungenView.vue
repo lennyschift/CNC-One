@@ -4,6 +4,7 @@
 import { ref, computed, onMounted } from 'vue';
 import { UserCog, Check, Mail, PenLine } from '@lucide/vue';
 import Toggle from '../components/Toggle.vue';
+import FusionEinrichtung from '../components/FusionEinrichtung.vue';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
 
@@ -83,5 +84,6 @@ ${vorschau}` }}</div>
         <p v-if="!p.angelegt" class="mt-3 text-xs text-mute">Noch nicht gespeichert: bis dahin steht in deinen Mails der gemeinsame Absender „{{ p.vorschauAbsender }}“.</p>
       </aside>
     </form>
+    <FusionEinrichtung class="mt-4" />
   </div>
 </template>

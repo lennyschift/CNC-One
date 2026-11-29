@@ -1,0 +1,13 @@
+{
+	"autodeskProduct": "Fusion360",
+	"type": "addin",
+	"id": "cfd70597-85a1-4c95-9d66-c91b57575aa1",
+	"author": "CNC One",
+	"description": {
+		"": "Öffnet STEP-Modelle aus CNC One (Knopf „In Fusion öffnen“ im 3D-Viewer) direkt in Fusion."
+	},
+	"version": "1.0.0",
+	"runOnStartup": true,
+	"supportedOS": "windows|mac",
+	"editEnabled": true
+}

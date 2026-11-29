@@ -16,6 +16,8 @@ import { cadKanten, kanteAmStrahl, fangpunkt, flaechenpunkt, messen } from '../l
 import { volumenUndFlaeche, rohteile, rundmaterial, quader, flaecheAnalysieren, flaecheZuDreieck, gewichtKg, ACHSEN, drehteilErkennen, drehrohteil, achseZuFlaeche, quaderBasis } from '../lib/messen.js';
 import { zahl } from '../lib/format.js';
 import AufmassEingabe from './AufmassEingabe.vue';
+import FusionKnopf from './FusionKnopf.vue';
+import { fusionRohteil } from '../lib/fusion.js';
 
 const props = defineProps({
   url: { type: String, required: true },
@@ -750,6 +752,7 @@ const cm3 = (v) => `${zahl(v / 1000, 1)} cm³`;
         </div>
         <div class="werkzeug right-3 top-3">
           <button v-if="stand === 'bereit' && !nurAnsehen" class="knopf" title="Aktuelle Ansicht als Vorschaubild des Bauteils übernehmen" @click="alsVorschau"><ImagePlus :size="15" /></button>
+          <FusionKnopf :url="url" :name="name" :rohteil="rohteilAn && rohteil ? fusionRohteil(rohteil, rohteilText(rohteil)) : null" />
           <a class="knopf" :href="url" :download="name || true" title="STEP-Datei herunterladen"><Download :size="15" /></a>
           <button v-if="fensterKnopf" class="knopf" title="Im eigenen Fenster zeigen (auf den zweiten Bildschirm ziehen)" @click="emit('fenster')"><MonitorUp :size="15" /></button>
           <button class="knopf" :title="vollbild ? 'Vollbild verlassen (Esc)' : 'Vollbild'" @click="vollbild = !vollbild"><Minimize2 v-if="vollbild" :size="15" /><Maximize2 v-else :size="15" /></button>
