@@ -37,9 +37,20 @@ const { stamm, maschinen, lieferanten, vorlagen, gespeichert, schluesselOk, ausB
 const fest = computed(() => festerPreis(props.teil));
 const staffel = computed(() => !!props.teil.staffel?.aktiv);
 const ausPlan = computed(() => hatPlan(props.teil));
-// Allgemeiner Block „Fertigung ohne Arbeitsplan“: nur ohne Arbeitsgänge; mit (nur externen) Arbeitsgängen bloß dann, wenn
-// eine ältere Kalkulation dort noch Zeiten hat (sonst würden sie unsichtbar mitgerechnet)
-const allgemein = computed(() => !ausPlan.value && (!props.teil.arbeitsgaenge?.length || Number(props.teil.ruestMin) > 0 || Number(props.teil.stueckMin) > 0));
+// Allgemeiner Block „Fertigung ohne Arbeitsplan“ (schnelle Kalkulation mit reinen Beträgen): nur ohne Arbeitsgänge; mit (nur
+// externen) Arbeitsgängen bloß dann, wenn dort noch Beträge oder Zeiten stehen (sonst würden sie unsichtbar mitgerechnet)
+const altZeiten = computed(() => Number(props.teil.ruestMin) > 0 || Number(props.teil.stueckMin) > 0);
+const allgemein = computed(() => !ausPlan.value && (!props.teil.arbeitsgaenge?.length || altZeiten.value || Number(props.teil.ruestBetrag) > 0 || Number(props.teil.stueckBetrag) > 0));
+// Ältere Kalkulation mit Zeit × Satz: als Betrag übernehmen, danach zählen nur noch die Beträge
+const altRuest = computed(() => (Number(props.teil.ruestMin) / 60) * (Number(props.teil.satzRuest) || 0));
+const altStueck = computed(() => (Number(props.teil.stueckMin) / 60) * (Number(props.teil.satzStueck) || 0));
+function zeitenAlsBetrag() {
+  const t = props.teil;
+  t.ruestBetrag = Math.round(((Number(t.ruestBetrag) || 0) + altRuest.value) * 100) / 100;
+  t.stueckBetrag = Math.round(((Number(t.stueckBetrag) || 0) + altStueck.value) * 100) / 100;
+  t.ruestMin = 0;
+  t.stueckMin = 0;
+}
 const t = computed(() => kostenTabelle(props.teil, props.ergebnis));
 const ruestIn = computed(() => staffel.value || !!props.teil.inStueckpreis?.ruest);
 const preisart = computed({
@@ -61,13 +72,6 @@ const mindestBreite = computed(() => 250 + 150 * 2 + t.value.spalten.length * 11
 const angeboteOffen = reactive({});
 const hauptMenge = computed(() => Number(t.value.spalten[t.value.haupt]?.menge) || Number(props.teil.menge) || 1);
 const angeboteAnzahl = (ag) => anfragenZu(ag).filter((a) => a.antwort).length + (ag.angebote?.length ?? 0);
-
-// Ohne Arbeitsplan: eine Maschine mit Rüst- und Stückzeit
-function einfacheMaschine(name) {
-  props.teil.maschine = name;
-  const m = maschinen.value.find((x) => x.name === name);
-  if (m) { props.teil.satzRuest = m.satz; props.teil.satzStueck = m.satz; }
-}
 
 const KOSTEN = [
   { key: 'mess', feld: 'messkosten', label: 'Messkosten' },
@@ -172,19 +176,20 @@ function bedarfText(menge) {
           <!-- Ohne Arbeitsplan: eine Maschine -->
           <div v-if="allgemein" class="zeile">
             <div class="pl-1">
-              <div class="flex items-center gap-2"><span class="nr"><Cog :size="12" /></span><span class="text-sm font-medium">Fertigung</span><span class="text-[11px] text-mute">{{ teil.arbeitsgaenge?.length ? 'noch aus älterer Kalkulation — auf 0 setzen, dann verschwindet der Block' : 'ohne Arbeitsplan' }}</span></div>
-              <select class="field mt-1.5 !py-1 !text-xs" :value="teil.maschine" @change="einfacheMaschine($event.target.value)">
-                <option value="">Maschine wählen …</option>
-                <option v-for="m in maschinen" :key="m.name" :value="m.name">{{ m.name }}</option>
-              </select>
+              <div class="flex items-center gap-2"><span class="nr"><Cog :size="12" /></span><span class="text-sm font-medium">Fertigung</span><span class="text-[11px] text-mute">{{ teil.arbeitsgaenge?.length ? 'noch aus älterer Kalkulation — auf 0 setzen, dann verschwindet der Block' : 'schnell kalkuliert, ohne Arbeitsplan' }}</span></div>
+              <p class="mt-1 text-[11px] leading-snug text-mute">Reine Beträge. Mit Maschine und Zeiten: oben einen Arbeitsgang hinzufügen.</p>
+              <p v-if="altZeiten" class="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px] text-warn">
+                Aus älterer Kalkulation: {{ zahl(teil.ruestMin || 0, 0) }} min + {{ zahl(teil.stueckMin || 0, 1) }} min/Stk
+                <button type="button" class="mini" title="Zeit × Satz als Betrag übernehmen, die Zeiten auf 0" @click="zeitenAlsBetrag">als Betrag übernehmen</button>
+              </p>
             </div>
             <div>
-              <NumField v-model="teil.ruestMin" unit="min" :step="5" class="klein" />
-              <div class="mt-1 flex items-center gap-1 text-[11px] text-mute">× <NumField v-model="teil.satzRuest" unit="€/h" class="mikro w-[84px]" /></div>
+              <NumField v-model="teil.ruestBetrag" unit="€" class="klein" />
+              <div v-if="altRuest > 0" class="unter tnum">+ {{ eur(altRuest) }} aus Zeit</div>
             </div>
             <div>
-              <NumField v-model="teil.stueckMin" unit="min" :step="0.5" class="klein" />
-              <div class="mt-1 flex items-center gap-1 text-[11px] text-mute">× <NumField v-model="teil.satzStueck" unit="€/h" class="mikro w-[84px]" /></div>
+              <NumField v-model="teil.stueckBetrag" unit="€" class="klein" />
+              <div v-if="altStueck > 0" class="unter tnum">+ {{ eur(altStueck) }} aus Zeit</div>
             </div>
             <div v-for="(v, k) in t.zeilen.fertigung.je" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ wert(v) }}</div>
             <div />

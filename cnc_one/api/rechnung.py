@@ -104,6 +104,7 @@ def rechnung_ui(d):
 			"pdf": d.erechnung_status in ("ZUGFeRD", "Nur PDF"), "zugferd": d.erechnung_status == "ZUGFeRD",
 		},
 		"festgeschriebenAm": iso(d.festgeschrieben_am), "festgeschriebenVon": d.festgeschrieben_von or "", "inhaltHash": d.inhalt_hash or "",
+		"gesendetAm": iso(d.get("gesendet_am")) if d.get("gesendet_am") else "", "gesendetAn": d.get("gesendet_an") or "",
 		"positionen": [
 			{
 				"zeile": p.zeilen_id, "art": p.art, "bauteilId": p.bauteil or "",
@@ -133,6 +134,78 @@ def alle_ui():
 def liste():
 	nur_cnc()
 	return alle_ui()
+
+
+def nicht_berechnet_ui():
+	"""Aufträge, die komplett ausgeliefert sind (alle Mengen auf nicht stornierten Lieferscheinen, wie der Lieferstand im
+	Auftrag), aber noch nicht vollständig festgeschrieben berechnet:
+	je Auftrag die noch nicht berechnete Menge mit Betrag (Stückpreis × Menge, dazu freie Sonderkosten), die letzte Lieferung
+	und ein vorhandener Entwurf."""
+	pos = frappe.db.sql(
+		"""select a.name as auftrag, a.kunde_name, a.kundenbestellnr, p.position_key, p.menge, p.einzelpreis, p.entfallen
+		from `tabAuftrag` a join `tabAuftragsposition` p on p.parent = a.name where a.status != 'Storniert'""",
+		as_dict=True,
+	)
+	geliefert = {}
+	letzte = {}
+	for r in frappe.db.sql(
+		"""select p.auftrag, p.auftragsposition_key as k, p.menge, coalesce(l.geliefert_am, l.lieferdatum, date(l.creation)) as datum
+		from `tabLieferscheinposition` p join `tabLieferschein` l on l.name = p.parent where l.status != 'Storniert'""",
+		as_dict=True,
+	):
+		geliefert[(r.auftrag, r.k)] = geliefert.get((r.auftrag, r.k), 0) + int(r.menge or 0)
+		if r.datum and (r.auftrag not in letzte or getdate(r.datum) > letzte[r.auftrag]):
+			letzte[r.auftrag] = getdate(r.datum)
+	berechnet = {}
+	entwuerfe = {}
+	for r in frappe.db.sql(
+		"""select r.name, r.auftrag, r.status, rp.auftragsposition_key as k, rp.menge from `tabRechnung` r
+		join `tabRechnungsposition` rp on rp.parent = r.name
+		where r.art != 'Storno' and r.status != 'Storniert' and rp.art = 'Bauteil'""",
+		as_dict=True,
+	):
+		if r.status == "Entwurf":
+			entwuerfe.setdefault(r.auftrag, r.name)
+		else:
+			berechnet[(r.auftrag, r.k)] = berechnet.get((r.auftrag, r.k), 0) + int(r.menge or 0)
+	auftraege = {}
+	for p in pos:
+		e = auftraege.setdefault(p.auftrag, {"auftragId": p.auftrag, "kundeName": p.kunde_name or "", "kundenbestellnr": p.kundenbestellnr or "",
+			"bestellt": 0, "geliefert": 0, "offen": 0, "betrag": 0.0, "komplett": True})
+		b = berechnet.get((p.auftrag, p.position_key), 0)
+		if p.entfallen and not b:
+			continue
+		g = min(geliefert.get((p.auftrag, p.position_key), 0), p.menge or 0)
+		e["bestellt"] += p.menge or 0
+		e["geliefert"] += g
+		if g < (p.menge or 0):
+			e["komplett"] = False
+		frei = max(0, g - b)
+		e["offen"] += frei
+		e["betrag"] += frei * (p.einzelpreis or 0)
+	if not auftraege:
+		return []
+	kosten = frappe.db.sql(
+		"""select parent, sum(betrag) from `tabAuftragskosten` where (abgerechnet_in is null or abgerechnet_in = '') group by parent""",
+	)
+	frei_kosten = {a: float(s or 0) for a, s in kosten}
+	ergebnis = []
+	for a, e in auftraege.items():
+		if not (e["komplett"] and e["bestellt"] > 0 and e["offen"] > 0):
+			continue
+		e["betrag"] = r2(e["betrag"] + frei_kosten.get(a, 0))
+		e["letzteLieferung"] = datum(letzte.get(a))
+		e["tage"] = (getdate(today()) - letzte[a]).days if a in letzte else 0
+		e["entwurf"] = entwuerfe.get(a, "")
+		del e["komplett"]
+		ergebnis.append(e)
+	return sorted(ergebnis, key=lambda x: x["letzteLieferung"] or "")
+
+
+@frappe.whitelist(methods=["POST"])
+def nicht_berechnet():
+	nur_cnc()
+	return nicht_berechnet_ui()
 
 
 # ------------------------------------------------------------------ Vorschlag aus dem Auftrag

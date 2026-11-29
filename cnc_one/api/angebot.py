@@ -51,6 +51,7 @@ def angebot_ui(d):
 		"kopf": {
 			"kundeId": d.kunde or "",
 			"anfrageNr": d.anfrage_nr or "",
+			"angebotsfrist": _iso(d.angebotsfrist)[:10] if d.get("angebotsfrist") else "",
 			"gueltigWochen": d.gueltig_wochen or 4,
 			"lieferzeit": d.lieferzeit or "",
 			"materialDrucken": bool(d.material_drucken),
@@ -125,6 +126,8 @@ def entwurf_speichern(angebot):
 		frappe.throw(_("Der Kunde {0} gibt es nicht.").format(kunde))
 	doc.kunde = kunde
 	doc.anfrage_nr = kopf.get("anfrageNr") or ""
+	if "angebotsfrist" in kopf:
+		doc.angebotsfrist = kopf.get("angebotsfrist") or None
 	doc.gueltig_wochen = int(kopf.get("gueltigWochen") or 4)
 	doc.lieferzeit = kopf.get("lieferzeit") or ""
 	doc.material_drucken = 1 if kopf.get("materialDrucken") else 0
@@ -215,7 +218,7 @@ def ueberarbeiten(id, grund=""):
 	wurzel = alt.ursprung or alt.name
 	nr = int(frappe.db.sql("select coalesce(max(fassung), 0) from `tabAngebot` where ursprung = %s", (wurzel,))[0][0] or 0) + 1
 	neu = frappe.new_doc("Angebot")
-	for f in ("kunde", "anfrage_nr", "projekt", "kontakt_name", "kontakt_email", "gueltig_wochen", "lieferzeit", "material_drucken"):
+	for f in ("kunde", "anfrage_nr", "angebotsfrist", "projekt", "kontakt_name", "kontakt_email", "gueltig_wochen", "lieferzeit", "material_drucken"):
 		neu.set(f, alt.get(f))
 	neu.update({"status": "Entwurf", "ursprung": wurzel, "vorgaenger": alt.name, "fassung": nr, "aenderungsgrund": (grund or "").strip()})
 	for z in alt.positionen:

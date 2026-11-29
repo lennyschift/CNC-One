@@ -36,7 +36,7 @@ const vorgefiltert = computed(() => {
 const leerAdresse = () => ({ typ: 'Rechnung und Lieferung', strasse: '', plz: '', ort: '', land: '', standard: false });
 const TELEFON_ARTEN = ['Arbeit', 'Mobil', 'Zentrale', 'Fax', 'Privat', 'Sonstige'];
 const leerKontakt = () => ({ anrede: '', vorname: '', nachname: '', email: '', telefon: '', telefonnummern: [{ art: 'Arbeit', nummer: '' }], rechnungskontakt: false });
-const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', materialZeugnis: '', materialPruefungen: [], telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
+const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', rechnungEmail: '', materialZeugnis: '', materialPruefungen: [], telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
 
 const k = ref(null);
 const schwaerzen = ref(null); // Reiter „Zeichnungen“: speichert beim Speichern des Kunden mit
@@ -134,6 +134,9 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
         </label>
         <label class="block"><span class="label mb-1 block">Anfang der Bestellnummern</span><input v-model="k.bestellPraefix" class="field tnum" placeholder="z. B. 60000" />
           <span class="mt-1 block text-[11px] text-mute">Steht beim Eintragen einer Bestellnummer dieses Kunden schon im Feld.</span>
+        </label>
+        <label class="block"><span class="label mb-1 block">E-Mail für Rechnungen</span><input v-model="k.rechnungEmail" type="text" class="field" placeholder="z. B. rechnung@kunde.de" />
+          <span class="mt-1 block text-[11px] text-mute">Rechnungen gehen per Mail hierhin, mehrere mit Komma. Leer = Rechnungskontakt.</span>
         </label>
       </div>
       <section>

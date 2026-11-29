@@ -23,6 +23,8 @@ export function neuesTeil(name = 'Neues Bauteil') {
     satzStueck: 0,
     ruestMin: 0,
     stueckMin: 0,
+    ruestBetrag: 0,
+    stueckBetrag: 0,
     material: '',
     materialPreisKg: 0,
     gewichtKg: 0,
@@ -85,7 +87,7 @@ function demoTeile() {
 }
 
 // bestellung: { nr, datum, datei } bei einem Entwurf aus einer Bestellung des Kunden (wird nicht gesendet, daraus entsteht direkt der Auftrag)
-const leererKopf = () => ({ kundeId: '', anfrageNr: '', gueltigWochen: 4, lieferzeit: 'Nach Absprache', projekt: '', kontaktName: '', kontaktEmail: '', materialDrucken: false, bestellung: null });
+const leererKopf = () => ({ kundeId: '', anfrageNr: '', angebotsfrist: '', gueltigWochen: 4, lieferzeit: 'Nach Absprache', projekt: '', kontaktName: '', kontaktEmail: '', materialDrucken: false, bestellung: null });
 
 // Das Angebot, an dem gerade gearbeitet wird. Es liegt als Entwurf in Frappe und wird nach jeder Änderung
 // kurz verzögert gespeichert. In Frappe merkt sich die Workbench je Benutzer, welches Angebot offen war.
@@ -174,7 +176,7 @@ export const useAngebot = defineStore('angebot', () => {
     nurAnsicht.value = ansehen ? { status: record.status, auftragId, zurueckZu } : null;
     const k = JSON.parse(JSON.stringify(record.kopf));
     kopf.value = {
-      kundeId: k.kundeId, anfrageNr: k.anfrageNr, gueltigWochen: k.gueltigWochen, lieferzeit: k.lieferzeit,
+      kundeId: k.kundeId, anfrageNr: k.anfrageNr, angebotsfrist: k.angebotsfrist ?? '', gueltigWochen: k.gueltigWochen, lieferzeit: k.lieferzeit,
       projekt: k.projekt ?? '', kontaktName: k.kontaktName ?? '', kontaktEmail: k.kontaktEmail ?? '', materialDrucken: !!k.materialDrucken,
       bestellung: k.bestellung?.nr || k.bestellung?.datei ? k.bestellung : null,
     };

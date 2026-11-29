@@ -135,7 +135,17 @@ export const useRechnung = defineStore('rechnung', () => {
     return rec;
   }
 
+  // eine Rechnung vom Server übernehmen (z. B. nach dem Versand per Mail)
+  const uebernehmen = (rec) => einsetzen(rechnungen, rec);
+
+  // Aufträge komplett ausgeliefert, aber noch nicht (vollständig) festgeschrieben berechnet
+  const nichtBerechnet = ref([]);
+  async function nichtBerechnetLaden() {
+    nichtBerechnet.value = await call('cnc_one.api.rechnung.nicht_berechnet');
+  }
+
   return {
+    uebernehmen, nichtBerechnet, nichtBerechnetLaden,
     rechnungen, mahnungen, rechnung, mahnung, fuerAuftrag, neuLaden, vorschlag, anlegen, speichern, verwerfen, festschreiben, stornieren, eRechnungNeu,
     zahlungErfassen, zahlungStornieren, mahnVorschlag, mahnungAnlegen, mahnungVersendet, mahnungZurueckziehen,
   };

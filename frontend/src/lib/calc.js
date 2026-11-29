@@ -4,7 +4,8 @@
 //
 // Hat ein Bauteil einen Arbeitsplan (arbeitsgaenge), kommen Rüst- und Stückkosten aus den internen
 // Arbeitsgängen (Zeit × Satz der jeweiligen Maschine). Fremdvergaben liefern Kosten je Stück und einmalig.
-// Ohne Arbeitsplan gelten die einfachen Felder (ruestMin, stueckMin, satzRuest, satzStueck).
+// Ohne Arbeitsplan gelten die einfachen Felder: Beträge für Rüsten/einmalig und je Stück (ruestBetrag, stueckBetrag), dazu
+// aus älteren Kalkulationen noch Zeit × Satz (ruestMin, stueckMin, satzRuest, satzStueck).
 //
 // Fester Stückpreis (preisart 'fest'): ohne Kalkulation. Zeiten, Material, Rüstkosten und Fremdvergabe zählen nicht,
 // Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu. Bei Staffeln gilt je Stufe der eingegebene Preis
@@ -28,13 +29,17 @@ export const festerPreis = (p) => p.preisart === 'fest';
 export const agRuest = (a) => (a.ruestDirekt ? num(a.ruestEuro) : (num(a.ruestMin) / 60) * num(a.satz));
 export const agStueck = (a) => (a.stueckDirekt ? num(a.stueckEuro) : (num(a.stueckMin) / 60) * num(a.satz));
 
+// Ohne Arbeitsplan: Betrag plus (ältere Kalkulation) Zeit × Satz
+export const einfachRuest = (p) => num(p.ruestBetrag) + (num(p.ruestMin) / 60) * num(p.satzRuest);
+export const einfachStueck = (p) => num(p.stueckBetrag) + (num(p.stueckMin) / 60) * num(p.satzStueck);
+
 export const ruestKosten = (p) => (hatPlan(p)
   ? r2(internAg(p).reduce((s, a) => s + agRuest(a), 0))
-  : r2((num(p.ruestMin) / 60) * num(p.satzRuest)));
+  : r2(einfachRuest(p)));
 
 export const stueckKosten = (p) => (hatPlan(p)
   ? r2(internAg(p).reduce((s, a) => s + agStueck(a), 0))
-  : r2((num(p.stueckMin) / 60) * num(p.satzStueck)));
+  : r2(einfachStueck(p)));
 
 // Fremdvergabe: Kosten je Stück (zählen zu den Stückkosten)
 export const fremdProStueck = (p) => r2(fremdAg(p).reduce((s, a) => s + num(a.fremdProStk), 0));
@@ -173,7 +178,7 @@ export function kostenTabelle(p, ergebnis = berechne(p)) {
       zeilen[`ag-${a.id}`] = a.typ === 'fremd' ? zeile(num(a.fremdProStk), num(a.fremdEinmal), false) : zeile(agStueck(a), agRuest(a), ruestIn);
     }
   } else {
-    zeilen.fertigung = zeile((num(p.stueckMin) / 60) * num(p.satzStueck), (num(p.ruestMin) / 60) * num(p.satzRuest), ruestIn);
+    zeilen.fertigung = zeile(einfachStueck(p), einfachRuest(p), ruestIn);
     for (const a of fremdAg(p)) zeilen[`ag-${a.id}`] = zeile(num(a.fremdProStk), num(a.fremdEinmal), false);
   }
   for (const [key, feld] of [['mess', 'messkosten'], ['sonder', 'sonderkosten'], ['express', 'expresskosten']]) {

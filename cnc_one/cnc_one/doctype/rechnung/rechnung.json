@@ -51,7 +51,9 @@
   "inhalt_hash",
   "storno_zu",
   "storniert_durch",
-  "storno_grund"
+  "storno_grund",
+  "gesendet_am",
+  "gesendet_an"
  ],
  "fields": [
   {
@@ -348,6 +350,18 @@
    "fieldname": "storno_grund",
    "fieldtype": "Data",
    "label": "Stornogrund",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gesendet_am",
+   "fieldtype": "Datetime",
+   "label": "Per Mail gesendet am",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gesendet_an",
+   "fieldtype": "Data",
+   "label": "Per Mail gesendet an",
    "read_only": 1
   }
  ],

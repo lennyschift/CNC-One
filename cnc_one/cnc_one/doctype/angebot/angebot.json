@@ -17,6 +17,7 @@
   "aenderungsgrund",
   "sb_kopf",
   "anfrage_nr",
+  "angebotsfrist",
   "projekt",
   "kontakt_name",
   "kontakt_email",
@@ -118,6 +119,13 @@
    "fieldname": "anfrage_nr",
    "fieldtype": "Data",
    "label": "Anfrage-Nr. des Kunden"
+  },
+  {
+   "fieldname": "angebotsfrist",
+   "fieldtype": "Date",
+   "label": "Angebotsfrist",
+   "in_list_view": 1,
+   "description": "Bis wann das Angebot beim Kunden sein muss; beim Anlegen aus der Anfrage-Mail erkannt"
   },
   {
    "fieldname": "projekt",

@@ -28,6 +28,7 @@
   "gesendet_ordner",
   "sb_antwort",
   "antwort_vorlage",
+  "rechnung_vorlage",
   "sb_stand",
   "letzter_abruf",
   "letzter_fehler"
@@ -176,6 +177,12 @@
    "fieldtype": "Text",
    "label": "Text der Antwort",
    "description": "Platzhalter: {anrede}, {angebot}, {anfrage}, {absender}, {firma}. Leer = Standardtext"
+  },
+  {
+   "fieldname": "rechnung_vorlage",
+   "fieldtype": "Text",
+   "label": "Text der Rechnungs-Mail",
+   "description": "Platzhalter: {anrede}, {rechnung}, {bestellung}, {auftrag}, {betrag}, {faellig}, {absender}, {firma}. Leer = Standardtext"
   },
   {
    "fieldname": "sb_stand",

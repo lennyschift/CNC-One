@@ -61,6 +61,7 @@ def kunde_voll_ui(d):
 		"zahlungszielTage": d.zahlungsziel_tage or 0,
 		"bankIban": d.get("bank_iban") or "",
 		"bestellPraefix": d.get("bestellnr_praefix") or "",
+		"rechnungEmail": d.get("rechnung_email") or "",
 		"materialZeugnis": d.material_zeugnis or "",
 		"materialPruefungen": [z.strip() for z in (d.material_pruefungen or "").splitlines() if z.strip()],
 		"adressen": [
@@ -92,6 +93,8 @@ def kunde_setzen(doc, d):
 		doc.bank_iban = "".join(str(d.get("bankIban") or "").split()).upper()[:40]
 	if "bestellPraefix" in d:
 		doc.bestellnr_praefix = _text(d.get("bestellPraefix"))[:40]
+	if "rechnungEmail" in d:
+		doc.rechnung_email = ", ".join(x.strip().lower() for x in re.split(r"[,;\s]+", str(d.get("rechnungEmail") or "")) if x.strip())[:240]
 	if "materialZeugnis" in d:
 		doc.material_zeugnis = d.get("materialZeugnis") if d.get("materialZeugnis") in ("2.2", "3.1", "3.2") else ""
 	if "materialPruefungen" in d:

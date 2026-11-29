@@ -19,6 +19,19 @@ const teil = (extra = {}) => ({
   ...extra,
 });
 
+describe('Schnelle Kalkulation ohne Arbeitsplan', () => {
+  it('rechnet mit reinen Beträgen für Rüsten und je Stück', () => {
+    const r = berechne(teil({ ruestMin: 0, stueckMin: 0, ruestBetrag: 100, stueckBetrag: 10 }));
+    expect(r.gesamt).toBe(100 + (10 + 4) * 10 + 20);
+  });
+  it('ältere Zeiten zählen zusätzlich, bis sie als Betrag übernommen sind', () => {
+    const r = berechne(teil({ ruestBetrag: 50 }));
+    expect(r.gesamt).toBe(260 + 50);
+    const t = kostenTabelle(teil({ ruestMin: 0, stueckMin: 0, ruestBetrag: 100, stueckBetrag: 10, inStueckpreis: { ruest: true } }));
+    expect(t.zeilen.fertigung.je[0]).toBe(20);
+  });
+});
+
 describe('Einzelpreis', () => {
   it('Rüst + (Stück + Material) × Menge + Messkosten', () => {
     const r = berechne(teil());

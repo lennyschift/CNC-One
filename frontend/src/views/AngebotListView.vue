@@ -11,6 +11,7 @@ import { useBelege } from '../stores/belege.js';
 import { useAngebot } from '../stores/angebot.js';
 import { useAnfragen } from '../stores/anfragen.js';
 import { eur } from '../lib/format.js';
+import { fristStand } from '../lib/frist.js';
 
 const router = useRouter();
 const b = useBelege();
@@ -25,7 +26,7 @@ const suche = ref('');
 const ansprechpartner = (x) => x.kopf.kontaktName || x.mailAnfrage?.vonName || x.mailAnfrage?.vonEmail || '';
 // Filter (anpassbar, siehe FilterLeiste): erst die Schnellfilter oben, dann die gespeicherten/angehefteten Filter
 const zeilen = ref([]);
-const beschriftungen = {'status': 'Status', 'kopf.kundeName': 'Kunde', 'kopf.projekt': 'Projekt', 'kopf.anfrageNr': 'Anfragenummer des Kunden', 'kopf.kontaktName': 'Ansprechpartner', 'netto': 'Netto', 'datum': 'Datum', 'teile.name': 'Bauteil', 'teile.teilenummer': 'Teilenummer', 'teile.material': 'Werkstoff'};
+const beschriftungen = {'status': 'Status', 'kopf.kundeName': 'Kunde', 'kopf.projekt': 'Projekt', 'kopf.anfrageNr': 'Anfragenummer des Kunden', 'kopf.angebotsfrist': 'Angebotsfrist', 'kopf.kontaktName': 'Ansprechpartner', 'netto': 'Netto', 'datum': 'Datum', 'teile.name': 'Bauteil', 'teile.teilenummer': 'Teilenummer', 'teile.material': 'Werkstoff'};
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
   return b.angebote
@@ -39,12 +40,15 @@ async function neu() {
   router.push('/workbench');
 }
 const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–');
+// Frist nur bei Entwürfen farbig: danach ist das Angebot raus
+const frist = (x) => (x.status === 'Entwurf' ? fristStand(x.kopf.angebotsfrist) : null);
 const SPALTEN = [
   { key: 'id', label: 'Nummer', breite: '130px' },
   { key: 'bauteile', label: 'Bauteile', wert: (x) => x.positionen.length },
   { key: 'kunde', label: 'Kunde', wert: (x) => x.kopf.kundeName },
   { key: 'projekt', label: 'Projekt', wert: (x) => x.kopf.projekt },
   { key: 'anfrageNr', label: 'Anfragenr.', wert: (x) => x.kopf.anfrageNr },
+  { key: 'frist', label: 'Frist', wert: (x) => x.kopf.angebotsfrist || '' },
   { key: 'netto', label: 'Netto', rechts: true },
   { key: 'datum', label: 'Datum', wert: (x) => x.versandt ?? x.erstellt },
   { key: 'status', label: 'Status', wert: (x) => x.anzeige },
@@ -77,6 +81,7 @@ const SPALTEN = [
       <template #kunde="{ x }"><div class="truncate">{{ x.kopf.kundeName || '–' }}</div><div v-if="ansprechpartner(x)" class="truncate text-xs text-mute">{{ ansprechpartner(x) }}</div></template>
       <template #projekt="{ x }"><ProjektMarke v-if="x.kopf.projekt" :projekt="x.kopf.projekt" /><span v-else class="text-mute">–</span></template>
       <template #anfrageNr="{ x }"><span class="tnum">{{ x.kopf.anfrageNr || '–' }}</span></template>
+      <template #frist="{ x }"><span class="tnum" :class="frist(x)?.klasse === 'text-accent' ? 'font-semibold text-accent' : ''">{{ x.kopf.angebotsfrist ? de(x.kopf.angebotsfrist) : '–' }}</span><div v-if="frist(x)" class="text-[11px]" :class="frist(x).klasse">{{ frist(x).text }}</div></template>
       <template #netto="{ x }"><span class="font-semibold">{{ eur(x.netto) }}</span></template>
       <template #datum="{ x }"><span class="tnum">{{ de(x.versandt ?? x.erstellt) }}</span></template>
       <template #status="{ x }"><StatusBadge :status="x.anzeige" /></template>

@@ -13,6 +13,7 @@ import BelegLink from '../components/BelegLink.vue';
 import { useAnfragen } from '../stores/anfragen.js';
 import { fremdPositionen } from '../lib/anfrage.js';
 import { useUi } from '../stores/ui.js';
+import AngebotsfristFeld from '../components/AngebotsfristFeld.vue';
 import CustomerCombobox from '../components/CustomerCombobox.vue';
 import PartList from '../components/PartList.vue';
 import PartEditor from '../components/PartEditor.vue';
@@ -143,7 +144,8 @@ async function ansichtVerlassen() {
           <label class="block"><span class="label mb-1 block">Anfrage-Nr. des Kunden</span><input v-model="a.kopf.anfrageNr" class="field" placeholder="z. B. RFQ-2026-118" /></label>
           <NumField v-model="a.kopf.gueltigWochen" label="Gültig" unit="Wo." :decimals="0" :min="1" />
           <label class="block"><span class="label mb-1 block">Lieferzeit</span><input v-model="a.kopf.lieferzeit" class="field" placeholder="Nach Absprache" :title="a.fruehesterTermin ? `Frühester Liefertermin der Bauteile: ${new Date(a.fruehesterTermin + 'T00:00:00').toLocaleDateString('de-DE')}` : ''" /></label>
-          <label class="block md:col-span-2"><span class="label mb-1 block">Projekt <span class="font-normal normal-case text-mute">(optional, nur intern)</span></span><input v-model="a.kopf.projekt" class="field" placeholder="z. B. Prüfstand 2027" /></label>
+          <label class="block"><span class="label mb-1 block">Projekt <span class="font-normal normal-case text-mute">(nur intern)</span></span><input v-model="a.kopf.projekt" class="field" placeholder="z. B. Prüfstand 2027" /></label>
+          <AngebotsfristFeld v-model="a.kopf.angebotsfrist" :angebot-id="a.angebotId || ''" :aus-mail="!!a.mailAnfrage" :gesendet="!!a.nurAnsicht" />
           <label class="block md:col-span-2"><span class="label mb-1 block">Ansprechpartner (Einkäufer)</span>
             <select v-model="kontaktWahl" class="field" :disabled="!kunde">
               <option value="">{{ kunde?.kontakt ? `Rechnungskontakt: ${kunde.kontakt.name}` : '– wie beim Kunden –' }}</option>

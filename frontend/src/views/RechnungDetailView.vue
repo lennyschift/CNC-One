@@ -2,9 +2,10 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert, PenLine, FileType } from '@lucide/vue';
+import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert, PenLine, FileType, Send, MailCheck } from '@lucide/vue';
 import BelegPdf from '../components/BelegPdf.vue';
 import BelegEditor from '../components/BelegEditor.vue';
+import AngebotMailDialog from '../components/AngebotMailDialog.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
 import { belegPdfUrl, pdfDrucken } from '../lib/belegpdf.js';
 import { useUi } from '../stores/ui.js';
@@ -26,6 +27,10 @@ const darfBuchen = computed(() => (benutzer()?.rollen ?? []).some((x) => ['CNC A
 const festgeschrieben = computed(() => ['Offen', 'Teilbezahlt', 'Bezahlt'].includes(r.value?.status));
 const mitNummer = computed(() => !!r.value?.nummer && r.value.status !== 'Entwurf');
 const zahlbar = computed(() => ['Offen', 'Teilbezahlt'].includes(r.value?.status));
+// Rechnung per Mail an die Rechnungs-E-Mail des Kunden
+const mailOffen = ref(false);
+function mailGesendet(res) { mailOffen.value = false; if (res?.rechnung) store.uebernehmen(res.rechnung); }
+const zeitpunkt = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
 
 // ---- Entwurf bearbeiten: Einleitung, Hinweise je Position und Bemerkung direkt im Blatt (BelegEditor),
 // Datum, Zahlungsziel, Bestellnummer und Konto rechts; beides wird gleich gespeichert und die Vorschau zeigt es
@@ -143,6 +148,11 @@ function zeigePdf() {
             <p class="text-xs text-mute">Beim Festschreiben bekommt die Rechnung ihre lückenlose Nummer und das heutige Datum. Danach lässt sie sich nur noch stornieren.</p>
             <button class="btn w-full justify-center !text-mute" @click="bestaetigt('weg', verwerfen)"><Trash2 :size="16" /> {{ frage === 'weg' ? 'Wirklich verwerfen?' : 'Entwurf verwerfen' }}</button>
           </template>
+          <template v-if="mitNummer">
+            <button class="btn w-full justify-center" :class="r.gesendetAm ? '' : 'btn-primary'" @click="mailOffen = true"><Send :size="16" /> {{ r.gesendetAm ? 'Erneut per Mail senden' : 'Per Mail senden' }}</button>
+            <p v-if="r.gesendetAm" class="flex items-start gap-1.5 text-xs text-mute"><MailCheck :size="14" class="mt-0.5 shrink-0 text-ok" /> Gesendet am {{ zeitpunkt(r.gesendetAm) }} an {{ r.gesendetAn }}</p>
+            <p v-else class="flex items-start gap-1.5 text-xs text-warn"><TriangleAlert :size="14" class="mt-0.5 shrink-0" /> Noch nicht per Mail verschickt.</p>
+          </template>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
         </div>
       </section>
@@ -225,6 +235,7 @@ function zeigePdf() {
         <p v-if="r.inhaltHash" class="mt-3 flex items-start gap-1.5 break-all text-[11px] text-mute"><ShieldCheck :size="13" class="mt-0.5 shrink-0" /> Prüfsumme (SHA-256) {{ r.inhaltHash }}<br />festgeschrieben {{ de(r.festgeschriebenAm) }} von {{ r.festgeschriebenVon }}</p>
       </section>
     </aside>
+    <AngebotMailDialog v-if="mailOffen" :rechnung="r" @schliessen="mailOffen = false" @gesendet="mailGesendet" />
   </div>
   <div v-else class="card mx-auto grid max-w-lg place-items-center p-14 text-center">
     <p class="font-medium">Rechnung nicht gefunden</p>

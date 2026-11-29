@@ -2,7 +2,7 @@
 import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
 import { ref, computed, onMounted } from 'vue';
-import { Search, Receipt } from '@lucide/vue';
+import { Search, Receipt, PackageCheck, ChevronDown, Send } from '@lucide/vue';
 import RechnungNav from '../components/RechnungNav.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjektMarke from '../components/ProjektMarke.vue';
@@ -13,7 +13,10 @@ import { eur } from '../lib/format.js';
 const store = useRechnung();
 const belege = useBelege();
 const projektVon = (r) => belege.auftrag(r.auftragId)?.projekt ?? '';
-onMounted(() => store.neuLaden().catch(() => {}));
+onMounted(() => { store.neuLaden().catch(() => {}); store.nichtBerechnetLaden().catch(() => {}); });
+// Aufträge komplett geliefert, aber ohne (vollständige) festgeschriebene Rechnung
+const vergessenOffen = ref(true);
+const summeVergessen = computed(() => store.nichtBerechnet.reduce((n, x) => n + x.betrag, 0));
 
 const filter = ref('Alle');
 const suche = ref('');
@@ -62,8 +65,27 @@ const SPALTEN = [
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <div class="rounded-2xl bg-surface2 px-4 py-2.5"><div class="label">Offene Posten</div><div class="text-xl font-semibold tnum">{{ eur(summe(offene)) }}</div><div class="text-[11px] text-mute">{{ offene.length }} Rechnung{{ offene.length === 1 ? '' : 'en' }}</div></div>
       <div v-if="ueberfaellige.length" class="rounded-2xl bg-accent-soft px-4 py-2.5 text-accent"><div class="label !text-accent">Überfällig</div><div class="text-xl font-semibold tnum">{{ eur(summe(ueberfaellige)) }}</div><div class="text-[11px]">{{ ueberfaellige.length }} Rechnung{{ ueberfaellige.length === 1 ? '' : 'en' }}</div></div>
+      <button v-if="store.nichtBerechnet.length" type="button" class="rounded-2xl bg-warn/10 px-4 py-2.5 text-left text-warn transition hover:bg-warn/15" @click="vergessenOffen = !vergessenOffen"><div class="label !text-warn">Geliefert, nicht berechnet</div><div class="text-xl font-semibold tnum">{{ eur(summeVergessen) }}</div><div class="text-[11px]">netto · {{ store.nichtBerechnet.length }} Auftr{{ store.nichtBerechnet.length === 1 ? 'ag' : 'äge' }}</div></button>
       <span class="ml-auto text-sm text-mute tnum">{{ zeilen.length }} von {{ store.rechnungen.length }}</span>
     </div>
+    <!-- Komplett ausgelieferte Aufträge ohne (vollständige) Rechnung -->
+    <section v-if="store.nichtBerechnet.length && vergessenOffen" class="card mb-5 overflow-hidden border-warn/40">
+      <header class="flex items-center gap-2 border-b border-line px-5 py-3">
+        <PackageCheck :size="16" class="text-warn" />
+        <h2 class="text-sm font-semibold">Komplett ausgeliefert, aber noch nicht berechnet</h2>
+        <span class="text-xs text-mute">alle Mengen auf Lieferscheinen, aber keine festgeschriebene Rechnung über die ganze Menge</span>
+        <button type="button" class="ml-auto grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2" title="Einklappen" @click="vergessenOffen = false"><ChevronDown :size="16" class="rotate-180" /></button>
+      </header>
+      <div class="divide-y divide-line">
+        <RouterLink v-for="x in store.nichtBerechnet" :key="x.auftragId" :to="x.entwurf ? `/rechnungen/${x.entwurf}` : `/auftraege/${x.auftragId}?rechnung=1`" class="grid grid-cols-[140px_minmax(0,1fr)_150px_130px_170px] items-center gap-4 px-5 py-2.5 text-sm hover:bg-surface2/60">
+          <span class="font-semibold tnum">{{ x.auftragId }}</span>
+          <span class="min-w-0"><span class="block truncate">{{ x.kundeName }}</span><span v-if="x.kundenbestellnr" class="block truncate text-xs text-mute">Bestellung {{ x.kundenbestellnr }}</span></span>
+          <span class="text-xs"><span class="block tnum">geliefert {{ de(x.letzteLieferung) }}</span><span class="block" :class="x.tage > 14 ? 'font-medium text-accent' : 'text-mute'">vor {{ x.tage }} Tag{{ x.tage === 1 ? '' : 'en' }}</span></span>
+          <span class="text-right"><span class="block font-semibold tnum">{{ eur(x.betrag) }}</span><span class="block text-[11px] text-mute tnum">{{ x.offen }} von {{ x.bestellt }} Stk offen</span></span>
+          <span class="justify-self-end"><span v-if="x.entwurf" class="btn !py-1 text-xs">Entwurf öffnen</span><span v-else class="btn btn-primary !py-1 text-xs"><Receipt :size="14" /> Rechnung erstellen</span></span>
+        </RouterLink>
+      </div>
+    </section>
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <div class="flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
         <button v-for="f in filterListe" :key="f" class="rounded-lg px-3 py-1.5 text-sm transition" :class="filter === f ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="filter = f">{{ f }}</button>
@@ -85,7 +107,7 @@ const SPALTEN = [
       <template #faelligAm="{ x }"><span class="tnum" :class="x.tageUeberfaellig > 0 && offenStatus(x) ? 'font-semibold text-accent' : ''">{{ de(x.faelligAm) }}</span><div v-if="x.tageUeberfaellig > 0 && offenStatus(x)" class="text-[11px] text-accent">{{ x.tageUeberfaellig }} Tage überfällig</div></template>
       <template #brutto="{ x }"><span class="font-semibold" :class="x.brutto < 0 ? 'text-accent' : ''">{{ eur(x.brutto) }}</span></template>
       <template #offen="{ x }"><span :class="offenStatus(x) ? 'text-warn' : 'text-mute'">{{ offenStatus(x) ? eur(x.offen) : '–' }}</span></template>
-      <template #status="{ x }"><StatusBadge :status="x.status" /></template>
+      <template #status="{ x }"><div class="flex flex-col items-start gap-1"><StatusBadge :status="x.status" /><span v-if="x.nummer && x.status !== 'Entwurf' && x.status !== 'Storniert' && !x.gesendetAm" class="inline-flex items-center gap-1 text-[11px] text-warn" title="Die Rechnung ist noch nicht per Mail verschickt"><Send :size="11" /> nicht versendet</span></div></template>
       <template #leer>
         <div class="grid place-items-center px-6 py-16 text-center">
           <Receipt :size="36" class="text-mute" :stroke-width="1.4" />

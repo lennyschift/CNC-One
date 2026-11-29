@@ -278,7 +278,7 @@ def angebot_anlegen(id):
 	kontakt_name = " ".join(x for x in (k.anrede, k.vorname, k.nachname) if x) if k else (d.von_name or "")
 	a = frappe.get_doc({
 		"doctype": "Angebot", "kunde": d.kunde, "anfrage_nr": anfrage_nummer(d.betreff), "kontakt_name": kontakt_name, "kontakt_email": von,
-		"projekt": projekt_aus_betreff(d.betreff),
+		"projekt": projekt_aus_betreff(d.betreff), "angebotsfrist": _frist_der_anfrage(d),
 	})
 	a.insert()
 	dateien = _dateien_ans_angebot(d, a.name)
@@ -288,6 +288,30 @@ def angebot_anlegen(id):
 	text = "\n\n".join(n.text or "" for n in d.nachrichten if n.richtung == "Eingang")
 	tabellen = [t for n in d.nachrichten if n.richtung == "Eingang" for t in mail.tabellen(n.html)]
 	return {"angebot": angebot_ui(a), "dateien": dateien, "text": text, "tabellen": tabellen, "neu": True}
+
+
+def _frist_der_anfrage(d):
+	"""Angebotsfrist aus Betreff und Text der eingegangenen Nachrichten (früheste), sonst None."""
+	from cnc_one.logic import angebotsfrist
+
+	funde = [
+		angebotsfrist.erkennen(f"{n.betreff or ''}\n{n.text or ''}", n.datum or d.datum)
+		for n in d.nachrichten if n.richtung == "Eingang"
+	]
+	funde = [x for x in funde if x]
+	return min(funde) if funde else None
+
+
+@frappe.whitelist(methods=["POST"])
+def angebotsfrist_erkennen(angebot):
+	"""Angebotsfrist aus der Anfrage-Mail zum Angebot neu erkennen: { frist: 'YYYY-MM-DD' oder '' }."""
+	nur_cnc()
+	frappe.get_doc("Angebot", angebot).check_permission("read")
+	name = frappe.db.get_value("Mail Anfrage", {"angebot": angebot}, "name")
+	if not name:
+		return {"frist": ""}
+	f = _frist_der_anfrage(_geladen(name))
+	return {"frist": f.isoformat() if f else ""}
 
 
 def zu_angebot(angebot):
@@ -338,7 +362,7 @@ FELDER = {
 	"stichwoerter": "stichwoerter", "abholenAb": "abholen_ab", "postfachOrdner": "postfach_ordner", "gesendetOrdner": "gesendet_ordner",
 	"antwortVorlage": "antwort_vorlage", "bekannteAbsender": "bekannte_absender", "freemailDomains": "freemail_domains",
 	"woerterBestellung": "woerter_bestellung", "woerterRechnung": "woerter_rechnung", "gesperrteEndungen": "gesperrte_endungen",
-	"ignorierteAbsender": "ignorierte_absender",
+	"ignorierteAbsender": "ignorierte_absender", "rechnungVorlage": "rechnung_vorlage",
 }
 
 
@@ -348,6 +372,7 @@ def einstellungen_ui(s=None):
 	out.update(
 		aktiv=bool(s.aktiv), abholenAb=str(s.abholen_ab or ""), passwortGesetzt=bool(s.get_password("passwort", raise_exception=False)),
 		letzterAbruf=_iso(s.letzter_abruf), letzterFehler=s.letzter_fehler or "", antwortVorlage=s.antwort_vorlage or STANDARD_VORLAGE,
+		rechnungVorlage=s.get("rechnung_vorlage") or RECHNUNG_VORLAGE,
 		bekannteAbsender=bool(s.bekannte_absender),
 		standardFreemail="\n".join(sorted(mail.FREEMAIL)), standardGesperrt=" ".join(mail.GESPERRT),
 	)
@@ -772,6 +797,112 @@ def ab_senden(auftrag, an, cc="", betreff="", text=""):
 	d.ab_gesendet_an = msg["To"]
 	d.save()
 	return {"auftrag": auftrag_ui(d), "hinweis": hinweis}
+
+
+# ----------------------------------------------------------------- Rechnung per Mail
+RECHNUNG_VORLAGE = (
+	"{anrede},\n\nanbei erhalten Sie unsere Rechnung {rechnung}{bestellung} über {betrag}.\n\n"
+	"Bitte überweisen Sie den Betrag bis zum {faellig}. Die Bankverbindung steht auf der Rechnung.\n\n"
+	"Mit freundlichen Grüßen\n{absender}"
+)
+
+
+def _rechnung_empfaenger(r):
+	"""An die Rechnungs-E-Mail des Kunden, sonst an den Rechnungskontakt (wie in der E-Rechnung)."""
+	eigene = frappe.db.get_value("Kunde", r.kunde, "rechnung_email") if r.kunde else ""
+	return (eigene or r.kunde_email or "").strip()
+
+
+def _rechnung_betreff(r):
+	art = "Stornorechnung" if r.art == "Storno" else "Rechnung"
+	return f"{art} {r.rechnungsnummer}" + (f" zu Bestellnummer {r.kundenbestellnr}" if r.kundenbestellnr else f" zu Auftrag {r.auftrag}")
+
+
+def _eur_text(betrag):
+	return f"{betrag:,.2f} €".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+@frappe.whitelist(methods=["POST"])
+def rechnung_vorschlag(rechnung):
+	"""Vorschlag für die Mail mit der Rechnung: an die Rechnungs-E-Mail des Kunden, Betreff und Text nennen die Bestellnummer."""
+	nur_cnc()
+	from cnc_one.api.firma import firma_ui
+
+	r = frappe.get_doc("Rechnung", rechnung)
+	r.check_permission("read")
+	if r.status == "Entwurf" or not r.rechnungsnummer:
+		frappe.throw(_("Bitte die Rechnung zuerst festschreiben."))
+	s = mail.einstellungen()
+	an = _rechnung_empfaenger(r)
+	firma = firma_ui().get("firmenname", "")
+	werte = _Platzhalter(
+		anrede=_anrede(r.kunde, an.split(",")[0].strip().lower()), rechnung=r.rechnungsnummer,
+		bestellung=f" zu Bestellnummer {r.kundenbestellnr}" if r.kundenbestellnr else f" zu Auftrag {r.auftrag}",
+		auftrag=r.auftrag or "", betrag=_eur_text(r.brutto or 0),
+		faellig=frappe.utils.getdate(r.faellig_am).strftime("%d.%m.%Y") if r.faellig_am else "",
+		absender=absender_fuer(firma, s.absender_name)[0], firma=firma,
+	)
+	bereit = bool(s.smtp_server and s.benutzer and s.get_password("passwort", raise_exception=False))
+	return {
+		"an": an, "cc": "", "betreff": _rechnung_betreff(r), "text": (s.get("rechnung_vorlage") or RECHNUNG_VORLAGE).format_map(werte),
+		"anhang": f"{r.rechnungsnummer}.pdf", "bereit": bereit, "absender": s.benutzer or "",
+		"gesendetAm": _iso(r.gesendet_am) if r.get("gesendet_am") else "", "ohneAdresse": not an,
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def rechnung_senden(rechnung, an, cc="", betreff="", text=""):
+	"""Schickt die festgeschriebene Rechnung (PDF mit ZUGFeRD) per Mail, legt eine Kopie in „Gesendet“ ab und vermerkt,
+	wann und an wen sie ging."""
+	nur_cnc()
+	from email.message import EmailMessage
+	from email.utils import formataddr, formatdate, make_msgid
+
+	from frappe.utils import now_datetime, validate_email_address
+
+	from cnc_one.api import erechnung as ablage
+	from cnc_one.api.firma import firma_ui
+	from cnc_one.api.rechnung import rechnung_ui
+
+	r = frappe.get_doc("Rechnung", rechnung)
+	r.check_permission("write")
+	if r.status == "Entwurf" or not r.rechnungsnummer:
+		frappe.throw(_("Bitte die Rechnung zuerst festschreiben."))
+	an_liste, cc_liste = _adressliste(an), _adressliste(cc)
+	if not an_liste:
+		frappe.throw(_("Bitte einen Empfänger eintragen."))
+	for x in an_liste + cc_liste:
+		validate_email_address(x, throw=True)
+	if not (betreff or "").strip():
+		frappe.throw(_("Bitte einen Betreff eintragen."))
+
+	name = ablage._datei_suchen(r)
+	if not name:
+		ablage.erzeugen(r)
+		name = ablage._datei_suchen(r)
+	if not name:
+		frappe.throw(_("Zu dieser Rechnung gibt es noch kein PDF."))
+	datei = frappe.get_doc("File", name)
+	with open(datei.get_full_path(), "rb") as fh:
+		inhalt = fh.read()
+
+	s = mail.einstellungen()
+	msg = EmailMessage()
+	msg["From"] = formataddr((absender_fuer(firma_ui().get("firmenname", ""), s.absender_name)[1], s.benutzer or ""))
+	msg["To"] = ", ".join(an_liste)
+	if cc_liste:
+		msg["Cc"] = ", ".join(cc_liste)
+	msg["Subject"] = betreff.strip()
+	msg["Date"] = formatdate(localtime=True)
+	msg["Message-ID"] = make_msgid(domain=(s.benutzer or "cnc-one.local").rsplit("@", 1)[-1])
+	msg.set_content(text or "")
+	msg.add_alternative(antwort_html(text), subtype="html")
+	msg.add_attachment(inhalt, maintype="application", subtype="pdf", filename=f"{r.rechnungsnummer}.pdf")
+
+	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	hinweis = mail.gesendet_ablegen(s, msg)
+	frappe.db.set_value("Rechnung", r.name, {"gesendet_am": now_datetime(), "gesendet_an": msg["To"]}, update_modified=False)
+	return {"rechnung": rechnung_ui(frappe.get_doc("Rechnung", r.name)), "hinweis": hinweis}
 
 
 # ----------------------------------------------------------------- Tabellen in Anfragen

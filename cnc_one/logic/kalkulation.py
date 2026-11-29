@@ -5,7 +5,8 @@ Beide Seiten werden mit denselben Fällen aus shared/kalkulation_faelle.json gep
 
 Hat ein Bauteil einen Arbeitsplan (arbeitsgaenge), kommen Rüst- und Stückkosten aus den internen Arbeitsgängen
 (Zeit mal Satz der Maschine). Fremdvergaben liefern Kosten je Stück und einmalig. Ohne Arbeitsplan gelten die
-einfachen Felder (ruestMin, stueckMin, satzRuest, satzStueck).
+einfachen Felder: Beträge (ruestBetrag, stueckBetrag), aus älteren Kalkulationen dazu Zeit × Satz
+(ruestMin, stueckMin, satzRuest, satzStueck).
 """
 
 import math
@@ -71,13 +72,13 @@ def ag_stueck(a):
 def ruest_kosten(p):
 	if hat_plan(p):
 		return r2(_summe(ag_ruest(a) for a in _intern(p)))
-	return r2(num(p.get("ruestMin")) / 60 * num(p.get("satzRuest")))
+	return r2(num(p.get("ruestBetrag")) + num(p.get("ruestMin")) / 60 * num(p.get("satzRuest")))
 
 
 def stueck_kosten(p):
 	if hat_plan(p):
 		return r2(_summe(ag_stueck(a) for a in _intern(p)))
-	return r2(num(p.get("stueckMin")) / 60 * num(p.get("satzStueck")))
+	return r2(num(p.get("stueckBetrag")) + num(p.get("stueckMin")) / 60 * num(p.get("satzStueck")))
 
 
 def fremd_pro_stueck(p):

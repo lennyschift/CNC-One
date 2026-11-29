@@ -39,7 +39,8 @@ function bestellnrFertig() {
   bestellnrEdit.value = false;
   if (bestellnrWert.value.trim() !== (auftrag.value.kundenbestellnr ?? '')) b.bestellnrSetzen(auftrag.value.id, bestellnrWert.value.trim());
 }
-const rechnungDialog = ref(false);
+// aus der Liste „Geliefert, nicht berechnet“ (?rechnung=1) öffnet der Dialog gleich
+const rechnungDialog = ref(route.query.rechnung === '1');
 // Auftragsbestätigung: ansehen (frisch erzeugt) und per Mail senden
 const abDialog = ref(false);
 const abPdf = ref(null);

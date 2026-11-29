@@ -183,6 +183,12 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
         <p class="mt-2 text-xs text-mute">Platzhalter: <code>{anrede}</code> (z. B. „Sehr geehrter Herr Muster“ aus dem Kontakt), <code>{angebot}</code>, <code>{anfrage}</code> (Anfrage-Nr. des Kunden), <code>{absender}</code> (Signatur des sendenden Benutzers aus „Meine Einstellungen“, sonst der Absendername), <code>{firma}</code>. Unter dem Text steht die zitierte Anfrage; vor dem Senden lässt sich alles ändern.</p>
       </section>
 
+      <section class="card p-5">
+        <h2 class="mb-3 text-sm font-semibold">Rechnung per Mail</h2>
+        <label class="block"><span class="label mb-1 block">Text der Mail</span><textarea v-model="e.rechnungVorlage" rows="8" class="field leading-relaxed" /></label>
+        <p class="mt-2 text-xs text-mute">Platzhalter: <code>{anrede}</code>, <code>{rechnung}</code> (Rechnungsnummer), <code>{bestellung}</code> („ zu Bestellnummer …“, ohne Bestellnummer „ zu Auftrag …“), <code>{auftrag}</code>, <code>{betrag}</code> (brutto), <code>{faellig}</code>, <code>{absender}</code>, <code>{firma}</code>. Der Betreff lautet „Rechnung &lt;Nr.&gt; zu Bestellnummer &lt;Bestellnr.&gt;“; Empfänger ist die Rechnungs-E-Mail des Kunden.</p>
+      </section>
+
       <section class="card flex flex-wrap items-center gap-3 p-5">
         <div class="text-sm">
           <div>Letzter Abruf: <span class="tnum">{{ zeit(e.letzterAbruf) }}</span></div>
