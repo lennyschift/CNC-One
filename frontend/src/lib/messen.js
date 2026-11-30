@@ -307,15 +307,27 @@ export function drehachsen(netze, zylinder = zylinderFlaechen(netze)) {
   const box = quader(netze);
   const toleranz = Math.max(0.05, 1e-3 * Math.max(box.x, box.y, box.z));
   const gruppen = [];
-  for (const z of zylinder) {
+  // Erst ganze Durchmesser, dann Teilstücke: Ein Stück unter 180° (z. B. eine gerundete Ecke an einer Fräsplatte) gehört nur
+  // zu einer schon bekannten Achse, eine eigene Drehachse macht es nicht.
+  const reihe = [...zylinder].sort((a, b) => (b.umlauf ?? 360) - (a.umlauf ?? 360));
+  for (const z of reihe) {
     let g = gruppen.find((x) => Math.abs(dot(x.achse, z.achse)) > 0.9995 && achsAbstand(z.mitte, x.punkt, x.achse) < toleranz);
+    if (!g && (z.umlauf ?? 360) < 180) continue;
     if (!g) { g = { achse: z.achse, punkt: z.mitte, flaeche: 0, aussenFlaeche: 0, aussenDurchmesser: 0, durchmesser: [], flaechen: [] }; gruppen.push(g); }
     g.flaeche += z.flaeche;
     if (!z.bohrung) { g.aussenFlaeche += z.flaeche; g.aussenDurchmesser = Math.max(g.aussenDurchmesser, z.durchmesser); }
     g.durchmesser.push({ wert: z.durchmesser, bohrung: z.bohrung });
     g.flaechen.push([z.netzIndex, z.flaechenIndex]);
   }
-  for (const g of gruppen) g.gewicht = g.aussenFlaeche + g.flaeche / 2;
+  for (const g of gruppen) {
+    g.gewicht = g.aussenFlaeche + g.flaeche / 2;
+    // Die Achse aus dem Zylinderausgleich ist um Bruchteile eines Grads gekippt (Gleitkomma im Netz); liegt sie praktisch auf
+    // einer CAD-Achse, genau diese nehmen (sonst steht eine Planfläche bei ⌀54 um 0,001 mm schief)
+    for (const e of Object.values(ACHSEN)) {
+      const c = dot(g.achse, e);
+      if (Math.abs(c) > Math.cos(2e-4)) { g.achse = c > 0 ? [...e] : e.map((x) => -x); break; }
+    }
+  }
   return gruppen.sort((a, b) => b.gewicht - a.gewicht);
 }
 
@@ -357,4 +369,272 @@ export function drehrohteil(netze, achse, punktAufAchse, { aufmass = 0, durchmes
   const huelle = 2 * rMax;
   const lage = rundLage(durchmesser || huelle, min, max, z);
   return { art: 'Rund', drehteil: true, achse: a, punkt: punktAufAchse, durchmesser: lage.d, huelle: huelle + 2 * z.radial, huelleBauteil: huelle, laenge: lage.l, kleiner: lage.kleiner, mitte: add(punktAufAchse, mul(a, lage.s)), volumen: Math.PI * (lage.d / 2) ** 2 * lage.l };
+}
+
+// ---- Genaue Flächenart (nur auf Wunsch: Klick oder Überfahren, nicht für alle Flächen beim Laden)
+// Zusätzlich zu Ebene und Zylinder: Kegel (Fase an Drehteilen) und Rundung mit festem Radius (Torus wie die Rundung an
+// einem Wellenabsatz, Kugel, Rundung entlang einer Kante). Grundlage sind die Eckpunkte mit ihren Normalen.
+// bezugsachsen: bekannte Drehachsen [{ achse, punkt }]; ein Kegel fast gleichachsig dazu wird genau darauf bezogen.
+export function flaecheGenau(netz, flaechenIndex, bezugsachsen = []) {
+  const a = flaecheAnalysieren(netz, flaechenIndex);
+  if (a.art !== 'Freiform') return a;
+  // Rundung um eine Drehachse: Radius genau aus dem Profil der Punkte (die Netznormalen sind dort oft grob falsch)
+  if (bezugsachsen.length) {
+    const d = drehflaeche(netz, flaechenIndex, bezugsachsen);
+    if (d?.profil === 'kreis') {
+      const kugel = d.rc < 0.02 * d.radius;
+      return { ...a, art: 'Rundung', radius: d.radius, aussen: d.aussen, kugel, achse: d.achse, punkt: add(d.punkt, mul(d.achse, d.zc)) };
+    }
+  }
+  const ecken = new Set();
+  for (const t of a.dreiecke) for (let k = 0; k < 3; k++) ecken.add(netz.index[3 * t + k]);
+  const idx = [...ecken];
+  const p = idx.map((i) => punkt(netz.position, i));
+  const n = idx.map((i) => einheit(punkt(netz.normal, i)));
+  return kegelErkennen(p, n, a, bezugsachsen) ?? rundungErkennen(p, n, a) ?? a;
+}
+
+// 3x3-Gleichungssystem (Cramer), null wenn singulär
+function loese3(A, b) {
+  const det = (m) => m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d = det(A);
+  if (Math.abs(d) < 1e-12) return null;
+  return [0, 1, 2].map((k) => det(A.map((z, r) => z.map((w, c) => (c === k ? b[r] : w)))) / d);
+}
+
+// Kegel: alle Normalen schließen mit der Achse denselben Winkel ein (liegen auf einem Kreis der Einheitskugel)
+export function kegelErkennen(p, n, basis = {}, bezugsachsen = []) {
+  if (n.length < 4) return null;
+  const m = mul(n.reduce((s, x) => add(s, x), [0, 0, 0]), 1 / n.length);
+  const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const x of n) { const d = sub(x, m); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) cov[r][c] += d[r] * d[c]; }
+  let achse = kleinsterEigenvektor(cov);
+  const c = n.reduce((s, x) => s + dot(x, achse), 0) / n.length;
+  if (Math.abs(c) < 0.03 || Math.abs(c) > 0.995) return null; // Zylinder oder Ebene
+  // die gemittelten Normalen an Rändern und Spitze weichen ab: 90 % müssen passen, die Punkte prüfen den Rest
+  const passt = n.map((x) => Math.abs(dot(x, achse) - c) < 0.02);
+  if (passt.filter(Boolean).length < 0.9 * n.length) return null;
+  // die Normalen müssen wirklich um die Achse laufen (nicht nur eine leicht gewölbte Fläche)
+  if (Math.max(...n.map((x) => laenge(sub(x, m)))) < 0.1) return null;
+  // Punkt auf der Achse: alle Normalengeraden schneiden die Achse
+  const A = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  const b = [0, 0, 0];
+  const ps = mul(p.reduce((s, x) => add(s, x), [0, 0, 0]), 1 / p.length);
+  const zuschlag = (v, q, w) => { for (let r = 0; r < 3; r++) { for (let k = 0; k < 3; k++) A[r][k] += w * ((r === k ? 1 : 0) - v[r] * v[k]); b[r] += w * (q[r] - v[r] * dot(v, q)); } };
+  p.forEach((q, i) => { if (passt[i]) zuschlag(n[i], q, 1); });
+  for (let r = 0; r < 3; r++) { for (let k = 0; k < 3; k++) A[r][k] += 1e-3 * n.length * achse[r] * achse[k]; b[r] += 1e-3 * n.length * achse[r] * dot(achse, ps); }
+  let o = loese3(A, b);
+  if (!o) return null;
+  // fast gleichachsig zu einer bekannten Drehachse (Fase, Kegel am Drehteil): genau diese Achse nehmen
+  for (const ba of bezugsachsen) {
+    const l = laenge(ba.achse);
+    const e = mul(ba.achse, 1 / l);
+    if (Math.abs(dot(e, achse)) > 0.995 && achsAbstand(o, ba.punkt, e) < 0.05 * Math.max(...p.map((q) => achsAbstand(q, ba.punkt, e))) + 0.05) {
+      achse = dot(e, achse) < 0 ? mul(e, -1) : e;
+      o = ba.punkt;
+      break;
+    }
+  }
+  const radien = p.map((q) => achsAbstand(q, o, achse));
+  const s = p.map((q) => dot(sub(q, o), achse));
+  // Abweichung prüfen: Punkte müssen auf einem Kegel um diese Achse liegen (Radius linear in s)
+  const sMin = Math.min(...s); const sMax = Math.max(...s);
+  if (sMax - sMin < 1e-6) return null;
+  // Winkel aus den Punkten (die Normalen sind nur gemittelt): Ausgleichsgerade Radius über Lage entlang der Achse
+  const sm = s.reduce((x, y) => x + y, 0) / s.length;
+  const rm = radien.reduce((x, y) => x + y, 0) / radien.length;
+  let sxy = 0; let sxx = 0;
+  s.forEach((x, i) => { sxy += (x - sm) * (radien[i] - rm); sxx += (x - sm) ** 2; });
+  const steigung = sxx ? sxy / sxx : 0;
+  // Punkte müssen auf diesem Kegel liegen
+  const abw = Math.max(...s.map((x, i) => Math.abs(rm + steigung * (x - sm) - radien[i])));
+  if (abw > Math.max(0.01 * rm, 2e-3)) return null;
+  if (c < 0) achse = mul(achse, -1);
+  const winkel = (Math.atan(Math.abs(steigung)) * 180) / Math.PI; // Mantellinie zur Achse
+  return { ...basis, art: 'Kegel', achse, punkt: o, winkel, durchmesserMin: 2 * Math.min(...radien), durchmesserMax: 2 * Math.max(...radien), laenge: sMax - sMin };
+}
+
+// Lineares Gleichungssystem (Gauß mit Spaltenpivot), null wenn singulär
+function gauss(A, b) {
+  const n = b.length;
+  const M = A.map((z, i) => [...z, b[i]]);
+  for (let i = 0; i < n; i++) {
+    let piv = i;
+    for (let r = i + 1; r < n; r++) if (Math.abs(M[r][i]) > Math.abs(M[piv][i])) piv = r;
+    if (Math.abs(M[piv][i]) < 1e-14) return null;
+    [M[i], M[piv]] = [M[piv], M[i]];
+    for (let r = 0; r < n; r++) if (r !== i) { const f = M[r][i] / M[i][i]; for (let c = i; c <= n; c++) M[r][c] -= f * M[i][c]; }
+  }
+  return M.map((z, i) => z[n] / z[i]);
+}
+
+// Kugel durch Punkte (algebraisch): Mittelpunkt und Radius
+function kugelAusgleich(p) {
+  const A = [[0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0], [0, 0, 0, 0]];
+  const b = [0, 0, 0, 0];
+  for (const q of p) {
+    const z = [2 * q[0], 2 * q[1], 2 * q[2], 1];
+    const w = dot(q, q);
+    for (let r = 0; r < 4; r++) { for (let c = 0; c < 4; c++) A[r][c] += z[r] * z[c]; b[r] += z[r] * w; }
+  }
+  const x = gauss(A, b);
+  if (!x) return null;
+  const m = [x[0], x[1], x[2]];
+  return { m, r: Math.sqrt(Math.max(0, x[3] + dot(m, m))) };
+}
+
+// Rundung mit festem Radius (Torus wie am Wellenabsatz, Kugel an einer Ecke): Die Normalen aus dem STEP-Leser sind nur
+// gemittelt (einige Grad ungenau), die Punkte liegen dagegen genau auf der Fläche. Deshalb:
+// 1. grob mit den Normalen: Mitte = Punkt − r·Normale; beim richtigen r liegen die Mitten auf der Mittellinie der Rundung
+//    (Kreis) bzw. in einem Punkt (Kugel),
+// 2. genau mit den Punkten: Kugel bzw. Kreisquerschnitt um diese Mittellinie ausgleichen und die Abweichung prüfen.
+// Liefert radius und aussen (außen gewölbt) oder innen (Hohlkehle).
+export function rundungErkennen(p, n, basis = {}) {
+  if (p.length < 6) return null;
+  const schritt = Math.max(1, Math.ceil(p.length / 600));
+  const werte = [];
+  for (let i = 0; i < p.length; i += schritt) {
+    for (let j = i + schritt; j < p.length; j += schritt) {
+      const dn = sub(n[j], n[i]);
+      const ln = laenge(dn);
+      if (ln < 0.1) continue;
+      const dp = sub(p[j], p[i]);
+      const lp = laenge(dp);
+      if (lp < 1e-9) continue;
+      const cos = dot(dp, dn) / (lp * ln);
+      if (Math.abs(cos) < 0.98) continue;
+      werte.push(cos > 0 ? lp / ln : -lp / ln);
+    }
+  }
+  if (werte.length < 2) return null;
+  werte.sort((a, b) => Math.abs(a) - Math.abs(b));
+  const t = werte[Math.floor(werte.length * 0.05)];
+  const aussen = t > 0;
+  const groesse = Math.max(...[0, 1, 2].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k]))));
+  const genug = (radien, r) => {
+    const mittel = radien.reduce((x, y) => x + y, 0) / radien.length;
+    return Math.max(...radien.map((x) => Math.abs(x - r))) <= Math.max(0.01 * r, 2e-4 * groesse, 1e-4) && Math.abs(mittel - r) <= 0.005 * r + 1e-4;
+  };
+  // Mitten der Rundung (grob)
+  const mitten = p.map((q, i) => sub(q, mul(n[i], t)));
+  const schwer = mul(mitten.reduce((s, x) => add(s, x), [0, 0, 0]), 1 / mitten.length);
+  const streuung = Math.max(...mitten.map((x) => laenge(sub(x, schwer))));
+  if (streuung < 0.25 * Math.abs(t)) {
+    // Kugel
+    const k = kugelAusgleich(p);
+    if (!k || !genug(p.map((q) => laenge(sub(q, k.m))), k.r)) return null;
+    return { ...basis, art: 'Rundung', radius: k.r, aussen, kugel: true };
+  }
+  // Mittellinie als Kreis: Ebene und Kreis durch die Mitten
+  const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+  for (const x of mitten) { const d = sub(x, schwer); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) cov[r][c] += d[r] * d[c]; }
+  const w = kleinsterEigenvektor(cov);
+  const [u, v] = quer(w);
+  const kreis = kreisAusgleich(mitten.map((x) => [dot(sub(x, schwer), u), dot(sub(x, schwer), v)]));
+  if (!kreis || !Number.isFinite(kreis.r)) return null;
+  const c = add(schwer, add(mul(u, kreis.x), mul(v, kreis.y)));
+  // Querschnitt: jeder Punkt als (Abstand von der Achse durch c mit Richtung w, Höhe entlang w), Kreis ausgleichen
+  const quer2d = p.map((q) => { const d = sub(q, c); const h = dot(d, w); return [Math.sqrt(Math.max(0, dot(d, d) - h * h)), h]; });
+  const qk = kreisAusgleich(quer2d);
+  if (!qk || qk.r > 0.6 * groesse + Math.abs(t)) return null;
+  if (!genug(quer2d.map(([a, b]) => Math.hypot(a - qk.x, b - qk.y)), qk.r)) return null;
+  return { ...basis, art: 'Rundung', radius: qk.r, aussen, achse: w, punkt: c };
+}
+
+// ---- Drehflächen um eine bekannte Achse (Rundung, Fase, Durchmesser am Drehteil)
+// Das Netz aus dem STEP-Leser hat an kleinen Rundungen (R0,2) schmale, schräg liegende Dreiecke: die Normalen weichen bis
+// über 40° ab (Streifen in der Darstellung, Rundung nicht erkannt), die Punkte liegen aber genau auf der Fläche. Läuft die
+// Fläche um eine Drehachse, ist ihr Profil (z entlang der Achse, r Abstand) eine Linie (Zylinder, Kegel, Planfläche) oder
+// ein Kreis (Rundung, Kugel). Daraus folgen Maß und exakte Normalen.
+// achsen: [{ achse, punkt }]. Liefert { profil: 'linie'|'kreis', achse, punkt, zc, rc, radius, aussen, ecken, normalen } oder null.
+export function drehflaeche(netz, flaechenIndex, achsen) {
+  const [erstes, letztes] = netz.flaechen[flaechenIndex];
+  const ecken = new Set();
+  for (let t = erstes; t <= letztes; t++) for (let k = 0; k < 3; k++) ecken.add(netz.index[3 * t + k]);
+  const idx = [...ecken];
+  if (idx.length < 4) return null;
+  const P = idx.map((i) => punkt(netz.position, i));
+  // Ebene Flächen sind nur quer zur Achse Drehflächen (Planfläche); eine schmale Fräsfläche hätte sonst fast festen Abstand
+  let nMittel = null;
+  if (netz.normal) {
+    const N = idx.map((i) => einheit(punkt(netz.normal, i)));
+    const m = einheit(N.reduce((x, y) => add(x, y), [0, 0, 0]));
+    if (N.every((x) => dot(x, m) > 0.9995)) nMittel = m;
+  }
+  for (const g of achsen) {
+    if (nMittel && Math.abs(dot(nMittel, einheit(g.achse))) < 0.9995) continue;
+    const a = einheit(g.achse);
+    const o = g.punkt;
+    const zr = (q) => { const d = sub(q, o); const z = dot(d, a); return [z, laenge(sub(d, mul(a, z)))]; };
+    // erst grob an wenigen Punkten, dann alle
+    const stich = idx.length > 24 ? Array.from({ length: 24 }, (_, k) => P[Math.floor((k * (P.length - 1)) / 23)]) : P;
+    const grob = profilAusgleich(stich.map(zr));
+    if (!grob) continue;
+    const pr = profilAusgleich(P.map(zr));
+    if (!pr) continue;
+    // Die Fläche muss um die Achse laufen: Normalen ohne Anteil in Umfangsrichtung (auch eine Ebene durch die Achse hat
+    // ein lineares Profil, aber Normalen quer dazu). Die Netznormalen sind grob, deshalb der Median.
+    const tang = []; const radial = [];
+    P.forEach((q, i) => {
+      const d = sub(q, o);
+      const rv = sub(d, mul(a, dot(d, a)));
+      const lr = laenge(rv);
+      radial.push(lr > 1e-9 ? mul(rv, 1 / lr) : [0, 0, 0]);
+      if (lr > 1e-9 && netz.normal) tang.push(Math.abs(dot(einheit(punkt(netz.normal, idx[i])), einheit(cross(a, rv)))));
+    });
+    tang.sort((x, y) => x - y);
+    if (tang.length && tang[Math.floor(tang.length / 2)] > 0.2) continue;
+    // exakte Normalen aus dem Profil, Richtung wie die Netznormalen (nach außen aus dem Material)
+    const n2 = pr.pts.map(([z, r]) => (pr.art === 'kreis' ? [(z - pr.zc) / pr.radius, (r - pr.rc) / pr.radius] : [-pr.dr, pr.dz]));
+    const normalen = n2.map(([nz, nr], i) => add(mul(a, nz), mul(radial[i], nr)));
+    let s = 0;
+    if (netz.normal) normalen.forEach((x, i) => { s += dot(x, punkt(netz.normal, idx[i])); });
+    const vz = s < 0 ? -1 : 1;
+    return {
+      profil: pr.art, achse: a, punkt: o, zc: pr.zc, rc: pr.rc, dz: pr.dz, dr: pr.dr, radius: pr.radius, abw: pr.abw, aussen: vz > 0,
+      zMin: pr.zMin, zMax: pr.zMax, rMin: pr.rMin, rMax: pr.rMax, ecken: idx, normalen: normalen.map((x) => mul(x, vz)),
+    };
+  }
+  return null;
+}
+
+// Profilpunkte (z, r) als Linie oder Kreis ausgleichen; null, wenn beides nicht genau genug passt
+function profilAusgleich(pts) {
+  let zMin = Infinity; let zMax = -Infinity; let rMin = Infinity; let rMax = -Infinity;
+  for (const [z, r] of pts) { zMin = Math.min(zMin, z); zMax = Math.max(zMax, z); rMin = Math.min(rMin, r); rMax = Math.max(rMax, r); }
+  const groesse = Math.max(zMax - zMin, rMax - rMin);
+  const tol = Math.max(5e-4, 3e-4 * groesse);
+  const zm = pts.reduce((s, p) => s + p[0], 0) / pts.length;
+  const rm = pts.reduce((s, p) => s + p[1], 0) / pts.length;
+  const basis = { pts, zMin, zMax, rMin, rMax };
+  // Linie (Hauptrichtung der Punkte)
+  let szz = 0; let srr = 0; let szr = 0;
+  for (const [z, r] of pts) { szz += (z - zm) ** 2; srr += (r - rm) ** 2; szr += (z - zm) * (r - rm); }
+  const w = 0.5 * Math.atan2(2 * szr, szz - srr);
+  const dz = Math.cos(w); const dr = Math.sin(w);
+  const abwL = Math.max(...pts.map(([z, r]) => Math.abs(-(z - zm) * dr + (r - rm) * dz)));
+  if (abwL <= tol) return { ...basis, art: 'linie', dz, dr, zc: zm, rc: rm, abw: abwL };
+  if (groesse < 1e-6) return null;
+  // Kreis (zentriert rechnen, sonst wird es bei kleinen Radien weit von der Achse ungenau)
+  const k = kreisAusgleich(pts.map(([z, r]) => [z - zm, r - rm]));
+  if (!k || !Number.isFinite(k.r) || k.r > 20 * groesse) return null;
+  const abwK = Math.max(...pts.map(([z, r]) => Math.abs(Math.hypot(z - zm - k.x, r - rm - k.y) - k.r)));
+  if (abwK > Math.max(tol, 0.01 * k.r)) return null;
+  return { ...basis, art: 'kreis', zc: zm + k.x, rc: rm + k.y, radius: k.r, abw: abwK };
+}
+
+// Normalen aller Drehflächen auf die exakten Werte setzen (beim Laden, im Worker). achsen wie aus drehachsen().
+export function normalenAusDrehachsen(netze, achsen = drehachsen(netze)) {
+  if (!achsen.length) return 0;
+  let anzahl = 0;
+  for (const n of netze) {
+    if (!n.normal || !n.flaechen?.length) continue;
+    n.flaechen.forEach((_f, fi) => {
+      const d = drehflaeche(n, fi, achsen);
+      if (!d) return;
+      d.ecken.forEach((v, i) => { n.normal[3 * v] = d.normalen[i][0]; n.normal[3 * v + 1] = d.normalen[i][1]; n.normal[3 * v + 2] = d.normalen[i][2]; });
+      anzahl++;
+    });
+  }
+  return anzahl;
 }

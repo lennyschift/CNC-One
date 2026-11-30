@@ -72,7 +72,7 @@ const wert = (k) => {
 <template>
   <span class="inline-flex flex-wrap items-center gap-x-2 gap-y-1">
     <span class="text-mute">Aufmaß</span>
-    <span class="flex gap-0.5 rounded-lg bg-surface2 p-0.5" role="radiogroup" aria-label="Art des Aufmaßes">
+    <span class="flex flex-wrap gap-0.5 rounded-lg bg-surface2 p-0.5" role="radiogroup" aria-label="Art des Aufmaßes">
       <button v-for="x in AUFMASS_ARTEN" :key="x.id" type="button" class="art" :class="m.art === x.id ? 'art-an' : ''" :title="x.titel" :disabled="gesperrt" @click="art(x.id)">{{ x.label }}</button>
     </span>
     <span class="flex flex-wrap items-center gap-x-1.5 gap-y-1">

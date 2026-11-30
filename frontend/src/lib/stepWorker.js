@@ -2,6 +2,7 @@
 // Läuft im Hintergrund, damit die Oberfläche beim Lesen großer Modelle nicht stockt. Das WASM-Modul wird einmal geladen.
 import occtimportjs from 'occt-import-js';
 import wasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
+import { normalenAusDrehachsen } from './messen.js';
 
 let occt = null;
 
@@ -9,7 +10,7 @@ self.onmessage = async (e) => {
   const { id, buffer } = e.data;
   try {
     occt ??= await occtimportjs({ locateFile: () => wasmUrl });
-    const r = occt.ReadStepFile(new Uint8Array(buffer), { linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.0008, angularDeflection: 0.4 });
+    const r = occt.ReadStepFile(new Uint8Array(buffer), { linearDeflectionType: 'bounding_box_ratio', linearDeflection: 0.0008, angularDeflection: 0.3 });
     if (!r?.success || !r.meshes?.length) throw new Error('Die STEP-Datei ließ sich nicht lesen oder enthält keine Geometrie.');
     const netze = r.meshes.map((m) => ({
       name: m.name || '',
@@ -19,6 +20,8 @@ self.onmessage = async (e) => {
       index: Uint32Array.from(m.index.array),
       flaechen: (m.brep_faces ?? []).map((f) => [f.first, f.last]), // CAD-Flächen als Bereiche von Dreiecken
     }));
+    // exakte Normalen an Drehflächen (kleine Rundungen sind im Netz sonst streifig und nicht messbar)
+    try { normalenAusDrehachsen(netze); } catch { /* Darstellung geht auch mit den Netznormalen */ }
     const transfer = netze.flatMap((n) => [n.position.buffer, n.index.buffer, ...(n.normal ? [n.normal.buffer] : [])]);
     self.postMessage({ id, netze }, transfer);
   } catch (err) {

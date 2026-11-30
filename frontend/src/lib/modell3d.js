@@ -54,13 +54,13 @@ export function modellGruppe(netze, { farbe = STANDARDFARBE, kantenWinkel = 25 }
 }
 
 // Hebt eine CAD-Fläche hervor (ihre Dreiecke als eigenes Netz über dem Modell)
-export function flaecheHervorheben(netz, dreiecke, farbe = 0xd4242a) {
+export function flaecheHervorheben(netz, dreiecke, farbe = 0xd4242a, deckkraft = 0.45) {
   const idx = [];
   for (const t of dreiecke) idx.push(netz.index[3 * t], netz.index[3 * t + 1], netz.index[3 * t + 2]);
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(netz.position, 3));
   geo.setIndex(idx);
-  const mat = new THREE.MeshBasicMaterial({ color: farbe, transparent: true, opacity: 0.45, side: THREE.DoubleSide, depthTest: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
+  const mat = new THREE.MeshBasicMaterial({ color: farbe, transparent: true, opacity: deckkraft, depthWrite: false, side: THREE.DoubleSide, depthTest: true, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 });
   const mesh = new THREE.Mesh(geo, mat);
   mesh.userData.entsorgen = () => { geo.dispose(); mat.dispose(); };
   return mesh;
@@ -127,6 +127,18 @@ export function abmessungen(netze) {
 export function kameraAusrichten(kamera, ziel, objekt, richtung, abstandFaktor = 1.15) {
   const kugel = new THREE.Box3().setFromObject(objekt).getBoundingSphere(new THREE.Sphere());
   const r = Math.max(kugel.radius, 1e-3);
+  if (kamera.isOrthographicCamera) {
+    // Parallelprojektion: Abstand egal, der Ausschnitt bestimmt die Größe
+    const aspect = (kamera.right - kamera.left) / (kamera.top - kamera.bottom || 1) || 1;
+    const halb = r * abstandFaktor * Math.max(1, 1 / aspect);
+    const abstand = r * 4;
+    Object.assign(kamera, { top: halb, bottom: -halb, left: -halb * aspect, right: halb * aspect, zoom: 1, near: abstand / 100, far: abstand * 100 });
+    kamera.position.copy(kugel.center).add(new THREE.Vector3(...richtung).normalize().multiplyScalar(abstand));
+    kamera.updateProjectionMatrix();
+    ziel.copy(kugel.center);
+    kamera.lookAt(kugel.center);
+    return;
+  }
   const abstand = (r / Math.sin((kamera.fov * Math.PI) / 360)) * abstandFaktor;
   kamera.position.copy(kugel.center).add(new THREE.Vector3(...richtung).normalize().multiplyScalar(abstand));
   kamera.near = abstand / 100;
