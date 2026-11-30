@@ -8,7 +8,7 @@ import PartImage from './PartImage.vue';
 import MaterialChip from './MaterialChip.vue';
 import { useFertigung } from '../stores/fertigung.js';
 import { useUi } from '../stores/ui.js';
-import { alleArbeitsgaenge, restMinuten, maschinenFuer, tagIso, wocheVon, tageAb, kw } from '../lib/fertigung.js';
+import { alleArbeitsgaenge, restMinuten, maschinenFuer, tagIso, wocheVon, tageAb, kw, zielTermin } from '../lib/fertigung.js';
 import { zahl } from '../lib/format.js';
 
 const props = defineProps({
@@ -39,7 +39,7 @@ function blaettern(wochen) {
 
 // offene interne Arbeitsgänge
 const offen = computed(() => alleArbeitsgaenge(props.liste).filter(({ fb, ag }) => ag.typ === 'intern' && fb.status !== 'Fertig' && ag.gebucht < fb.menge));
-const ungeplant = computed(() => offen.value.filter((e) => !e.ag.geplantAm).sort((a, b) => (a.fb.termin || '9999').localeCompare(b.fb.termin || '9999')));
+const ungeplant = computed(() => offen.value.filter((e) => !e.ag.geplantAm).sort((a, b) => (zielTermin(a.fb) || '9999').localeCompare(zielTermin(b.fb) || '9999')));
 const zeilen = computed(() => {
   const namen = props.maschinen.map((m) => m.name);
   const extra = [...new Set(offen.value.map((e) => e.ag.maschine).filter((m) => m && !namen.includes(m)))];
@@ -49,7 +49,7 @@ const zelle = (maschine, tag) => offen.value.filter((e) => e.ag.geplantAm === ta
 const minuten = (maschine, tag) => zelle(maschine, tag).reduce((s, e) => s + restMinuten(e.ag, e.fb.menge), 0);
 const last = (m, tag) => (m.stundenTag ? minuten(m.name, tag) / (m.stundenTag * 60) : 0);
 const stunden = (min) => zahl(min / 60, 1);
-const spaet = (e) => e.fb.termin && e.ag.geplantAm && e.ag.geplantAm > e.fb.termin;
+const spaet = (e) => zielTermin(e.fb) && e.ag.geplantAm && e.ag.geplantAm > zielTermin(e.fb);
 
 // Drag and Drop
 const ziehend = ref(null);
@@ -93,7 +93,7 @@ const kopfTag = (d) => d.toLocaleDateString('de-DE', { weekday: 'short', day: '2
             <div class="truncate text-[10px] text-mute">{{ e.ag.name }} · {{ e.ag.maschine || 'Maschine offen' }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h</div>
             <MaterialChip :fb="e.fb" klein />
           </div>
-          <span v-if="e.fb.termin" class="text-[10px] text-mute tnum">{{ new Date(e.fb.termin).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) }}</span>
+          <span v-if="zielTermin(e.fb)" class="text-[10px] text-mute tnum" title="Fertig bis">{{ new Date(zielTermin(e.fb)).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) }}</span>
         </div>
         <p v-if="!ungeplant.length" class="px-2 py-6 text-center text-xs text-mute">Alles eingeplant. Hierher ziehen nimmt einen Arbeitsgang wieder aus dem Plan.</p>
       </div>
@@ -123,7 +123,7 @@ const kopfTag = (d) => d.toLocaleDateString('de-DE', { weekday: 'short', day: '2
               <div v-if="m.stundenTag && minuten(m.name, tagIso(d))" class="mb-1 h-1 overflow-hidden rounded-full bg-line" :title="`${stunden(minuten(m.name, tagIso(d)))} von ${zahl(m.stundenTag, 1)} h`">
                 <div class="h-full rounded-full" :class="last(m, tagIso(d)) > 1 ? 'bg-accent' : last(m, tagIso(d)) > 0.85 ? 'bg-warn' : 'bg-ok'" :style="{ width: Math.min(100, last(m, tagIso(d)) * 100) + '%' }" />
               </div>
-              <RouterLink v-for="e in zelle(m.name, tagIso(d))" :key="e.ag.id" :to="`/fertigung/${e.fb.id}`" class="eintrag" :class="spaet(e) ? 'spaet' : ''" draggable="true" :title="`${e.fb.teil.name} · ${e.ag.name} · ${stunden(restMinuten(e.ag, e.fb.menge))} h${spaet(e) ? ' · nach dem Liefertermin!' : ''}`" @dragstart="ziehen($event, e)">
+              <RouterLink v-for="e in zelle(m.name, tagIso(d))" :key="e.ag.id" :to="`/fertigung/${e.fb.id}`" class="eintrag" :class="spaet(e) ? 'spaet' : ''" draggable="true" :title="`${e.fb.teil.name} · ${e.ag.name} · ${stunden(restMinuten(e.ag, e.fb.menge))} h${spaet(e) ? ' · nach „Fertig bis“!' : ''}`" @dragstart="ziehen($event, e)">
                 <span class="flex items-center gap-1 truncate font-medium"><Flame v-if="e.fb.prioritaet !== 'Normal'" :size="10" class="shrink-0 text-accent" />{{ e.fb.teil.name }}</span>
                 <span class="block truncate text-[10px] opacity-70">{{ e.ag.name }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h · {{ e.fb.menge - e.ag.gebucht }} Stk</span>
                 <MaterialChip v-if="e.fb.roh && !['lager', 'reserviert', 'entnommen'].includes(e.fb.roh.status)" :fb="e.fb" klein />

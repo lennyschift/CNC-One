@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check } from '@lucide/vue';
+import { ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check, RotateCcw, CalendarClock } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
 import BauteilDateienAnsicht from '../components/BauteilDateienAnsicht.vue';
 import FertigungCheckliste from '../components/FertigungCheckliste.vue';
@@ -14,7 +14,7 @@ import StatusBadge from '../components/StatusBadge.vue';
 import { repo } from '../data/repo.js';
 import { useFertigung } from '../stores/fertigung.js';
 import { useStamm } from '../stores/stamm.js';
-import { STATUS, produziert, fortschritt, ueberproduktion, nochNichtGesendet, felderVon, maschinenFuer, sollMinuten, zeitGemeldet } from '../lib/fertigung.js';
+import { STATUS, produziert, fortschritt, ueberproduktion, nochNichtGesendet, felderVon, maschinenFuer, sollMinuten, zeitGemeldet, versandKnapp } from '../lib/fertigung.js';
 import { zahl } from '../lib/format.js';
 import { bereichText, erledigt, offen as serieOffen } from '../lib/serien.js';
 
@@ -30,6 +30,12 @@ watch(() => feldStand(fb.value), (neu, alt) => {
   const id = JSON.parse(neu)[0];
   if (id === JSON.parse(alt)[0]) f.felderPlanen(id);
 });
+
+// „Fertig bis“ von Hand verschieben (bleibt dann stehen) oder leer = wieder automatisch aus dem Liefertermin
+function fertigBisSetzen(wert) {
+  fb.value.fertigBis = wert;
+  fb.value.fertigBisFest = !!wert;
+}
 
 const maschinen = ref([]);
 const lieferanten = ref([]);
@@ -120,7 +126,19 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
             <label class="block"><span class="label mb-1 block">Priorität</span>
               <select v-model="fb.prioritaet" class="field"><option>Normal</option><option>Hoch</option><option>Eilig</option></select>
             </label>
-            <label class="block"><span class="label mb-1 block">Liefertermin</span><input v-model="fb.termin" type="date" class="field" /></label>
+            <label class="block" title="An diesem Tag sollen die Teile beim Kunden sein (gilt auch im Auftrag)"><span class="label mb-1 block">Liefertermin beim Kunden</span><input v-model="fb.termin" type="date" class="field" /></label>
+            <label class="block" :title="fb.fertigBisFest ? 'Von Hand gesetzt: bleibt stehen, wenn sich der Liefertermin ändert' : 'Automatisch: Liefertermin minus Versandvorlauf (Stammdaten → Checkliste Fertigung)'">
+              <span class="label mb-1 flex items-center gap-1.5">Fertig bis <span class="rounded bg-surface2 px-1.5 text-[10px] font-normal normal-case text-mute">{{ fb.fertigBisFest ? 'von Hand' : 'automatisch' }}</span></span>
+              <span class="flex items-center gap-1">
+                <input :value="fb.fertigBis" type="date" class="field" @change="fertigBisSetzen($event.target.value)" />
+                <button v-if="fb.fertigBisFest" class="grid h-9 w-9 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Wieder automatisch aus dem Liefertermin" @click="fertigBisSetzen('')"><RotateCcw :size="15" /></button>
+              </span>
+            </label>
+          </div>
+          <div v-if="versandKnapp(fb)" class="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-2 text-sm">
+            <AlertTriangle :size="15" class="shrink-0 text-warn" />
+            <span class="flex-1">Fertig erst am {{ new Date(fb.fertigBis).toLocaleDateString('de-DE') }}, der Liefertermin beim Kunden ({{ new Date(fb.termin).toLocaleDateString('de-DE') }}) ist so nicht zu halten.</span>
+            <button class="btn !py-1 text-xs" title="Liefertermin = Fertig bis plus Versandvorlauf, als Auftragsänderung mit Protokoll" @click="f.aendern(fb.id, 'kundentermin_nachziehen')"><CalendarClock :size="14" /> Liefertermin beim Kunden verschieben</button>
           </div>
         </div>
 

@@ -4,13 +4,13 @@ import { Flame, AlertTriangle, Truck } from '@lucide/vue';
 import PartImage from './PartImage.vue';
 import MaterialChip from './MaterialChip.vue';
 import StatusBadge from './StatusBadge.vue';
-import { produziert, tageBis, zeitenFehlen } from '../lib/fertigung.js';
+import { produziert, tageBis, zeitenFehlen, zielTermin } from '../lib/fertigung.js';
 
 defineProps({ liste: { type: Array, required: true } });
 const aktuell = (fb) => fb.arbeitsgaenge.find((a) => a.gebucht < fb.menge) ?? null;
 const tag = (d) => (d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '–');
 const terminFarbe = (fb) => {
-  const t = tageBis(fb.termin);
+  const t = tageBis(zielTermin(fb));
   if (fb.status === 'Fertig' || t === null) return 'text-mute';
   return t < 0 ? 'font-semibold text-accent' : t <= 3 ? 'text-warn' : '';
 };
@@ -27,7 +27,7 @@ const terminFarbe = (fb) => {
           <th class="px-2 py-2.5 font-semibold">Aktueller Arbeitsgang</th>
           <th class="px-2 py-2.5 font-semibold">Geplant</th>
           <th class="px-2 py-2.5 font-semibold">Material</th>
-          <th class="px-2 py-2.5 font-semibold">Liefertermin</th>
+          <th class="px-2 py-2.5 font-semibold" title="Fertig bis (Liefertermin beim Kunden minus Versandvorlauf) und darunter der Liefertermin">Fertig bis</th>
           <th class="px-4 py-2.5 font-semibold">Status</th>
         </tr>
       </thead>
@@ -55,7 +55,7 @@ const terminFarbe = (fb) => {
           </td>
           <td class="px-2 py-2 tnum">{{ tag(aktuell(fb)?.geplantAm) }}</td>
           <td class="px-2 py-2"><MaterialChip :fb="fb" /></td>
-          <td class="px-2 py-2 tnum" :class="terminFarbe(fb)">{{ tag(fb.termin) }}</td>
+          <td class="px-2 py-2 tnum" :class="terminFarbe(fb)">{{ tag(zielTermin(fb)) }}<div v-if="fb.termin" class="text-[11px] text-mute">LT {{ tag(fb.termin) }}</div></td>
           <td class="px-4 py-2"><StatusBadge :status="fb.status" /></td>
         </tr>
       </tbody>

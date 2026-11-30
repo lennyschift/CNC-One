@@ -131,6 +131,8 @@ export function felderVon(fb) {
   return {
     prioritaet: fb.prioritaet,
     termin: fb.termin || '',
+    // nur wenn von Hand gesetzt; leer = automatisch aus dem Liefertermin (Versandvorlauf)
+    fertigBis: fb.fertigBisFest ? fb.fertigBis || '' : '',
     rohmaterial: { ...fb.rohmaterial },
     notizen: { ...fb.notizen },
     arbeitsgaenge: fb.arbeitsgaenge.map((a) => ({
@@ -162,10 +164,16 @@ export function lasten(fertigungsbauteile) {
       g.minuten += restMinuten(ag, fb.menge);
     }
   }
-  const termin = (e) => e.fb.termin || '9999-12-31';
+  const termin = (e) => zielTermin(e.fb) || '9999-12-31';
   for (const g of m.values()) g.eintraege.sort((a, b) => termin(a).localeCompare(termin(b)));
   return [...m.values()].sort((a, b) => Number(a.fremd) - Number(b.fremd) || a.name.localeCompare(b.name));
 }
+
+// Termin der Fertigung: „Fertig bis“ (Liefertermin beim Kunden minus Versandvorlauf), sonst der Liefertermin
+export const zielTermin = (fb) => fb?.fertigBis || fb?.termin || '';
+
+// Reicht die Zeit von „Fertig bis“ bis zum Liefertermin nicht mehr für den Versand? (nur wenn von Hand verschoben)
+export const versandKnapp = (fb) => !!(fb?.fertigBisFest && fb.fertigBis && fb.termin && fb.fertigBis >= fb.termin);
 
 // Tage bis zum Termin (negativ = überfällig), null ohne Termin.
 export function tageBis(termin, heute = new Date()) {

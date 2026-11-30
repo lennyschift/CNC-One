@@ -33,6 +33,7 @@ import LieferantenView from './views/LieferantenView.vue';
 import MaschinenView from './views/MaschinenView.vue';
 import MaterialienView from './views/MaterialienView.vue';
 import ArbeitsgaengeView from './views/ArbeitsgaengeView.vue';
+import TerminabfrageView from './views/TerminabfrageView.vue';
 import PosteingangView from './views/PosteingangView.vue';
 import MailEinstellungenView from './views/MailEinstellungenView.vue';
 import DokumenteView from './views/DokumenteView.vue';
@@ -50,6 +51,7 @@ const router = createRouter({
     // eigenes Fenster für Zeichnung bzw. 3D-Modell (zweiter Bildschirm), ohne Seitenleiste
     { path: '/fenster/:art', component: FensterView, meta: { titel: 'Fenster', fenster: true } },
     { path: '/posteingang/:id?', component: PosteingangView, meta: { titel: 'Posteingang', bereich: 'posteingang' } },
+    { path: '/liefertermine/:id', component: TerminabfrageView, meta: { titel: 'Liefertermine beantworten', bereich: 'posteingang' } },
     { path: '/workbench', component: WorkbenchView, meta: { titel: 'Angebots-Workbench', bereich: 'workbench' } },
     { path: '/angebote', component: AngebotListView, meta: { titel: 'Angebote', bereich: 'angebote' } },
     { path: '/angebote/:id', component: AngebotDetailView, meta: { titel: 'Angebot', bereich: 'angebote' } },

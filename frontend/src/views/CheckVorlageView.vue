@@ -2,7 +2,7 @@
 // Feste Punkte der Checkliste vor dem Fertigungsstart (Material, Werkzeug, Messmittel …). Sie gelten für jedes
 // Fertigungsbauteil; je Bauteil lassen sich eigene Punkte ergänzen. Pflichtpunkte müssen vor dem Start abgehakt sein.
 import { ref, computed, onMounted } from 'vue';
-import { Check, Plus, Trash2, ChevronUp, ChevronDown, RotateCcw, ClipboardCheck } from '@lucide/vue';
+import { Check, Plus, Trash2, ChevronUp, ChevronDown, RotateCcw, ClipboardCheck, CalendarClock } from '@lucide/vue';
 import StammNav from '../components/StammNav.vue';
 import Toggle from '../components/Toggle.vue';
 import { call } from '../data/api.js';
@@ -25,8 +25,20 @@ onMounted(async () => {
     setzen(r.punkte);
     standard.value = r.standard;
     darf.value = r.darf;
+    vorlauf.value = r.vorlauf;
   } catch (e) { ui.toast(e.message, 'warn'); }
 });
+
+// Versandvorlauf: so viele Arbeitstage vor dem Liefertermin beim Kunden muss ein Bauteil fertig sein („Fertig bis“)
+const vorlauf = ref(2);
+async function vorlaufSpeichern() {
+  try {
+    const r = await call('cnc_one.api.fertigung.vorlauf_speichern', { tage: vorlauf.value });
+    vorlauf.value = r.tage;
+    ui.toast(`Versandvorlauf ${r.tage} Arbeitstage · „Fertig bis“ bei ${r.neuBerechnet} Bauteilen neu berechnet`, 'ok');
+    f.laden?.();
+  } catch (e) { ui.toast(e.message, 'warn'); }
+}
 
 function dazu() { punkte.value.push({ id: `p-${Date.now().toString(36)}`, text: '', hinweis: '', pflicht: true, aktiv: true }); }
 function schieben(i, r) {
@@ -60,6 +72,15 @@ async function speichern() {
       (Status, Board oder erste Buchung). Wer trotzdem startet, wird am Bauteil vermerkt. Eigene Punkte lassen sich je Bauteil ergänzen.
       Abgeschaltete Punkte verschwinden von den Karten, außer sie sind dort schon abgehakt.
     </p>
+    <section class="card mb-4 flex flex-wrap items-center gap-3 px-4 py-3">
+      <CalendarClock :size="16" class="shrink-0 text-accent" />
+      <div class="min-w-[220px] flex-1">
+        <p class="text-sm font-medium">Versandvorlauf</p>
+        <p class="text-xs text-mute">„Fertig bis“ = Liefertermin beim Kunden minus so viele Arbeitstage (Sa/So zählen nicht). Von Hand gesetzte Termine bleiben.</p>
+      </div>
+      <input v-model.number="vorlauf" type="number" min="0" max="30" class="field !w-20 !py-1.5 text-right text-sm tnum" :disabled="!darf" @change="vorlaufSpeichern" />
+      <span class="text-sm text-mute">Arbeitstage</span>
+    </section>
     <section class="card overflow-hidden">
       <div v-for="(p, i) in punkte" :key="p.id" class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0" :class="p.aktiv ? '' : 'opacity-60'">
         <ClipboardCheck :size="16" class="shrink-0 text-accent" />

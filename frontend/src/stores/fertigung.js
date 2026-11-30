@@ -80,6 +80,8 @@ export const useFertigung = defineStore('fertigung', () => {
     stand[id] = gesendet;
     // Nur abgeleitete Werte zurückholen, damit Eingaben während des Speicherns nicht überschrieben werden
     fb.status = res.fb.status;
+    // „Fertig bis“ rechnet der Server aus dem Liefertermin (solange es nicht von Hand gesetzt ist)
+    if (!fb.fertigBisFest || !res.fb.fertigBisFest) { fb.fertigBis = res.fb.fertigBis; fb.fertigBisFest = res.fb.fertigBisFest; }
     for (const ag of fb.arbeitsgaenge) {
       const neu = res.fb.arbeitsgaenge.find((x) => x.id === ag.id);
       if (neu) { ag.status = neu.status; ag.serie = neu.serie; }

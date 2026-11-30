@@ -47,10 +47,10 @@ const route = useRoute();
 const router = useRouter();
 const auftragFilter = computed(() => String(route.query.auftrag ?? ''));
 const auftragAus = () => router.replace({ path: '/fertigung' });
-// Anpassbare Filter und Sortierung (je Benutzer gespeichert); Standard: Liefertermin, früheste zuerst
+// Anpassbare Filter und Sortierung (je Benutzer gespeichert); Standard: Fertig bis, früheste zuerst
 const zeilen = ref([]);
 const beschriftungen = {
-  kundeName: 'Kunde', termin: 'Liefertermin', prioritaet: 'Priorität', status: 'Status', 'arbeitsgaenge.maschine': 'Maschine',
+  kundeName: 'Kunde', termin: 'Liefertermin beim Kunden', fertigBis: 'Fertig bis', prioritaet: 'Priorität', status: 'Status', 'arbeitsgaenge.maschine': 'Maschine',
   'arbeitsgaenge.lieferant': 'Lieferant (Fremdvergabe)', 'arbeitsgaenge.name': 'Arbeitsgang', auftragId: 'Auftrag', 'teil.name': 'Bauteil',
   'teil.teilenummer': 'Teilenummer', 'teil.material': 'Werkstoff', menge: 'Menge', 'rohmaterial.werkstoff': 'Rohmaterial', projekt: 'Projekt',
 };
@@ -125,7 +125,7 @@ const akzent = { Offen: 'bg-mute', 'In Fertigung': 'bg-warn', Fertig: 'bg-ok' };
       <span class="text-xs opacity-80">· gespeicherte Filter sind dabei ausgeschaltet</span>
       <button class="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-0.5 text-xs hover:bg-surface" @click="auftragAus"><X :size="13" /> Auftragsfilter entfernen</button>
     </div>
-    <FilterLeiste v-show="!auftragFilter" v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="fertigung" :beschriftungen="beschriftungen" :standard-angeheftet="['kundeName', 'arbeitsgaenge.maschine', 'termin']" sortierbar :standard-sortierung="{ pfad: 'termin', richtung: 'auf' }" :rang="rang" />
+    <FilterLeiste v-show="!auftragFilter" v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="fertigung" :beschriftungen="beschriftungen" :standard-angeheftet="['kundeName', 'arbeitsgaenge.maschine', 'termin']" sortierbar :standard-sortierung="{ pfad: 'fertigBis', richtung: 'auf' }" :rang="rang" />
 
     <div v-if="!f.liste.length" class="card grid place-items-center px-6 py-20 text-center">
       <Factory :size="38" class="text-mute" :stroke-width="1.4" />

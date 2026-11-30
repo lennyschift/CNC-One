@@ -5,7 +5,7 @@
 import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send } from '@lucide/vue';
+import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock } from '@lucide/vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import { repo } from '../data/repo.js';
 import FilterLeiste from '../components/FilterLeiste.vue';
@@ -40,6 +40,7 @@ const FILTER = [
 const ARTEN = [
   { id: 'Anfrage', label: 'Anfragen', icon: Calculator },
   { id: 'Bestellung', label: 'Bestellungen', icon: ShoppingCart },
+  { id: 'Liefertermine', label: 'Liefertermine', icon: CalendarClock },
   { id: 'Rechnung', label: 'Rechnungen', icon: Receipt },
   { id: 'Lieferant', label: 'Lieferanten', icon: Truck },
   { id: 'Sonstiges', label: 'Sonstiges', icon: Shapes },
@@ -187,7 +188,7 @@ async function uebernehmen({ zeilen = [], spalten = null } = {}) {
 }
 
 // ---- Einordnen: Art ändern, erledigt, Lieferant zuordnen
-const istKunde = computed(() => ['Anfrage', 'Bestellung', 'Sonstiges'].includes(d.value?.kategorie || 'Anfrage') && !d.value?.lieferantId);
+const istKunde = computed(() => ['Anfrage', 'Bestellung', 'Liefertermine', 'Sonstiges'].includes(d.value?.kategorie || 'Anfrage') && !d.value?.lieferantId);
 const lieferanten = ref([]);
 const lieferantWahl = ref('');
 onMounted(async () => { try { lieferanten.value = (await repo.lieferanten.liste()).filter((l) => l.aktiv !== false); } catch { /* Auswahl bleibt leer */ } });
@@ -374,6 +375,7 @@ const kurzZeit = (iso) => {
               <template v-if="d.angebotId"><ArrowRight :size="15" /> Angebot {{ d.angebotId }} öffnen</template>
               <template v-else><Calculator :size="15" /> {{ uebernimmt ? 'Wird übernommen …' : 'In Workbench übernehmen' }}</template>
             </button>
+            <RouterLink v-if="d.kategorie === 'Liefertermine'" :to="`/liefertermine/${d.id}`" class="btn btn-primary !py-1.5 text-sm" title="Liste mit unseren Aufträgen abgleichen, Liefermengen und Termine eintragen und als Antwort schicken"><CalendarClock :size="15" /> {{ d.status === 'Beantwortet' ? 'Liefertermine ansehen' : 'Liefertermine beantworten' }}</RouterLink>
             <RouterLink v-if="d.auftragId" :to="`/auftraege/${d.auftragId}`" class="btn !py-1.5 text-sm"><ArrowRight :size="15" /> Auftrag {{ d.auftragId }}</RouterLink>
             <button v-if="d.kategorie !== 'Anfrage' && d.status !== 'Erledigt'" class="btn !py-1.5 text-sm" title="Erledigt: verschwindet aus „Offen“, der Inhalt bleibt" @click="naechsteNachErledigt"><CheckCircle2 :size="15" /> Erledigt</button>
             <button v-else-if="d.status === 'Erledigt'" class="btn !py-1.5 text-sm" @click="mail.erledigt(d.id, 0)"><RotateCcw :size="15" /> Wieder öffnen</button>
