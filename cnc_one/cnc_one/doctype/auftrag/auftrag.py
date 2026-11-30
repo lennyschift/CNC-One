@@ -27,6 +27,13 @@ class Auftrag(Document):
 			p.summe = r2((p.einzelpreis or 0) * (p.menge or 0) + zeilen)
 		self.netto = r2(_summe(p.summe for p in self.positionen))
 
+	def on_update(self):
+		"""Der Liefertermin beim Kunden gilt auch in der Fertigung („Fertig bis“ rechnet das Fertigungsbauteil daraus)."""
+		from cnc_one.logic.fertigung import termin_an_fertigung
+
+		for p in self.positionen:
+			termin_an_fertigung(self.name, p.position_key, p.liefertermin)
+
 	def on_trash(self):
 		if frappe.db.exists("Fertigungsbauteil", {"auftrag": self.name}):
 			frappe.throw(_("Zu diesem Auftrag gibt es schon Fertigungsbauteile."))

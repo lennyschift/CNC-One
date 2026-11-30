@@ -5,6 +5,7 @@
  "engine": "InnoDB",
  "field_order": [
   "checkliste",
+  "versand_vorlauf",
   "chargen_muster"
  ],
  "fields": [
@@ -13,6 +14,13 @@
    "fieldtype": "JSON",
    "label": "Checkliste vor dem Fertigungsstart",
    "description": "Feste Punkte für jedes Fertigungsbauteil: [{ id, text, hinweis, pflicht, aktiv }]"
+  },
+  {
+   "fieldname": "versand_vorlauf",
+   "fieldtype": "Int",
+   "label": "Versandvorlauf (Arbeitstage)",
+   "default": "2",
+   "description": "So viele Arbeitstage vor dem Liefertermin beim Kunden muss ein Bauteil fertig sein (Fertig bis)"
   },
   {
    "fieldname": "chargen_muster",

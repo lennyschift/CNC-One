@@ -111,7 +111,7 @@
   {
    "fieldname": "liefertermin",
    "fieldtype": "Date",
-   "label": "Liefertermin",
+   "label": "Liefertermin beim Kunden",
    "in_list_view": 1
   },
   {

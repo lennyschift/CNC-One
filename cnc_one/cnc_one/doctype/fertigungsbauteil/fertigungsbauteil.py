@@ -27,6 +27,7 @@ class Fertigungsbauteil(Document):
 			frappe.throw(_("Der Seriennummern-Bereich ist ungültig."))
 		self.produziert = regel.produziert(self.arbeitsgaenge)
 		self.ueberproduktion = regel.ueberproduktion(self.menge, self.produziert)
+		regel.fertig_bis_setzen(self)
 
 	def on_update(self):
 		"""Die gefertigte Menge geht ins Fertigbauteil Lager. Der Auftrag ist fertig, wenn alle seine Fertigungsbauteile fertig sind."""

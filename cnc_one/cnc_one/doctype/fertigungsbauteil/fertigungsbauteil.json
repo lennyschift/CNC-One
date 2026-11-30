@@ -17,6 +17,8 @@
   "sb_plan",
   "menge",
   "termin",
+  "fertig_bis",
+  "fertig_bis_fest",
   "prioritaet",
   "status",
   "produziert",
@@ -121,8 +123,22 @@
   {
    "fieldname": "termin",
    "fieldtype": "Date",
-   "label": "Liefertermin",
-   "in_list_view": 1
+   "label": "Liefertermin beim Kunden",
+   "in_list_view": 1,
+   "description": "Kommt aus dem Auftrag; an diesem Tag sollen die Teile beim Kunden sein"
+  },
+  {
+   "fieldname": "fertig_bis",
+   "fieldtype": "Date",
+   "label": "Fertig bis",
+   "in_list_view": 1,
+   "description": "Liefertermin minus Versandvorlauf (Fertigung Einstellungen); rutscht mit dem Liefertermin mit, außer er wurde von Hand gesetzt"
+  },
+  {
+   "fieldname": "fertig_bis_fest",
+   "fieldtype": "Check",
+   "label": "Fertig bis von Hand gesetzt",
+   "description": "Dann bleibt „Fertig bis“ stehen, wenn sich der Liefertermin ändert"
   },
   {
    "fieldname": "prioritaet",

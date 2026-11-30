@@ -21,6 +21,7 @@
   "auftrag",
   "absender_warnung",
   "absender_pruefung",
+  "terminabfrage",
   "sb_nachrichten",
   "nachrichten"
  ],
@@ -38,7 +39,7 @@
    "fieldname": "kategorie",
    "fieldtype": "Select",
    "label": "Art",
-   "options": "Anfrage\nBestellung\nRechnung\nLieferant\nSonstiges",
+   "options": "Anfrage\nBestellung\nLiefertermine\nRechnung\nLieferant\nSonstiges",
    "default": "Anfrage",
    "in_list_view": 1,
    "in_standard_filter": 1
@@ -139,6 +140,12 @@
    "fieldtype": "Data",
    "label": "Prüfung des Absenders",
    "read_only": 1
+  },
+  {
+   "fieldname": "terminabfrage",
+   "fieldtype": "JSON",
+   "label": "Antwort auf die Liefertermin-Abfrage",
+   "description": "Je Zeile der Kundentabelle unsere Liefermengen und Termine (auch Teillieferungen), gesendet am"
   },
   {
    "fieldname": "sb_nachrichten",

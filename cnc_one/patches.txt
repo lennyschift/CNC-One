@@ -15,3 +15,4 @@ cnc_one.patches.v0_1.drehfraesen_anlegen
 cnc_one.patches.v0_1.werkstoffbaum_grundbestand
 cnc_one.patches.v0_1.oberflaeche_anlegen
 cnc_one.patches.v0_1.lieferschein_einleitung
+cnc_one.patches.v0_1.versand_vorlauf_setzen

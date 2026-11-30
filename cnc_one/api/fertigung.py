@@ -11,6 +11,7 @@ from cnc_one.api.stamm import arbeitsgang_ui, arbeitsgang_zeile, ist_serienart, 
 from frappe.utils import now_datetime
 
 from cnc_one.logic import checkliste as check
+from cnc_one.logic import fertigung as regel
 from cnc_one.logic import rohlager
 from cnc_one.logic.daten import als_json, datum, iso
 
@@ -65,6 +66,8 @@ def fb_ui(d):
 		},
 		"menge": d.menge,
 		"termin": datum(d.termin),
+		"fertigBis": datum(d.fertig_bis),
+		"fertigBisFest": bool(d.fertig_bis_fest),
 		"prioritaet": d.prioritaet,
 		"status": d.status,
 		"arbeitsgaenge": ags,
@@ -357,7 +360,21 @@ def _checkliste_speichern(doc, liste):
 def vorlage_checkliste():
 	nur_cnc()
 	darf = bool(set(frappe.get_roles()) & {"CNC Admin", "CNC Fertigung", "System Manager"})
-	return {"punkte": checkliste_vorlage(), "standard": check.vorlage_bereinigt(check.STANDARD), "darf": darf}
+	return {"punkte": checkliste_vorlage(), "standard": check.vorlage_bereinigt(check.STANDARD), "darf": darf, "vorlauf": regel.versand_vorlauf()}
+
+
+@frappe.whitelist(methods=["POST"])
+def vorlauf_speichern(tage):
+	"""Versandvorlauf (Arbeitstage zwischen „Fertig bis“ und dem Liefertermin beim Kunden) ändern; „Fertig bis“ aller
+	offenen Fertigungsbauteile, die nicht von Hand gesetzt sind, rechnet neu."""
+	frappe.only_for(("CNC Admin", "CNC Fertigung", "System Manager"))
+	tage = max(0, min(30, frappe.utils.cint(tage)))
+	frappe.db.set_single_value("Fertigung Einstellungen", "versand_vorlauf", tage)
+	n = 0
+	for d in frappe.get_all("Fertigungsbauteil", filters={"status": ["!=", "Fertig"], "fertig_bis_fest": 0, "termin": ["is", "set"]}, fields=["name", "termin"]):
+		frappe.db.set_value("Fertigungsbauteil", d.name, "fertig_bis", regel.arbeitstage_zurueck(d.termin, tage), update_modified=False)
+		n += 1
+	return {"tage": tage, "neuBerechnet": n}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -688,8 +705,17 @@ def felder_speichern(id, felder):
 		felder = frappe.parse_json(felder)
 	if "prioritaet" in felder:
 		doc.prioritaet = felder["prioritaet"]
-	if "termin" in felder:
+	if "termin" in felder and str(felder["termin"] or "") != str(doc.termin or ""):
+		# Liefertermin beim Kunden: gilt auch im Auftrag (eine Stelle, beide gleich)
 		doc.termin = felder["termin"] or None
+		if doc.auftrag and doc.auftragsposition_key:
+			frappe.db.set_value("Auftragsposition", {"parent": doc.auftrag, "parenttype": "Auftrag", "position_key": doc.auftragsposition_key}, "liefertermin", doc.termin)
+	if "fertigBis" in felder:
+		# von Hand: bleibt stehen; leer = wieder automatisch aus dem Liefertermin
+		wert = felder["fertigBis"] or None
+		automatisch = regel.arbeitstage_zurueck(doc.termin, regel.versand_vorlauf())
+		doc.fertig_bis_fest = 1 if wert and str(wert) != str(automatisch or "") else 0
+		doc.fertig_bis = wert
 	roh = felder.get("rohmaterial")
 	if roh:
 		doc.roh_werkstoff = roh.get("werkstoff", doc.roh_werkstoff)
@@ -760,3 +786,19 @@ def _hinweise_ans_bauteil(doc, hinweise):
 			geaendert = True
 	if geaendert:
 		b.save(ignore_permissions=True)
+
+
+@frappe.whitelist(methods=["POST"])
+def kundentermin_nachziehen(id):
+	"""„Fertig bis“ wurde in der Fertigung so verschoben, dass der Versandvorlauf bis zum Liefertermin nicht mehr reicht:
+	Liefertermin beim Kunden = Fertig bis + Versandvorlauf, als Auftragsänderung (mit Protokoll, AB ggf. neu senden).
+	Danach rechnet „Fertig bis“ wieder automatisch."""
+	from cnc_one.api import auftrag as auftrag_api
+
+	doc = _laden(id)
+	if not doc.fertig_bis:
+		frappe.throw(_("Es ist kein „Fertig bis“ gesetzt."))
+	neu = regel.arbeitstage_vor(doc.fertig_bis, regel.versand_vorlauf())
+	auftrag_api.aendern(doc.auftrag, _("Liefertermin an die Fertigung angepasst ({0})").format(doc.name), [{"key": doc.auftragsposition_key, "termin": str(neu)}])
+	frappe.db.set_value("Fertigungsbauteil", doc.name, {"fertig_bis_fest": 0, "termin": neu, "fertig_bis": regel.arbeitstage_zurueck(neu, regel.versand_vorlauf())})
+	return _antwort(_laden(id))

@@ -42,7 +42,7 @@ GESPERRT = (
 	"ps1", "psm1", "hta", "jar", "lnk", "reg", "inf", "scf", "url", "iso", "img", "vhd", "vhdx", "appx", "msix",
 	"docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
 )
-KATEGORIEN = ("Anfrage", "Bestellung", "Rechnung", "Lieferant", "Sonstiges")
+KATEGORIEN = ("Anfrage", "Bestellung", "Liefertermine", "Rechnung", "Lieferant", "Sonstiges")
 CAD = (".stp", ".step", ".igs", ".iges", ".dxf", ".dwg", ".x_t", ".sldprt")
 MONATE = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MAX_TEXT = 200_000
@@ -777,7 +777,23 @@ def verarbeiten(roh, nur_rechnung=False):
 
 	anhaenge = _dateien_ablegen(msg, doc, mid)
 	_eingangsrechnungen(msg, doc, anhaenge, alle_pdf=nur_rechnung)
+	if not nur_rechnung:
+		_liefertermine_einordnen(doc, mid)
 	return doc
+
+
+def _liefertermine_einordnen(doc, mid):
+	"""Liste offener Bestellungen mit Spalten für Liefermenge/Lieferdatum (Terminabfrage des Kunden) → Art „Liefertermine“."""
+	if doc.doctype != "Mail Anfrage" or doc.kategorie in ("Rechnung", "Liefertermine"):
+		return
+	html = frappe.db.get_value("Mail Nachricht", {"message_id": mid, "parent": doc.name}, "html")
+	try:
+		from cnc_one.api.terminabfrage import erkennen_html
+
+		if erkennen_html(html):
+			doc.db_set("kategorie", "Liefertermine", update_modified=False)
+	except Exception:
+		frappe.log_error(title="CNC One: Terminabfrage erkennen")
 
 
 def _ist_erechnung(name, daten):
