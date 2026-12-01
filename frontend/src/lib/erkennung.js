@@ -1,4 +1,5 @@
 import { teilenummerTrennen } from './teilenummer.js';
+import { zelleUm, zelleAn, wertZellen, innen, nachDemStichwort } from './schwaerzen/zellen';
 // Erkennung der Schriftfeld-Angaben einer Zeichnung.
 // Eingabe sind die Textstücke einer PDF-Seite mit Lage (siehe zeichnungText.js). Zuerst gelten die angelernten Regeln des
 // Kunden (Kundenvorlage: Stichwort oder Stelle auf der Seite), danach die allgemeine Erkennung: bekannte Stichwörter
@@ -46,12 +47,26 @@ export const FELDER = {
     stichworte: ['allgemeintoleranz', 'allgemeintoleranzen', 'freimaßtoleranz', 'freimasstoleranz', 'general tol', 'general tolerance', 'general tolerances', 'tolerancing'],
     pruefen: (v) => v.length >= 2 && v.length <= 40,
   },
+  waermebehandlung: {
+    label: 'Wärmebehandlung',
+    stichworte: ['wärmebehandlung', 'waermebehandlung', 'wärmebeh.', 'härte', 'haerte', 'vergütung', 'verguetung', 'heat treatment', 'hardness'],
+    pruefen: (v) => v.length >= 2 && v.length <= 60,
+  },
+  konstrukteur: {
+    label: 'Konstrukteur',
+    stichworte: ['konstrukteur', 'konstr.', 'konstruiert', 'gez.', 'gez', 'gezeichnet', 'bearb.', 'bearbeiter', 'erstellt', 'ersteller', 'drawn by', 'drawn', 'designer', 'designed by', 'created by'],
+    pruefen: (v) => /\p{L}{2,}/u.test(v) && v.length <= 50 && !IST_DATUM.test(v.trim()),
+    ohneDatum: true,
+  },
   kunde: {
     label: 'Kunde',
     stichworte: ['kunde', 'auftraggeber', 'customer', 'client'],
     pruefen: (v) => /\p{L}{2,}/u.test(v) && v.length <= 60,
   },
 };
+
+// Datum im Schriftfeld (gehört z. B. in der Zeile „Gez. | Datum | Name“ nicht zum Namen)
+const IST_DATUM = /^\d{1,2}[./-]\d{1,2}[./-]\d{2,4}$/;
 
 // Weitere Schriftfeld-Stichwörter, deren Werte nirgends hingehören (damit sie nicht als Wert eines anderen Feldes gelten)
 const ANDERE = ['maßstab', 'massstab', 'blatt', 'datum', 'gez', 'gez.', 'gezeichnet', 'gepr', 'gepr.', 'geprüft', 'norm', 'name', 'format', 'gewicht', 'projektion',
@@ -116,6 +131,36 @@ function wertNeben(label, elemente, feld) {
     if (punkte !== null && (!best || punkte < best.punkte)) best = { e, punkte };
   }
   return best?.e ?? null;
+}
+
+// ---- Zellen im Schriftfeld (lib/schwaerzen/zellen.ts): das Stichwort legt die Zelle fest, der Wert steht in derselben
+// Zelle, sonst in der Zelle rechts daneben, sonst darunter. Unabhängig von Blattgröße und Lage des Schriftfelds.
+// `seite.linien` (pt) kommt aus zeichnungLesen; ohne Linien (Zeichnung ohne Tabellenrahmen) gilt die alte Nachbarsuche.
+const inPt = (seite, e) => ({ x0: e.x * seite.breite, y0: e.y * seite.hoehe, x1: (e.x + e.b) * seite.breite, y1: (e.y + e.h) * seite.hoehe });
+const hatLinien = (seite) => !!(seite?.linien?.h?.length && seite?.linien?.v?.length && seite.breite && seite.hoehe);
+
+function zellenInhalt(seite, z, ohne = null) {
+  return (seite.elemente ?? [])
+    .filter((e) => e !== ohne && innen(z, inPt(seite, e)))
+    .map((e) => ({ box: inPt(seite, e), text: e.text, e }))
+    .sort((a, b) => a.box.y0 - b.box.y0 || a.box.x0 - b.box.x0);
+}
+
+// Wert zum Label in Zellen; `richtung`: 'auto' | 'selbe' | 'rechts' | 'unten'. Liefert { el, wert } oder null.
+function zellenWert(seite, label, feld, richtung = 'auto') {
+  if (!hatLinien(seite)) return null;
+  const s = { breite: seite.breite, hoehe: seite.hoehe };
+  const zelle = zelleUm(seite.linien, inPt(seite, label), s);
+  if (!zelle) return null;
+  const istSW = (t) => !!stichwortIn(t);
+  const lb = inPt(seite, label);
+  const inhalt = (z) => (z === zelle ? nachDemStichwort(zellenInhalt(seite, z, label), lb, istSW) : zellenInhalt(seite, z, label));
+  const zellen = wertZellen(seite.linien, zelle, s, inhalt, istSW, richtung, FELDER[feld]?.ohneDatum ? 2 : 1);
+  let teile = zellen.flatMap((z) => inhalt(z)).filter((x) => !istSW(x.text));
+  if (FELDER[feld]?.ohneDatum) teile = teile.filter((x) => !IST_DATUM.test(x.text.trim()));
+  const wert = teile.map((x) => x.text.trim()).join(' ').replace(/\s+/g, ' ').trim();
+  if (!wert || !FELDER[feld].pruefen(wert)) return null;
+  return { el: teile[0].e, wert };
 }
 
 // ---- Werkstoffe: Synonyme auf eine Werkstoffnummer bzw. Legierungsbezeichnung abbilden
@@ -251,7 +296,7 @@ function labelPasst(e, stichwort) {
 
 // Wert zu einer Stichwort-Regel. Mit gelerntem Versatz (dx, dy) steht der Wert genau dort, wo er beim Anlernen stand;
 // ältere Regeln ohne Versatz suchen rechts daneben oder darunter.
-function nachStichwort(regel, elemente, feld, m = null) {
+function nachStichwort(regel, elemente, feld, m = null, seite = null) {
   const stichwort = norm(regel.stichwort);
   const labels = elemente.filter((e) => labelPasst(e, stichwort));
   labels.sort((x, y) => (norm(x.text) === stichwort ? 0 : 1) - (norm(y.text) === stichwort ? 0 : 1));
@@ -259,7 +304,13 @@ function nachStichwort(regel, elemente, feld, m = null) {
     const t = label.text.trim();
     const rest = (t.includes(':') ? t.split(':').slice(1).join(':') : t.slice(stichwort.length)).replace(/^[\s.:]+/, '').split(/\s+[·|;]\s+|\s{3,}/)[0].trim();
     if (rest) {
-      if (FELDER[feld].pruefen(rest) || regel.dx !== undefined) return { el: label, wert: rest };
+      if (FELDER[feld].pruefen(rest) || regel.dx !== undefined || regel.zelle) return { el: label, wert: rest };
+      continue;
+    }
+    // angelernt mit Zelle: Wert in der Zelle des Stichworts / rechts / darunter (keine Lage auf dem Blatt)
+    if (regel.zelle) {
+      const z = zellenWert(seite, label, feld, regel.zelle);
+      if (z) return z;
       continue;
     }
     if (regel.dx !== undefined) {
@@ -285,8 +336,8 @@ function nachStichwort(regel, elemente, feld, m = null) {
 }
 
 // Wert, den eine einzelne Regel auf dieser Seite liefert (oder null)
-function regelWert(regel, elemente, feld, m = null) {
-  if (regel.stichwort) return nachStichwort(regel, elemente, feld, m);
+function regelWert(regel, elemente, feld, m = null, seite = null) {
+  if (regel.stichwort) return nachStichwort(regel, elemente, feld, m, seite);
   if (!regel.bereich) return null;
   return imBereich(m && regel.bereich.mm ? bereichAusMm(regel.bereich.mm, m) : regel.bereich, elemente, feld);
 }
@@ -301,12 +352,12 @@ function imBereich(bereich, elemente, feld) {
   return treffer[0] ? { el: treffer[0], wert: treffer[0].text.trim() } : null;
 }
 
-function nachVorlage(vorlage, elemente, m = null) {
+function nachVorlage(vorlage, elemente, m = null, seite = null) {
   const felder = {};
   for (const [feld, regeln] of Object.entries(vorlage?.felder ?? {})) {
     if (!FELDER[feld]) continue;
     for (const r of regeln) {
-      const t = regelWert(r, elemente, feld, m);
+      const t = regelWert(r, elemente, feld, m, seite);
       if (t) { felder[feld] = ergebnis(t.wert, 'hoch', 'Kundenvorlage', t.el); break; }
     }
   }
@@ -334,6 +385,14 @@ export function lernregel(seite, el) {
   let versatz = null;
   const doppelpunkt = /^([^:]*\p{L}[^:]*):\s*(.+)$/u.exec(wert);
   if (doppelpunkt) { stichwort = norm(doppelpunkt[1]); wert = doppelpunkt[2].trim(); versatz = { dx: 0, dy: 0 }; }
+  // Schriftfeld mit Linien: Stichwort in derselben Zelle, in der Zelle links daneben oder darüber (Regel ohne Lage)
+  if (!stichwort && hatLinien(seite)) {
+    const z = zellenRegel(seite, el);
+    if (z) {
+      const lage = { x: el.x, y: el.y, b: el.b, h: el.h };
+      return { wert, lage, stichwort: z.stichwort, zelle: z.richtung, versatz: null, bereich: null };
+    }
+  }
   if (!stichwort) {
     let best = null;
     for (const e of elemente) {
@@ -362,8 +421,33 @@ export function lernregel(seite, el) {
 
 const runden = (v) => Math.round(v * 10000) / 10000;
 
-// Die zu speichernden Regeln aus einer Lernregel: Stichwort mit Versatz (falls es ein Label gibt) und die Stelle auf der Seite
+// Label zu einem angeklickten Wert über die Zellen: { stichwort, richtung } oder null
+function zellenRegel(seite, el) {
+  const s = { breite: seite.breite, hoehe: seite.hoehe };
+  const b = inPt(seite, el);
+  const zelle = zelleUm(seite.linien, b, s);
+  if (!zelle) return null;
+  const label = (z, ohne) => {
+    const t = zellenInhalt(seite, z, ohne).filter((x) => /\p{L}{2,}/u.test(x.text) && (x.e === ohne ? false : true));
+    return t.length ? norm(t[0].text).replace(/[\s:]+$/, '') : '';
+  };
+  // in derselben Zelle: ein Label über oder links vom Wert
+  const eigen = zellenInhalt(seite, zelle, el).filter((x) => /\p{L}{2,}/u.test(x.text) && (x.box.y1 <= b.y0 + 1 || x.box.x1 <= b.x0 + 1) && labelArtig(x.e, el));
+  if (eigen.length) return { stichwort: norm(eigen[0].text).replace(/[\s:]+$/, ''), richtung: 'selbe' };
+  const cy = (b.y0 + b.y1) / 2;
+  const links = zelleAn(seite.linien, zelle.x0 - 1.5, cy, s);
+  const l = links ? label(links, el) : '';
+  if (l) return { stichwort: l, richtung: 'rechts' };
+  const oben = zelleAn(seite.linien, (b.x0 + b.x1) / 2, zelle.y0 - 1.5, s);
+  const o = oben ? label(oben, el) : '';
+  if (o) return { stichwort: o, richtung: 'unten' };
+  return null;
+}
+
+// Die zu speichernden Regeln aus einer Lernregel. Mit Zelle: nur Stichwort + Richtung (keine Lage auf dem Blatt).
+// Sonst wie bisher: Stichwort mit Versatz (falls es ein Label gibt) und die Stelle auf der Seite als Rückfall.
 export function regelnAus(regel) {
+  if (regel.zelle && regel.stichwort) return [{ stichwort: regel.stichwort, zelle: regel.zelle }];
   return [...(regel.stichwort ? [{ stichwort: regel.stichwort, ...(regel.versatz ?? {}) }] : []), { bereich: regel.bereich }];
 }
 
@@ -385,7 +469,7 @@ export function regelnZusammenfuehren(alte, neue, seite, feld, wert) {
   const gleich = (x, y) => JSON.stringify(x) === JSON.stringify(y);
   const bleiben = (alte ?? []).filter((r) => {
     if (neue.some((n) => gleich(n, r))) return false;
-    const t = regelWert(r, elemente, feld, blattMm(seite));
+    const t = regelWert(r, elemente, feld, blattMm(seite), seite);
     return !t || norm(t.wert) === norm(wert);
   });
   return [...neue, ...bleiben].slice(0, 4);
@@ -403,13 +487,15 @@ export function kundeFinden(name, kunden) {
 // { felder: { feld: { wert, sicherheit: 'hoch' | 'mittel' | 'niedrig', quelle, lage } }, werkstoffNr }.
 export function erkennen(seite, dateiname = '', vorlage = null) {
   const elemente = seite?.elemente ?? [];
-  const felder = nachVorlage(vorlage, elemente, blattMm(seite));
+  const felder = nachVorlage(vorlage, elemente, blattMm(seite), seite);
   for (const e of elemente) {
     const s = stichwortIn(e.text);
     if (!s?.feld || felder[s.feld]) continue;
     const imText = wertImRest(s.feld, s.rest);
     if (imText && FELDER[s.feld].pruefen(imText)) { felder[s.feld] = ergebnis(imText, 'hoch', 'Schriftfeld', e); continue; }
     if (s.rest.replace(/^[\s.:]+/, '')) continue; // Stichwort mitten im Satz ohne erkennbaren Wert
+    const z = zellenWert(seite, e, s.feld);
+    if (z) { felder[s.feld] = ergebnis(z.wert, 'hoch', 'Schriftfeld (Zelle)', z.el); continue; }
     const w = wertNeben(e, elemente, s.feld);
     if (w) felder[s.feld] = ergebnis(w.text.trim(), 'hoch', 'Schriftfeld', w);
   }

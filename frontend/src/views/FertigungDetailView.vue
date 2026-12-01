@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check, RotateCcw, CalendarClock } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
+import WiederholZeichen from '../components/WiederholZeichen.vue';
 import BauteilDateienAnsicht from '../components/BauteilDateienAnsicht.vue';
 import FertigungCheckliste from '../components/FertigungCheckliste.vue';
 import FertigungMaterial from '../components/FertigungMaterial.vue';
@@ -109,7 +110,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
         <PartImage iso :teil="fb.teil" :groesse="128" />
         <div class="min-w-[260px] flex-1">
           <div class="flex items-center gap-3"><span class="text-sm text-mute tnum">{{ fb.id }}</span><StatusBadge :status="fb.status" /></div>
-          <h2 class="mt-1 text-2xl font-semibold tracking-tight">{{ fb.teil.name }}</h2>
+          <h2 class="mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight">{{ fb.teil.name }}<WiederholZeichen :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="20" mit-text /></h2>
           <p class="mt-0.5 text-sm text-mute">
             {{ fb.teil.teilenummer || 'ohne Teilenummer' }}<template v-if="fb.teil.zeichnungsnr"> · Zeichnung {{ fb.teil.zeichnungsnr }}</template><template v-if="fb.teil.revision"> · Rev. {{ fb.teil.revision }}</template><template v-if="fb.teil.material"> · {{ fb.teil.material }}</template>
           </p>
@@ -171,7 +172,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
       <button v-else-if="fb.teil.bauteilId" type="button" class="mt-4 inline-flex items-center gap-1.5 text-xs text-mute hover:text-accent" @click="hinweisEdit = ''"><MessageSquareWarning :size="13" /> Hinweis zum Bauteil hinzufügen (was grundsätzlich zu beachten ist)</button>
     </section>
 
-    <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" />
+    <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" :kunde-id="fb.kundeId" />
 
     <div class="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)_390px]">
       <!-- Linke Spalte: Checkliste vor dem Start -->

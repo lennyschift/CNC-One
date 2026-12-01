@@ -59,6 +59,10 @@ function limitsFor(pxPerPt: number): Limits {
 }
 
 const lum = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
+/** CNC One: Tabellenlinien sind grau/schwarz. Ein farbiges Stück (z. B. Streifen eines Firmenlogos, das in den Bereich
+ *  läuft) wird nicht als Linie nachgezeichnet — sonst käme ein Teil des Logos zurück. */
+const MAX_BUNT = 60;
+const grau = (c: FillColor) => Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b) <= MAX_BUNT;
 
 interface Reader {
   isDark: (x: number, y: number) => boolean;
@@ -160,6 +164,7 @@ export function findKeptLines(src: RasterSource, rect: PxRect, pxPerPt = REF_PX_
       for (let k = 1; k <= 4; k++) samples.push([rect.x0 - k, y]);
       strips.push({ rect: { x0: rect.x0, y0: y, x1: rect.x0 + b.run, y1: y + 1 }, color: rd.color(samples) });
     }
+    if (!strips.every((st) => grau(st.color))) continue;
     out.push({ rect: { x0: rect.x0, y0: b.from, x1: rect.x0 + b.run, y1: b.to }, strips });
   }
   for (const b of bands(rightRuns, rect.y0, L)) {
@@ -170,6 +175,7 @@ export function findKeptLines(src: RasterSource, rect: PxRect, pxPerPt = REF_PX_
       for (let k = 0; k < 4; k++) samples.push([rect.x1 + k, y]);
       strips.push({ rect: { x0: rect.x1 - b.run, y0: y, x1: rect.x1, y1: y + 1 }, color: rd.color(samples) });
     }
+    if (!strips.every((st) => grau(st.color))) continue;
     out.push({ rect: { x0: rect.x1 - b.run, y0: b.from, x1: rect.x1, y1: b.to }, strips });
   }
 
@@ -196,6 +202,7 @@ export function findKeptLines(src: RasterSource, rect: PxRect, pxPerPt = REF_PX_
       for (let k = 1; k <= 4; k++) samples.push([x, rect.y0 - k]);
       strips.push({ rect: { x0: x, y0: rect.y0, x1: x + 1, y1: rect.y0 + b.run }, color: rd.color(samples) });
     }
+    if (!strips.every((st) => grau(st.color))) continue;
     out.push({ rect: { x0: b.from, y0: rect.y0, x1: b.to, y1: rect.y0 + b.run }, strips });
   }
   for (const b of bands(bottomRuns, rect.x0, L)) {
@@ -206,6 +213,7 @@ export function findKeptLines(src: RasterSource, rect: PxRect, pxPerPt = REF_PX_
       for (let k = 0; k < 4; k++) samples.push([x, rect.y1 + k]);
       strips.push({ rect: { x0: x, y0: rect.y1 - b.run, x1: x + 1, y1: rect.y1 }, color: rd.color(samples) });
     }
+    if (!strips.every((st) => grau(st.color))) continue;
     out.push({ rect: { x0: b.from, y0: rect.y1 - b.run, x1: b.to, y1: rect.y1 }, strips });
   }
   // a line that runs through is found from both sides: keep one piece, drop pieces lying inside another

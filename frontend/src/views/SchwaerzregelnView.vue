@@ -21,6 +21,7 @@ const speichert = ref(false);
 
 const LISTEN = [
   { key: 'directKeywords', label: 'Stichwörter', text: 'werden selbst geschwärzt (Projektnamen, Werksbezeichnungen …)' },
+  { key: 'cellKeywords', label: 'Zelle im Schriftfeld', text: 'Stichwort legt die Zelle fest; geschwärzt wird ihr Inhalt, sonst die Zelle rechts, sonst darunter (z. B. „Gez.“, „Konstrukteur“)' },
   { key: 'labelRightKeywords', label: 'Beschriftung → Werte rechts daneben', text: 'z. B. „Gez.“, „Gepr.“: Name und Datum daneben' },
   { key: 'headerKeywords', label: 'Kopfzeile → Text darunter', text: 'z. B. „Name“, „Abt.“ im Schriftfeld' },
   { key: 'changeTableKeywords', label: 'Änderungstabelle: ganze Spalte darunter', text: 'muss auch als Kopfzeile eingetragen sein; obere 35 % der Seite' },
@@ -112,6 +113,9 @@ const titel = computed(() => (f.value?.id ? f.value.bezeichnung : 'Neuer Regelsa
           <div class="space-y-2">
             <Toggle v-model="f.regeln.detectEmail" klein label="E-Mail-Adressen schwärzen" />
             <Toggle v-model="f.regeln.detectPhone" klein label="Telefonnummern schwärzen (Teilenummern können ähnlich aussehen)" />
+            <label v-if="f.standard" class="block pt-2 text-xs"><span class="label block">Übermalen in der Ausgabe</span>
+              <select v-model="f.regeln.ausgabeFarbe" class="field !w-auto !py-1 text-xs"><option value="weiss">weiß (man sieht nicht, wo etwas entfernt wurde)</option><option value="schwarz">schwarz (sichtbar geschwärzt)</option></select>
+            </label>
           </div>
         </div>
 

@@ -5,6 +5,7 @@
 import { ref, computed } from 'vue';
 import { ChevronLeft, ChevronRight, CalendarDays, Inbox, Flame } from '@lucide/vue';
 import PartImage from './PartImage.vue';
+import WiederholZeichen from './WiederholZeichen.vue';
 import MaterialChip from './MaterialChip.vue';
 import { useFertigung } from '../stores/fertigung.js';
 import { useUi } from '../stores/ui.js';
@@ -89,7 +90,7 @@ const kopfTag = (d) => d.toLocaleDateString('de-DE', { weekday: 'short', day: '2
         <div v-for="e in ungeplant" :key="e.ag.id" class="chip" draggable="true" @dragstart="ziehen($event, e)">
           <PartImage iso :teil="e.fb.teil" :groesse="30" />
           <div class="min-w-0 flex-1">
-            <div class="truncate text-xs font-medium">{{ e.fb.teil.name }}</div>
+            <div class="flex min-w-0 items-center gap-1 text-xs font-medium"><span class="truncate">{{ e.fb.teil.name }}</span><WiederholZeichen :bauteil="e.fb.teil.bauteilId" :fertigung="e.fb.id" :auftrag="e.fb.auftragId ?? ''" :groesse="12" /></div>
             <div class="truncate text-[10px] text-mute">{{ e.ag.name }} · {{ e.ag.maschine || 'Maschine offen' }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h</div>
             <MaterialChip :fb="e.fb" klein />
           </div>

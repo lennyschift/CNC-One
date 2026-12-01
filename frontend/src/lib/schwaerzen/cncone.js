@@ -9,6 +9,16 @@ import { sha256Hex } from './hash';
 import { normalizeForMatch } from './sensitive';
 import { regelnBereinigen } from './rules';
 import { DEFAULT_EXPORT_SETTINGS } from './types';
+import { seitenDaten } from './anlernen';
+import { detectAnnotations } from './annotations';
+import { wrapCanvas } from './browserRenderer';
+import { normToPixelRect, planRenderScale } from './geometry';
+import { paintAreas } from './paintAreas';
+import { parseHexColor } from './types';
+
+export { vorschlaege, regelProbe } from './anlernen';
+// Text, Zeilen und Tabellenlinien einer Seite (für Anlernen und Regel-Probe)
+export const seitenDatenLaden = (doc, nr) => seitenDaten(doc, nr, browserRenderer);
 
 let zaehler = 0;
 export const neueId = () => `b${Date.now().toString(36)}${(zaehler++).toString(36)}`;
@@ -48,11 +58,11 @@ export async function erkennen(doc, regeln, signal) {
 }
 
 // Schwärzen und prüfen: neue PDF nur aus Bildern + Prüfprotokoll (ohne Inhalte)
-export async function schwaerzen({ doc, bereiche, begriffe, signal, onProgress }) {
+export async function schwaerzen({ doc, bereiche, begriffe, farbe = 'weiss', signal, onProgress }) {
   const r = await runRedaction({
     doc,
     rects: bereiche,
-    settings: { ...DEFAULT_EXPORT_SETTINGS },
+    settings: { ...DEFAULT_EXPORT_SETTINGS, fillHex: farbe === 'schwarz' ? '#000000' : '#ffffff' },
     manualTerms: begriffe,
     renderer: browserRenderer,
     openResult: pdfOeffnen,
@@ -61,6 +71,64 @@ export async function schwaerzen({ doc, bereiche, begriffe, signal, onProgress }
     signal,
   });
   return { bytes: r.bytes, protokoll: r.report };
+}
+
+// Nur die Texte aus Stempeln/Feldern (für die Nachprüfung), ohne die ganze Erkennung — schnell
+export async function anmerkungsTexte(doc) {
+  return (await detectAnnotations(doc)).texts ?? [];
+}
+
+// ---- Sofort-Vorschau „so wird verschickt“: dieselbe Malroutine wie beim Speichern (eng ziehen, Tabellenlinien neu
+// zeichnen, Füllfarbe) auf ein zwischengespeichertes Bild der Seite — Umschalten und Rahmen verschieben malen nur neu.
+const basen = []; // [{ doc, key, canvas, scale, w, h }], höchstens 2 (bei 450 DPI ≈ 160 MB je A3-Seite)
+async function basis(doc, nr, scale) {
+  const key = `${nr}@${scale.toFixed(3)}`;
+  const hit = basen.find((b) => b.doc === doc && b.key === key);
+  if (hit) return hit;
+  const page = await doc.getPage(nr);
+  const vp1 = page.getViewport({ scale: 1 });
+  const canvas = document.createElement('canvas');
+  const vp = page.getViewport({ scale });
+  canvas.width = Math.ceil(vp.width);
+  canvas.height = Math.ceil(vp.height);
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  await page.render({ canvas, viewport: vp }).promise;
+  // wie beim Speichern: Linien kräftiger, bevor geschwärzt wird (sonst wirkt das Ergebnis dunkler als die Vorschau)
+  if (DEFAULT_EXPORT_SETTINGS.linienStaerken) wrapCanvas(canvas).thicken(Math.max(1, Math.round((scale * 72) / 450)));
+  const b = { doc, key, canvas, scale, w: vp1.width, h: vp1.height };
+  basen.unshift(b);
+  while (basen.length > 2) { const alt = basen.pop(); alt.canvas.width = 0; alt.canvas.height = 0; }
+  return b;
+}
+/** Seite im Hintergrund rendern, damit die Vorschau beim Umschalten sofort da ist. */
+export const vorschauVorbereiten = (doc, nr, scale) => basis(doc, nr, scale);
+/** Maßstab der Vorschau: dieselbe Auflösung wie die gespeicherte Datei (450 DPI, unabhängig vom Zoom) — damit Linien,
+ *  Strichstärke und Graustufen genau gleich aussehen; bei weniger als ~300 DPI gälten dicke Schriftfeldlinien zudem als
+ *  „Balken“ und würden nicht nachgezeichnet. Sehr große Blätter werden wie beim Speichern begrenzt. */
+export function vorschauMassstab(wPt, hPt) {
+  return planRenderScale(wPt, hPt, DEFAULT_EXPORT_SETTINGS.dpi).scale;
+}
+/** Malt Seite `nr` mit den Bereichen (0…1, `keepLines` je Bereich, Standard an) in die Leinwand `ziel`. */
+export async function vorschauMalen(doc, nr, bereiche, { farbe = 'weiss', scale, anzeigeBreite = 0 }, ziel) {
+  const b = await basis(doc, nr, scale);
+  const work = document.createElement('canvas');
+  work.width = b.canvas.width;
+  work.height = b.canvas.height;
+  work.getContext('2d').drawImage(b.canvas, 0, 0);
+  const seite = wrapCanvas(work);
+  const areas = bereiche.map((r) => normToPixelRect(r, b.w * scale, b.h * scale, work.width, work.height, 1));
+  paintAreas(seite, areas, parseHexColor(farbe === 'schwarz' ? '#000000' : '#ffffff'), bereiche.map((r) => r.keepLines ?? true), scale);
+  // angezeigt wird in Bildschirmauflösung (spart Speicher), gerechnet in voller Auflösung
+  const f = anzeigeBreite > 0 ? Math.min(1, anzeigeBreite / work.width) : 1;
+  ziel.width = Math.round(work.width * f);
+  ziel.height = Math.round(work.height * f);
+  const zc = ziel.getContext('2d');
+  zc.imageSmoothingQuality = 'high';
+  zc.drawImage(work, 0, 0, ziel.width, ziel.height);
+  work.width = 0;
+  work.height = 0;
 }
 
 // Bytes → Base64 in Stücken (große Dateien sprengen sonst String.fromCharCode)

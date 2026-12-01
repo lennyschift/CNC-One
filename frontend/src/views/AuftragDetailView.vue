@@ -19,6 +19,7 @@ import BestellnrFeld from '../components/BestellnrFeld.vue';
 import ProjektMarke from '../components/ProjektMarke.vue';
 import ProjektFeld from '../components/ProjektFeld.vue';
 import PartImage from '../components/PartImage.vue';
+import WiederholZeichen from '../components/WiederholZeichen.vue';
 import { useBelege } from '../stores/belege.js';
 import { useAngebot } from '../stores/angebot.js';
 import { useFertigung } from '../stores/fertigung.js';
@@ -139,7 +140,7 @@ const bestellungDialog = ref(false);
         <PartImage iso :teil="p.teil" :groesse="64" />
         <div class="min-w-0 flex-1">
           <div class="flex items-baseline justify-between gap-4">
-            <div><span class="mr-2 text-mute">{{ i + 1 }}</span><span class="font-medium" :class="p.entfallen ? 'line-through' : ''">{{ p.teil.name }}</span><span v-if="p.entfallen" class="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">entfällt</span><span v-else-if="p.mengeUrspruenglich && p.mengeUrspruenglich !== p.menge" class="ml-2 text-xs text-warn">bisher {{ p.mengeUrspruenglich }} Stk</span><span v-if="p.teil.teilenummer" class="ml-2 text-xs text-mute">{{ p.teil.teilenummer }}</span><span v-if="p.teil.revision" class="ml-1.5 text-xs text-mute">Rev. {{ p.teil.revision }}</span></div>
+            <div><span class="mr-2 text-mute">{{ i + 1 }}</span><span class="font-medium" :class="p.entfallen ? 'line-through' : ''">{{ p.teil.name }}</span><WiederholZeichen class="ml-1.5" :bauteil="p.teil.bauteilId ?? ''" :auftrag="auftrag?.id ?? ''" :angebot="p.angebotId || auftrag?.angebotId || ''" :groesse="14" /><span v-if="p.entfallen" class="ml-2 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] font-semibold text-accent">entfällt</span><span v-else-if="p.mengeUrspruenglich && p.mengeUrspruenglich !== p.menge" class="ml-2 text-xs text-warn">bisher {{ p.mengeUrspruenglich }} Stk</span><span v-if="p.teil.teilenummer" class="ml-2 text-xs text-mute">{{ p.teil.teilenummer }}</span><span v-if="p.teil.revision" class="ml-1.5 text-xs text-mute">Rev. {{ p.teil.revision }}</span></div>
             <div class="text-sm tnum">{{ p.menge }} Stk × {{ eur(p.einzelpreis) }} = <span class="font-semibold">{{ eur(p.einzelpreis * p.menge) }}</span></div>
           </div>
           <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mute">

@@ -565,6 +565,11 @@ export const useAngebot = defineStore('angebot', () => {
     if (znr && !teil.zeichnungsnr) teil.zeichnungsnr = znr;
     const rev = sicher(felder.revision);
     if (rev && !teil.revision) teil.revision = rev;
+    // Oberfläche, Wärmebehandlung, Toleranz, Konstrukteur: zur Information am Bauteil, nur wenn noch leer
+    for (const k of ['oberflaeche', 'waermebehandlung', 'toleranz', 'konstrukteur']) {
+      const w = sicher(felder[k]);
+      if (w && !teil.zeichnungsAngaben?.[k]) teil.zeichnungsAngaben = { ...(teil.zeichnungsAngaben ?? {}), [k]: w };
+    }
   }
 
   async function erkennenFuer(teil, datei) {
@@ -623,6 +628,7 @@ export const useAngebot = defineStore('angebot', () => {
     const e = erkennungen.value[teil.id];
     for (const k of ['name', 'teilenummer', 'zeichnungsnr', 'revision']) if (werte[k] !== undefined) teil[k] = werte[k];
     if (werte.teilenummer) teil.nummerQuelle = 'Zeichnung';
+    if (werte.angaben) teil.zeichnungsAngaben = { ...(teil.zeichnungsAngaben ?? {}), ...werte.angaben };
     if (werte.material) { teil.material = werte.material.name; teil.materialPreisKg = werte.material.preisKg ?? teil.materialPreisKg; }
     if (werte.kundeId && !kopf.value.kundeId) kopf.value.kundeId = werte.kundeId;
     delete erkennungen.value[teil.id];

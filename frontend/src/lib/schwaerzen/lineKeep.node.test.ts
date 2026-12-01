@@ -56,6 +56,19 @@ describe("findKeptLines (pure pixel rules)", () => {
     expect(line!.strips.map((st) => st.rect.y0)).toEqual([44, 45, 46]);
   });
 
+  it("CNC One: does NOT re-draw a coloured stripe (e.g. part of a company logo running into the area)", () => {
+    const c = canvas(150, 100);
+    const data = c.src.readRows(0, 100);
+    for (let y = 5; y < 95; y++) {
+      const p = (y * 150 + 70) * 4;
+      data[p] = 40; data[p + 1] = 110; data[p + 2] = 220; // blue vertical stripe through the area
+    }
+    c.rect(10, 45, 140, 46); // black table line: still kept
+    const lines = findKeptLines(c.src, R);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]!.rect.y0).toBe(45);
+  });
+
   it("does NOT keep an underline that ends inside the area (it belongs to the removed text)", () => {
     const c = canvas(150, 100);
     c.rect(45, 50, 80, 51); // starts and ends inside
@@ -171,7 +184,7 @@ async function buildCell(): Promise<Uint8Array> {
 }
 
 const norm = (x0: number, y0: number, x1: number, y1: number) => ({ x0: x0 / W, y0: y0 / H, x1: x1 / W, y1: y1 / H });
-const rect: RedactionRect = { id: "r", page: 1, source: "manual", reason: "t", kind: "manual", ...norm(90, 132, 270, 162) };
+const rect: RedactionRect = { id: "r", page: 1, source: "manual", reason: "t", kind: "manual", keepLines: true, ...norm(90, 132, 270, 162) };
 
 async function darkAt(bytes: Uint8Array, xPt: number, yPt: number): Promise<number> {
   const doc = await openPdf(bytes);
@@ -209,6 +222,32 @@ describe("redaction keeps the table grid", () => {
     expect(await darkAt(res.bytes, 250, 140)).toBeLessThan(140); // … and the vertical border
     expect(await darkAt(res.bytes, 130, 159)).toBeGreaterThan(240); // the text's own underline is NOT
     expect(await darkAt(res.bytes, 130, 147)).toBeGreaterThan(240); // where the text stood: white
+    expect(await darkAt(res.bytes, 60, 155)).toBeLessThan(140); // line outside the area untouched
+  }, 60_000);
+
+  it("CNC One: a hand-drawn area keeps (re-draws) the table lines by default, as in the redaction tool", async () => {
+    const source = await buildCell();
+    const doc = await openPdf(source);
+    const { keepLines: _k, ...ohne } = rect;
+    void _k;
+    const res = await runRedaction({
+      doc, rects: [ohne], settings: { ...DEFAULT_EXPORT_SETTINGS, keepLines: true }, manualTerms: ["geheimname"],
+      renderer: nodeRenderer, openResult: openPdf, fontBytes: FONT_BYTES,
+    });
+    expect(res.report.checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(res.report.linesKept).toBeGreaterThan(0);
+  }, 60_000);
+
+  it("CNC One: a hand-drawn area with „keep lines“ switched off removes everything inside it, lines too", async () => {
+    const source = await buildCell();
+    const doc = await openPdf(source);
+    const res = await runRedaction({
+      doc, rects: [{ ...rect, keepLines: false }], settings: { ...DEFAULT_EXPORT_SETTINGS, keepLines: true }, manualTerms: ["geheimname"],
+      renderer: nodeRenderer, openResult: openPdf, fontBytes: FONT_BYTES,
+    });
+    expect(res.report.checks.filter((c) => c.status === "fail")).toEqual([]);
+    expect(res.report.linesKept).toBe(0);
+    expect(await darkAt(res.bytes, 215, 155)).toBeGreaterThan(240); // the cell line inside the area is gone as well
     expect(await darkAt(res.bytes, 60, 155)).toBeLessThan(140); // line outside the area untouched
   }, 60_000);
 
@@ -274,7 +313,7 @@ describe("byte scan: no false alarms from binary data", () => {
     const src = await openPdf(bytes);
     const res = await runRedaction({
       doc: src,
-      rects: [{ id: "r", page: 1, source: "manual", reason: "", kind: "manual", ...norm(90, 128, 190, 160) }],
+      rects: [{ id: "r", page: 1, source: "manual", reason: "", kind: "manual", keepLines: true, ...norm(90, 128, 190, 160) }],
       settings: { ...DEFAULT_EXPORT_SETTINGS, keepLines: true },
       manualTerms: ["geheimname"],
       renderer: nodeRenderer,

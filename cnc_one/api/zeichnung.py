@@ -14,7 +14,8 @@ from frappe.utils import now_datetime
 
 from cnc_one.api.stamm import nur_cnc, schreibweisen
 
-FELDER = ("teilenummer", "zeichnungsnr", "bezeichnung", "revision", "werkstoff", "oberflaeche", "toleranz", "kunde")
+FELDER = ("teilenummer", "zeichnungsnr", "bezeichnung", "revision", "werkstoff", "oberflaeche", "toleranz", "waermebehandlung", "konstrukteur", "kunde")
+RICHTUNGEN = ("auto", "selbe", "rechts", "unten")
 MAX_REGELN = 4  # je Feld; die erste passende Regel gilt
 
 
@@ -36,6 +37,13 @@ def _bereich(b):
 		frappe.throw(_("Der Bereich auf der Zeichnung ist ungültig."))
 	if werte["b"] <= 0 or werte["h"] <= 0:
 		frappe.throw(_("Der Bereich auf der Zeichnung ist ungültig."))
+	# dieselbe Stelle in mm von der nächsten Blattecke (gilt auf A4 wie auf A3); fehlte früher und ging verloren
+	mm = b.get("mm") if isinstance(b, dict) else None
+	if isinstance(mm, dict) and mm.get("ecke") in ("ol", "or", "ul", "ur"):
+		try:
+			werte["mm"] = {"ecke": mm["ecke"], **{k: round(max(-2000.0, min(2000.0, float(mm[k]))), 2) for k in ("dx", "dy", "b", "h")}}
+		except (KeyError, TypeError, ValueError):
+			pass
 	return werte
 
 
@@ -69,9 +77,15 @@ def _regel(r):
 	if not stichwort:
 		frappe.throw(_("Die Regel ist ungültig."))
 	regel = {"stichwort": stichwort}
+	# Zelle im Schriftfeld: Wert in derselben Zelle / rechts / darunter, ohne Lage auf dem Blatt
+	if r.get("zelle") in RICHTUNGEN:
+		regel["zelle"] = r["zelle"]
+		return regel
 	if r.get("dx") is not None or r.get("dy") is not None:
 		try:
 			regel.update(dx=round(max(-1.0, min(1.0, float(r.get("dx") or 0))), 4), dy=round(max(-1.0, min(1.0, float(r.get("dy") or 0))), 4))
+			if r.get("dxMm") is not None and r.get("dyMm") is not None:
+				regel.update(dxMm=round(max(-2000.0, min(2000.0, float(r["dxMm"]))), 2), dyMm=round(max(-2000.0, min(2000.0, float(r["dyMm"]))), 2))
 		except (TypeError, ValueError):
 			frappe.throw(_("Die Regel ist ungültig."))
 	return regel

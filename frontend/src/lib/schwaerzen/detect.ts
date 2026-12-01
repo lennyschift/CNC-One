@@ -1,5 +1,6 @@
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import { browserRenderer } from "./browserRenderer";
+import type { PageRenderer } from "./renderer";
 import { detectLogosOnDocument } from "./logoDetect";
 import { detectAnnotations } from "./annotations";
 import { refineSnappedRects } from "./snapRefine";
@@ -24,7 +25,7 @@ export interface DetectionSummary {
   annotationTexts: string[];
 }
 
-const EMPTY_COUNTS: Record<RuleKind, number> = { keyword: 0, header: 0, changeTable: 0, labelRight: 0, email: 0, phone: 0, logo: 0, annotation: 0, manual: 0 };
+const EMPTY_COUNTS: Record<RuleKind, number> = { keyword: 0, header: 0, changeTable: 0, labelRight: 0, cell: 0, email: 0, phone: 0, logo: 0, annotation: 0, manual: 0 };
 
 /** Everything the rules can find in one document: text rules + logos. */
 export async function runDetection(opts: {
@@ -33,6 +34,8 @@ export async function runDetection(opts: {
   /** Logos from the connected logo folder (kept outside the saved rules). */
   extraLogos?: readonly LogoTemplate[];
   signal?: AbortSignal;
+  /** CNC One: Renderer für die Tabellenlinien (Tests: Node-Canvas). */
+  renderer?: PageRenderer;
   onProgress?: (p: DetectionProgress) => void;
 }): Promise<DetectionSummary> {
   const { doc, rules, signal } = opts;
@@ -41,6 +44,8 @@ export async function runDetection(opts: {
 
   const text = await detectTextOnDocument(doc, rules, {
     signal,
+    // CNC One: Tabellenlinien aus einem Bild der Seite für die Zellen-Regel (nur wenn es Zellen-Stichwörter gibt)
+    renderer: (rules.cellKeywords ?? []).length ? (opts.renderer ?? browserRenderer) : undefined,
     onPage: (page) => opts.onProgress?.({ phase: "text", page, pageCount }),
   });
   const allLogos = [...rules.logos, ...(opts.extraLogos ?? [])];

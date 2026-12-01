@@ -2,6 +2,7 @@
 // Fertigung als Liste: ein Fertigungsbauteil je Zeile mit dem aktuellen Arbeitsgang, Maschine, Plan- und Liefertermin.
 import { Flame, AlertTriangle, Truck } from '@lucide/vue';
 import PartImage from './PartImage.vue';
+import WiederholZeichen from './WiederholZeichen.vue';
 import MaterialChip from './MaterialChip.vue';
 import StatusBadge from './StatusBadge.vue';
 import { produziert, tageBis, zeitenFehlen, zielTermin } from '../lib/fertigung.js';
@@ -37,7 +38,7 @@ const terminFarbe = (fb) => {
             <div class="flex items-center gap-3">
               <PartImage iso :teil="fb.teil" :groesse="36" />
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5 truncate font-medium"><Flame v-if="fb.prioritaet !== 'Normal'" :size="12" class="shrink-0 text-accent" :title="fb.prioritaet" />{{ fb.teil.name }}</div>
+                <div class="flex items-center gap-1.5 truncate font-medium"><Flame v-if="fb.prioritaet !== 'Normal'" :size="12" class="shrink-0 text-accent" :title="fb.prioritaet" />{{ fb.teil.name }}<WiederholZeichen :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="13" /></div>
                 <div class="truncate text-xs text-mute">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
               </div>
             </div>

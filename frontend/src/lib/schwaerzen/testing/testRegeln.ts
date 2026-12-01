@@ -9,5 +9,6 @@ export function defaultRuleSet(): RuleSet {
     headerKeywords: ["Telefon", "Phone", "Abt.", "Dept", "Drawn by", "konst", "Geaendert", "Changed", "Genehmigt", "Appr.", "Name", "Drawn"],
     changeTableKeywords: ["Geaendert", "Changed", "Genehmigt", "Appr."],
     labelRightKeywords: [],
+    cellKeywords: [],
   };
 }

@@ -3,6 +3,8 @@ import type { RuleSet } from "./rules";
 import { detectTextRules, type SnapInfo } from "./textRules";
 import { toPageTextItems } from "./textItems";
 import type { RuleKind } from "./types";
+import type { PageRenderer } from "./renderer";
+import { linienDerSeite } from "./linienSeite";
 
 /** An automatic proposal in the app's normalized page coordinates. */
 export interface AutoRect {
@@ -31,7 +33,7 @@ const LITTLE_TEXT_ITEMS = 8;
 export async function detectTextOnDocument(
   doc: PDFDocumentProxy,
   rules: RuleSet,
-  opts: { signal?: AbortSignal; onPage?: (page: number) => void } = {},
+  opts: { signal?: AbortSignal; onPage?: (page: number) => void; renderer?: PageRenderer } = {},
 ): Promise<TextDetectionResult> {
   const rects: AutoRect[] = [];
   const pagesWithoutText: number[] = [];
@@ -46,7 +48,8 @@ export async function detectTextOnDocument(
       const items = toPageTextItems((await page.getTextContent()).items, vp.transform);
       if (items.length === 0) pagesWithoutText.push(p);
       else if (items.length < LITTLE_TEXT_ITEMS) pagesWithLittleText.push(p);
-      for (const d of detectTextRules({ items, pageWidthPt: vp.width, pageHeightPt: vp.height, rules })) {
+      const linien = opts.renderer && items.length ? await linienDerSeite(page, opts.renderer).catch(() => undefined) : undefined;
+      for (const d of detectTextRules({ items, pageWidthPt: vp.width, pageHeightPt: vp.height, rules, linien })) {
         rects.push({
           page: p,
           x0: d.rect.x0 / vp.width,

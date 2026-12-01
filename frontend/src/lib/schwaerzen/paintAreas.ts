@@ -19,19 +19,20 @@ export interface PaintResult {
  * into it are found on the ORIGINAL render (before anything is painted) and re-drawn as plain constant-colour lines.
  * Without it the areas are painted as they are.
  */
-export function paintAreas(rendered: RenderedPage, areas: readonly PxRect[], fill: FillColor, tight: boolean, pxPerPt: number): PaintResult {
+export function paintAreas(rendered: RenderedPage, areas: readonly PxRect[], fill: FillColor, tight: boolean | readonly boolean[], pxPerPt: number): PaintResult {
   const marginPx = Math.max(2, Math.round(TIGHT_MARGIN_PT * pxPerPt));
   const painted: PxRect[] = [];
   const lines: KeptLine[] = [];
-  for (const area of areas) {
-    if (tight) {
+  areas.forEach((area, i) => {
+    // CNC One: je Bereich wählbar (von Hand gezogene Bereiche werden exakt übermalt, ohne Linien zurückzuholen)
+    if (Array.isArray(tight) ? tight[i] : tight) {
       const refined = refineRect(rendered, area, marginPx, pxPerPt);
       painted.push(refined.rect);
       lines.push(...refined.lines);
     } else {
       painted.push(area);
     }
-  }
+  });
   rendered.fillRects(painted, fill);
   for (const line of lines) for (const strip of line.strips) rendered.fillRects([strip.rect], strip.color);
   return { painted, lines };

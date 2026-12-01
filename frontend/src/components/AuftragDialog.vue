@@ -133,6 +133,18 @@ async function bestellungGewaehlt(f) {
 const neuerAuftrag = ref(null);
 
 const speichert = ref(false);
+// Gleich nach dem Auftrag: Schwärzungsentwürfe für die Zeichnungen der Positionen, im Hintergrund im Browser (die
+// Zeichnungen verlassen den Rechner nicht). Freigeben muss ein Mensch, im Auftrag oder in der Fertigung.
+async function entwuerfeAnstossen(auftragId) {
+  try {
+    const liste = await call('cnc_one.api.schwaerzen.zeichnungen_fuer_auftrag', { auftrag: auftragId });
+    if (!liste?.length) return;
+    const { useSchwaerzen } = await import('../stores/schwaerzen.js');
+    useSchwaerzen().automatisch(liste);
+    ui.toast(`Schwärzungsentwürfe für ${liste.length} Zeichnung${liste.length === 1 ? '' : 'en'} werden erstellt (bitte danach prüfen)`, 'ok');
+  } catch { /* der Auftrag ist angelegt; schwärzen geht auch später */ }
+}
+
 async function anlegen() {
   if (speichert.value) return;
   const aktive = sicht.value.filter((s) => s.z.aktiv);
@@ -153,6 +165,7 @@ async function anlegen() {
   const neu = await b.auftragAnlegen({ angebotId: props.angebot.id, kundenbestellnr: bestellnr.wert, positionen });
   speichert.value = false;
   if (!neu) return;
+  entwuerfeAnstossen(neu.id);
   for (const s of aktive) {
     if (s.z.planSpeichern && s.z.plan.length) stamm.planEintragen(kundeId, s.p.teil.teilenummer, planAus(s.z.plan, uid));
   }

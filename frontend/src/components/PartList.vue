@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import { Plus, Copy, Trash2, ArrowUp, ArrowDown, FileBox, Send, Database, Hash, Merge, FileText, Box } from '@lucide/vue';
 import AnimatedNumber from './AnimatedNumber.vue';
 import PartImage from './PartImage.vue';
+import WiederholZeichen from './WiederholZeichen.vue';
 import { eur } from '../lib/format.js';
 import { useAngebot } from '../stores/angebot.js';
 import { useAnfragen } from '../stores/anfragen.js';
@@ -62,6 +63,7 @@ const anteil = (id) => (a.netto > 0 ? Math.max(0.03, (a.ergebnisse[id]?.gesamt ?
             <div class="truncate text-sm font-medium"><span class="mr-1.5 text-xs text-mute tnum">{{ i + 1 }}</span>{{ t.name || 'Ohne Namen' }}
               <span v-if="a.zuordnung[t.id]" class="ml-1.5 rounded-full px-1.5 py-0.5 align-middle text-[10px] font-semibold" :class="a.zuordnung[t.id].herkunft === 'neu' ? 'bg-accent-soft text-accent' : 'bg-surface2 text-mute'" :title="a.zuordnung[t.id].herkunft === 'neu' ? 'Mit diesem Angebot neu angelegt, steht in den Stammdaten' : 'Bestandsbauteil aus den Stammdaten'">{{ a.zuordnung[t.id].herkunft === 'neu' ? 'Neu' : 'Bestand' }}</span>
               <Hash v-if="t.seriennummern" :size="11" class="ml-1 inline text-mute" title="Seriennummern" />
+              <WiederholZeichen class="ml-1" :bauteil="a.zuordnung[t.id]?.bauteilId ?? ''" :angebot="a.angebotId ?? ''" :frueher="!!(t.frueher?.gefertigt || a.zuordnung[t.id]?.frueher?.gefertigt)" :groesse="13" />
             </div>
             <div class="mt-0.5 truncate text-xs text-mute">
               <span v-if="t.teilenummer" :class="t.nummerQuelle === 'Dateiname' ? 'text-warn' : ''" :title="t.nummerQuelle === 'Dateiname' ? 'Aus dem Dateinamen, bitte prüfen' : ''">{{ t.teilenummer }}</span><span v-else class="text-warn">ohne Teilenummer</span><template v-if="!t.staffel?.aktiv"> · {{ t.menge }} Stk</template><template v-if="t.material"> · {{ t.material }}</template>

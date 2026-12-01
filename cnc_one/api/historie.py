@@ -152,3 +152,36 @@ def kalkulation(angebot, position_key):
 	doc.check_permission("read")
 	z = next((p for p in doc.positionen if p.position_key == position_key), None)
 	return als_json(z.kalkulation) if z else {}
+
+
+@frappe.whitelist(methods=["POST"])
+def wiederholung(bauteile=None):
+	"""Für das Wiederholteil-Zeichen (Pfeile im Kreis) vieler Bauteile auf einmal: schon gefertigt (Fertigungsbauteile mit
+	gefertigten Stücken oder Status Fertig, oder von Hand „schon gefertigt (vor CNC One)“) und schon kalkuliert (Angebote).
+	{ bauteil: { frueher, fertigungen: [{ id, auftrag, status, produziert, datum }], angebote: [{ id, status, datum }] } }.
+	Den aktuellen Beleg schließt die Oberfläche selbst aus."""
+	nur_cnc()
+	if isinstance(bauteile, str):
+		bauteile = frappe.parse_json(bauteile)
+	ids = [str(b) for b in (bauteile or []) if b][:400]
+	if not ids:
+		return {}
+	out = {b: {"frueher": False, "fertigungen": [], "angebote": []} for b in ids}
+	for b in frappe.get_all("Bauteil", filters={"name": ["in", ids]}, fields=["name", "frueher_gefertigt"]):
+		out[b.name]["frueher"] = bool(b.frueher_gefertigt)
+	for f in frappe.get_all(
+		"Fertigungsbauteil", filters={"bauteil": ["in", ids]}, fields=["name", "bauteil", "auftrag", "status", "produziert", "modified"], order_by="modified desc", limit=4000,
+	):
+		out[f.bauteil]["fertigungen"].append({"id": f.name, "auftrag": f.auftrag or "", "status": f.status, "produziert": f.produziert or 0, "datum": iso(f.modified)})
+	for a in frappe.db.sql(
+		"""select p.bauteil, k.name, k.status, coalesce(k.versandt_am, k.creation) as datum
+		from `tabAngebotsposition` p join `tabAngebot` k on k.name = p.parent
+		where p.parenttype = 'Angebot' and p.bauteil in %(ids)s
+		order by datum desc limit 4000""",
+		{"ids": tuple(ids)},
+		as_dict=True,
+	):
+		liste = out[a.bauteil]["angebote"]
+		if not any(x["id"] == a.name for x in liste):
+			liste.append({"id": a.name, "status": a.status, "datum": iso(a.datum)})
+	return out

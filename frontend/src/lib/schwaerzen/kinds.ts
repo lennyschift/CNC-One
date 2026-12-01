@@ -5,6 +5,7 @@ export const KIND_LABEL: Record<RuleKind, string> = {
   header: "Kopfzeile",
   changeTable: "Änderungstabelle",
   labelRight: "Wert neben Beschriftung",
+  cell: "Zelle im Schriftfeld",
   email: "E-Mail",
   phone: "Telefon",
   logo: "Logo",

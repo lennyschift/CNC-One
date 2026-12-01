@@ -13,6 +13,7 @@ import WorkflowSteps from '../components/WorkflowSteps.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjektFeld from '../components/ProjektFeld.vue';
 import PartImage from '../components/PartImage.vue';
+import WiederholZeichen from '../components/WiederholZeichen.vue';
 import { useBelege } from '../stores/belege.js';
 import { useAngebot } from '../stores/angebot.js';
 
@@ -135,7 +136,7 @@ function angelegt(auftrag) {
           <li v-for="p in angebot.positionen" :key="p.key" class="flex items-center gap-3">
             <PartImage :teil="p.teil" :groesse="38" />
             <div class="min-w-0 flex-1">
-              <div class="truncate text-sm font-medium">{{ p.teil.name }}</div>
+              <div class="flex min-w-0 items-center gap-1.5 text-sm font-medium"><span class="truncate">{{ p.teil.name }}</span><WiederholZeichen :bauteil="p.bauteilId ?? ''" :angebot="angebot?.id ?? ''" :groesse="13" /></div>
               <div class="text-xs text-mute">{{ bestellt[p.key] ? `${bestellt[p.key]} Stk bestellt` : 'noch nicht bestellt' }}</div>
             </div>
             <span class="h-2 w-2 rounded-full" :class="bestellt[p.key] ? 'bg-ok' : 'bg-line'" />

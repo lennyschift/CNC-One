@@ -25,17 +25,23 @@ const FELDER = [
   ['zeichnungsnr', 'Zeichnungsnummer', 'zeichnungsnr'],
   ['revision', 'Revision', 'revision'],
   ['werkstoff', 'Werkstoff', 'material'],
+  ['oberflaeche', 'Oberfläche', 'angabe:oberflaeche'],
+  ['waermebehandlung', 'Wärmebehandlung', 'angabe:waermebehandlung'],
+  ['toleranz', 'Allgemeintoleranz', 'angabe:toleranz'],
+  ['konstrukteur', 'Konstrukteur', 'angabe:konstrukteur'],
   ['kunde', 'Kunde', 'kundeId'],
 ];
+// Angaben aus der Zeichnung, die am Bauteil nur zur Information stehen (teil.zeichnungsAngaben)
+const angabe = (ziel) => (ziel.startsWith('angabe:') ? ziel.slice(7) : '');
 
 // Zeilen der Maske. Wird eine Angabe angelernt, bleibt in den anderen Zeilen stehen, was schon geändert wurde.
 const zeilen = ref([]);
 watch(e, (x) => {
   if (x?.stand !== 'fertig') { zeilen.value = []; return; }
   const vorher = Object.fromEntries(zeilen.value.map((r) => [r.feld, r]));
-  zeilen.value = FELDER.filter(([feld]) => feld !== 'kunde' || !angebot.kopf.kundeId).map(([feld, label, ziel]) => {
+  zeilen.value = FELDER.filter(([feld, , ziel]) => (feld !== 'kunde' || !angebot.kopf.kundeId) && (!angabe(ziel) || x.felder[feld] || props.teil.zeichnungsAngaben?.[angabe(ziel)])).map(([feld, label, ziel]) => {
     const quelle = x.felder[feld] ?? null;
-    const bisher = ziel === 'kundeId' ? '' : String(props.teil[ziel] ?? '');
+    const bisher = ziel === 'kundeId' ? '' : angabe(ziel) ? String(props.teil.zeichnungsAngaben?.[angabe(ziel)] ?? '') : String(props.teil[ziel] ?? '');
     if (vorher[feld] && vorher[feld].von === quelle && vorher[feld].bisher === bisher) return vorher[feld];
     const wert = quelle?.wert ?? '';
     return { feld, label, ziel, wert, bisher, von: quelle, sicherheit: quelle?.sicherheit ?? '', quelle: quelle?.quelle ?? '', materialWahl: '', waehlen: false,
@@ -43,7 +49,7 @@ watch(e, (x) => {
   });
 }, { immediate: true });
 
-const info = computed(() => ['toleranz', 'oberflaeche'].map((k) => e.value?.felder?.[k] && { label: k === 'toleranz' ? 'Allgemeintoleranz' : 'Oberfläche', wert: e.value.felder[k].wert }).filter(Boolean));
+const info = computed(() => []);
 // Rohmaterial der Werkstoff-Zeile: von Hand gewählt, sonst über Schreibweise bzw. Werkstoffnummer gefunden
 const material = (r) => (r.materialWahl ? materialien.value.find((m) => m.name === r.materialWahl) : materialFinden(r.wert, materialien.value)) ?? null;
 async function rohmaterialAnlegen(r) {
@@ -78,6 +84,7 @@ function uebernehmen() {
       if (r.materialWahl) angebot.schreibweiseMerken(r.materialWahl, r.wert.trim()); // von Hand zugeordnet: fürs nächste Mal merken
     }
     else if (r.ziel === 'kundeId') werte.kundeId = kunde(r).id;
+    else if (angabe(r.ziel)) werte.angaben = { ...(werte.angaben ?? {}), [angabe(r.ziel)]: r.wert.trim() };
     else werte[r.ziel] = r.wert.trim();
     const regeln = regelnFuer(r);
     if (regeln) lernen[r.feld] = { regeln, wert: r.wert.trim() };

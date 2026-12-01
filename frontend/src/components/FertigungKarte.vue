@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { Truck, Cog, CalendarClock, Flame, AlertTriangle, ListChecks } from '@lucide/vue';
 import PartImage from './PartImage.vue';
+import WiederholZeichen from './WiederholZeichen.vue';
 import MaterialChip from './MaterialChip.vue';
 import ProjektMarke from './ProjektMarke.vue';
 import { useBelege } from '../stores/belege.js';
@@ -38,7 +39,7 @@ const weg = computed(() => props.fb.arbeitsgaenge.some((a) => a.typ === 'fremd' 
       <PartImage iso :teil="fb.teil" :groesse="52" />
       <div class="min-w-0 flex-1">
         <div class="flex items-start justify-between gap-2">
-          <div class="truncate text-sm font-medium">{{ fb.teil.name }}</div>
+          <div class="flex min-w-0 items-center gap-1.5 text-sm font-medium"><span class="truncate">{{ fb.teil.name }}</span><WiederholZeichen :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="14" /></div>
           <span v-if="fb.prioritaet !== 'Normal'" class="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold" :class="fb.prioritaet === 'Eilig' ? 'bg-accent-soft text-accent' : 'bg-surface2 text-warn'"><Flame :size="10" />{{ fb.prioritaet }}</span>
         </div>
         <div class="truncate text-xs text-mute">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>

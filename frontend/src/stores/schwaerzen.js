@@ -28,20 +28,22 @@ export const useSchwaerzen = defineStore('schwaerzen', () => {
   const regelnVergessen = () => regelnCache.clear();
 
   // Erkennen + schwärzen + ablegen; `bereiche` gegeben = von Hand bearbeitet (sonst automatische Erkennung)
-  async function erzeugen(e, { bereiche = null, automatisch = false, onProgress } = {}) {
+  // `geladen` ({ doc, sha }): schon geöffnetes Original (aus dem Editor) — spart das erneute Laden. Mit `bereiche` läuft die
+  // Erkennung nicht noch einmal (die Bereiche stehen fest), nur die Stempel-Texte für die Nachprüfung werden gelesen.
+  async function erzeugen(e, { bereiche = null, automatisch = false, onProgress, geladen = null, hinweise = null } = {}) {
     const k = await import('../lib/schwaerzen/cncone.js');
-    const { doc, sha } = await k.pdfLaden(e.url);
+    const { doc, sha } = geladen ?? (await k.pdfLaden(e.url));
     try {
       const antwort = await regelnFuer(e.kunde);
       const regeln = k.regelnMitKunde(antwort);
-      const erkannt = await k.erkennen(doc, regeln);
+      const erkannt = bereiche ? { bereiche, hinweise: hinweise ?? [], annotationTexts: await k.anmerkungsTexte(doc) } : await k.erkennen(doc, regeln);
       const liste = bereiche ?? erkannt.bereiche;
-      const { bytes, protokoll } = await k.schwaerzen({ doc, bereiche: liste, begriffe: k.pruefBegriffe(regeln, erkannt.annotationTexts), onProgress });
+      const { bytes, protokoll } = await k.schwaerzen({ doc, bereiche: liste, begriffe: k.pruefBegriffe(regeln, erkannt.annotationTexts), farbe: regeln.ausgabeFarbe, onProgress });
       protokoll.hinweise = erkannt.hinweise;
       const rec = await call('cnc_one.api.schwaerzen.speichern', {
         daten: {
           bauteil: e.bauteil || '', revision: e.revision || '', kunde: e.kunde || '', originalUrl: e.url, originalSha: sha,
-          bereiche: liste.map(({ page, x0, y0, x1, y1, kind, source, reason }) => ({ page, x0, y0, x1, y1, kind, source, reason })),
+          bereiche: liste.map(({ page, x0, y0, x1, y1, kind, source, reason, keepLines }) => ({ page, x0, y0, x1, y1, kind, source, reason, ...(keepLines !== undefined ? { keepLines: !!keepLines } : {}) })),
           protokoll, automatisch: automatisch ? 1 : 0, regelsatz: antwort.regelsatz,
         },
         pdf: k.base64(bytes),
@@ -49,7 +51,7 @@ export const useSchwaerzen = defineStore('schwaerzen', () => {
       stand[e.url] = rec;
       return rec;
     } finally {
-      await doc.loadingTask?.destroy?.();
+      if (!geladen) await doc.loadingTask?.destroy?.();
     }
   }
 

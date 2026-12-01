@@ -2,7 +2,9 @@
 // Zeichnung und 3D-Modell eines Workbench-Bauteils nebeneinander. Dateien lassen sich direkt auf die Fläche ziehen oder auswählen;
 // sie werden sofort hochgeladen. Aus dem ersten gelesenen Modell entsteht automatisch das Vorschaubild des Bauteils.
 import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue';
-import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2 } from '@lucide/vue';
+import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download } from '@lucide/vue';
+import SchwaerzenDialog from './SchwaerzenDialog.vue';
+import { useSchwaerzen } from '../stores/schwaerzen.js';
 import { fenster, oeffnen, senden, schliessen, empfangen } from '../lib/fenster.js';
 import ErkennungsHinweis from './ErkennungsHinweis.vue';
 import { useAngebot } from '../stores/angebot.js';
@@ -62,6 +64,20 @@ const laufend = computed(() => angebot.uploads[props.teil.id] ?? []);
 const zWahl = ref(0);
 const mWahl = ref(0);
 const zeichnung = computed(() => zeichnungen.value[zWahl.value] ?? zeichnungen.value[0] ?? null);
+
+// Schwärzen jederzeit aus der Workbench: prüfen, freigeben, die geprüfte Fassung herunterladen (z. B. selbst verschicken)
+const sw = useSchwaerzen();
+const schwaerzen = ref(null);
+const swStand = computed(() => (zeichnung.value?.url ? sw.stand[zeichnung.value.url] ?? null : null));
+watch(() => zeichnung.value?.url, (u) => { if (u && /\.pdf$/i.test(u)) sw.statusLaden([u]); }, { immediate: true });
+function schwaerzenOeffnen() {
+  const d = zeichnung.value;
+  if (!d?.url) return;
+  schwaerzen.value = {
+    url: d.url, bauteil: angebot.zuordnung[props.teil.id]?.bauteilId ?? '', kunde: angebot.kopf.kundeId ?? '', revision: props.teil.revision ?? '',
+    teilenummer: props.teil.teilenummer ?? '', name: props.teil.name ?? '', dateiname: d.name,
+  };
+}
 const modell = computed(() => modelle.value[mWahl.value] ?? modelle.value[0] ?? null);
 
 const auswahlZ = ref(null);
@@ -160,6 +176,10 @@ function zusammenfuehren() {
             <button v-if="!nurAnsicht" class="opacity-60 hover:opacity-100" title="Vom Bauteil entfernen" @click="angebot.dateiEntfernen(teil, d)"><X :size="12" /></button>
           </span>
           <button v-if="zeichnung && !nurAnsicht" class="ml-auto inline-flex items-center gap-1 text-xs text-mute hover:text-ink" title="Angaben aus der Zeichnung erneut lesen" @click="angebot.erkennenFuer(teil, zeichnung)"><ScanText :size="13" /> Erkennen</button>
+          <button v-if="zeichnung && /\.pdf$/i.test(zeichnung.url)" class="inline-flex items-center gap-1 text-xs hover:text-ink" :class="swStand?.status === 'Freigegeben' ? 'text-ok' : swStand ? 'text-warn' : 'text-mute'"
+            :title="swStand?.status === 'Freigegeben' ? 'Geschwärzte Fassung ist geprüft und freigegeben' : swStand ? 'Geschwärzter Entwurf liegt vor, noch nicht geprüft' : 'Kundendaten entfernen, prüfen und freigeben'" @click="schwaerzenOeffnen">
+            <ShieldCheck v-if="swStand?.status === 'Freigegeben'" :size="13" /><ShieldAlert v-else :size="13" /> Schwärzen</button>
+          <a v-if="swStand?.status === 'Freigegeben' && swStand.ergebnisUrl" :href="swStand.ergebnisUrl" :download="swStand.ergebnisName || ''" class="inline-flex items-center gap-1 text-xs text-ok hover:underline" title="Geprüfte, geschwärzte Fassung herunterladen (z. B. um sie selbst zu verschicken)"><Download :size="13" /> PDF</a>
           <button v-if="zeichnungen.length && !nurAnsicht" class="text-xs text-mute hover:text-ink" @click="auswahlZ.click()">+ PDF</button>
           <button v-if="!fenster.zeichnung" class="inline-flex items-center gap-1 text-xs text-mute hover:text-ink" :class="zeichnung && !nurAnsicht ? '' : 'ml-auto'" title="Zeichnung in einem eigenen Fenster zeigen, z. B. auf dem zweiten Bildschirm" @click="imFenster('zeichnung')"><MonitorUp :size="13" /> 2. Bildschirm</button>
         </div>
@@ -226,6 +246,7 @@ function zusammenfuehren() {
       <span>Nur als Name vermerkt (aus der Zeit vor dem Hochladen): {{ ohneDatei.map((d) => d.name).join(', ') }}. Zum Ansehen die Datei erneut hineinziehen.</span>
     </p>
   </section>
+  <SchwaerzenDialog v-if="schwaerzen" :eintrag="schwaerzen" @schliessen="schwaerzen = null" @freigegeben="schwaerzen = null" />
 </template>
 
 <style scoped>

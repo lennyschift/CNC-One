@@ -20,7 +20,7 @@ export interface NormRect {
 }
 
 /** Which rule produced an area ("manual" = drawn or added by hand). */
-export type RuleKind = "keyword" | "header" | "changeTable" | "labelRight" | "email" | "phone" | "logo" | "annotation" | "manual";
+export type RuleKind = "keyword" | "header" | "changeTable" | "labelRight" | "cell" | "email" | "phone" | "logo" | "annotation" | "manual";
 
 export interface RedactionRect extends NormRect {
   id: string;
@@ -31,6 +31,8 @@ export interface RedactionRect extends NormRect {
   /** Short human-readable reason shown in the list, e.g. "Stichwort ‚AFR‘" or "Logo 87 %". */
   reason: string;
   kind?: RuleKind;
+  /** CNC One: Tabellenlinien im Bereich erhalten und den Bereich eng an den Inhalt ziehen (Standard: nur bei erkannten Bereichen). */
+  keepLines?: boolean;
 }
 
 export interface FillColor {
@@ -65,7 +67,8 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   fillHex: "#ffffff",
   mode: "rasterOnly",
   keepLines: true,
-  linienStaerken: true,
+  // aus (Wunsch 2026-12-01): das Ergebnis soll wie das Original aussehen, nicht mit dickeren Linien
+  linienStaerken: false,
 };
 
 export const LIMITS = {

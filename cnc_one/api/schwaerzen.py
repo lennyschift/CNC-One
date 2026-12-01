@@ -24,11 +24,21 @@ from cnc_one.logic.daten import als_json, iso
 
 STANDARD = "Standard"
 MAX_PDF = 80 * 1024 * 1024
-LISTEN = ("directKeywords", "headerKeywords", "changeTableKeywords", "labelRightKeywords", "columnAboveKeywords")
+LISTEN = ("directKeywords", "headerKeywords", "changeTableKeywords", "labelRightKeywords", "columnAboveKeywords", "cellKeywords")
+RICHTUNGEN = ("auto", "selbe", "rechts", "unten")
+# Rückfall für jeden Kunden (wie lib/schwaerzen/rules.ts STANDARD_KOPF / STANDARD_ZELLE): die Kopfwörter aus dem
+# Schwärz-Werkzeug ohne Kundennamen und die Beschriftungen im Schriftfeld, deren Zelle geschwärzt wird.
+STANDARD_KOPF = ["Telefon", "Phone", "Abt.", "Dept", "Drawn by", "konst", "Geaendert", "Geändert", "Changed", "Genehmigt", "Appr.", "Name", "Drawn"]
+STANDARD_ZELLE = [
+	"Gez.", "Gezeichnet", "Gepr.", "Geprüft", "Bearb.", "Bearbeiter", "Konstrukteur", "Konstr.", "Erstellt", "Freigegeben", "Freig.", "Norm",
+	"Normgepr.", "Name", "Gezeich", "Kontroll", "Kontr.", "Projekt", "Project", "Firma", "Company", "Drawn by", "Checked by", "Approved by", "Designer", "Drawn", "Checked", "Approved", "Ersteller", "Verantwortlich",
+]
 STANDARD_REGELN = {
-	"version": 1, "name": STANDARD, "directKeywords": [], "headerKeywords": [], "changeTableKeywords": [],
+	"version": 1, "name": STANDARD, "directKeywords": [], "headerKeywords": STANDARD_KOPF,
+	"changeTableKeywords": ["Geaendert", "Geändert", "Changed", "Genehmigt", "Appr."],
 	"labelRightKeywords": ["Gez.", "Gezeichnet", "Gepr.", "Geprüft", "Freigegeben", "Erstellt", "Bearb.", "Drawn by", "Checked by", "Approved by"],
-	"columnAboveKeywords": [], "detectEmail": True, "detectPhone": False, "logoThreshold": 0.45, "logos": [], "logoOptions": {},
+	"columnAboveKeywords": [], "cellKeywords": STANDARD_ZELLE, "cellDirections": {}, "ausgabeFarbe": "weiss",
+	"detectEmail": True, "detectPhone": False, "logoThreshold": 0.45, "logos": [], "logoOptions": {},
 }
 
 
@@ -49,6 +59,9 @@ def regeln_bereinigen(r):
 	out = {"version": 1, "name": str(r.get("name") or "")[:80]}
 	for k in LISTEN:
 		out[k] = _liste(r.get(k))
+	richtungen = r.get("cellDirections") if isinstance(r.get("cellDirections"), dict) else {}
+	out["cellDirections"] = {str(k).lower().strip()[:80]: v for k, v in list(richtungen.items())[:200] if str(k).strip() and v in RICHTUNGEN}
+	out["ausgabeFarbe"] = "schwarz" if r.get("ausgabeFarbe") == "schwarz" else "weiss"
 	out["detectEmail"] = bool(r.get("detectEmail", True))
 	out["detectPhone"] = bool(r.get("detectPhone", False))
 	try:
@@ -149,6 +162,7 @@ def regeln_fuer(kunde=""):
 		regeln["logoThreshold"] = eigen["logoThreshold"]
 		regeln["logos"] = std["logos"] + eigen["logos"]
 		regeln["logoOptions"] = {**std["logoOptions"], **eigen["logoOptions"]}
+		regeln["cellDirections"] = {**std["cellDirections"], **eigen["cellDirections"]}
 	regeln["name"] = name or STANDARD
 	return {"regeln": regeln, "regelsatz": name or STANDARD, "kundenBegriffe": kunden_begriffe(kunde)}
 
@@ -183,6 +197,69 @@ def regelsatz_speichern(daten):
 	doc.regeln = json.dumps(regeln_bereinigen(daten.get("regeln") or {}), ensure_ascii=False)
 	doc.save() if not doc.is_new() else doc.insert()
 	return regelsatz_ui(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def regel_lernen(liste, wort, kunde="", richtung="", fuer_alle=0):
+	"""Anlernen im Schwärz-Editor: ein Stichwort in eine Liste des Regelsatzes übernehmen — beim Kunden (Regelsatz wird
+	bei Bedarf angelegt) oder im Standard, der für alle Kunden gilt (Rückfall für neue Kunden). Bei Zellen-Stichwörtern
+	optional die Richtung (selbe Zelle, rechts, unten). Liefert die neuen Regeln wie regeln_fuer."""
+	nur_cnc()
+	if liste not in LISTEN:
+		frappe.throw(_("Unbekannte Regel."))
+	wort = (wort or "").strip()[:80]
+	if len(wort) < 2:
+		frappe.throw(_("Das Stichwort ist zu kurz."))
+	if richtung and richtung not in RICHTUNGEN:
+		frappe.throw(_("Unbekannte Richtung."))
+	alle = int(fuer_alle or 0) or not kunde
+	if liste == "directKeywords" and alle:
+		frappe.throw(_("Begriffe, die selbst geschwärzt werden (Namen), gehören zum Kunden, nicht in den Standard."))
+	if alle:
+		doc = _standard_doc()
+	else:
+		if not frappe.db.exists("Kunde", kunde):
+			frappe.throw(_("Kunde nicht gefunden."))
+		name = frappe.db.get_value("Schwaerzregelsatz", {"kunde": kunde}, "name")
+		if name:
+			doc = frappe.get_doc("Schwaerzregelsatz", name)
+		else:
+			kname = frappe.db.get_value("Kunde", kunde, "kundenname") or kunde
+			doc = frappe.get_doc({"doctype": "Schwaerzregelsatz", "bezeichnung": f"{kname}"[:140], "kunde": kunde, "aktiv": 1, "regeln": json.dumps({"name": kname})})
+	doc.check_permission("write") if not doc.is_new() else None
+	r = regeln_bereinigen(als_json(doc.regeln) or {})
+	if wort.lower() not in {x.lower() for x in r[liste]}:
+		r[liste] = r[liste] + [wort]
+	if liste == "cellKeywords" and richtung:
+		r["cellDirections"] = {**r["cellDirections"], wort.lower(): richtung}
+	doc.regeln = json.dumps(regeln_bereinigen(r), ensure_ascii=False)
+	doc.aktiv = 1
+	doc.save() if not doc.is_new() else doc.insert()
+	return regeln_fuer(kunde)
+
+
+@frappe.whitelist(methods=["POST"])
+def zeichnungen_fuer_auftrag(auftrag):
+	"""Die PDF-Zeichnungen der Positionen eines Auftrags (bestellte Revision), damit der Browser gleich nach dem Anlegen
+	des Auftrags Schwärzungsentwürfe erzeugt: [{ url, bauteil, kunde, revision, teilenummer, name, dateiname }]."""
+	nur_cnc()
+	from cnc_one.api.bauteil import dateien_fuer
+
+	a = frappe.get_doc("Auftrag", auftrag)
+	a.check_permission("read")
+	out, gesehen = [], set()
+	for p in a.positionen:
+		if not p.bauteil or p.get("entfallen"):
+			continue
+		url = dateien_fuer(p.bauteil, p.revision or "").get("zeichnung") or ""
+		if not re.search(r"\.pdf$", url, flags=re.I) or url in gesehen:
+			continue
+		gesehen.add(url)
+		out.append({
+			"url": url, "bauteil": p.bauteil, "kunde": a.kunde or "", "revision": p.revision or "", "teilenummer": p.teilenummer or "",
+			"name": p.bezeichnung or "", "dateiname": url.rsplit("/", 1)[-1],
+		})
+	return out
 
 
 @frappe.whitelist(methods=["POST"])
@@ -313,7 +390,7 @@ def schwaerzung_ui(d):
 	return {
 		"id": d.name, "bauteil": d.bauteil or "", "revision": d.revision or "", "kundeId": d.kunde or "", "status": d.status,
 		"automatisch": bool(d.automatisch), "originalUrl": d.original_url or "", "originalName": d.original_name or "", "originalSha": d.original_sha or "",
-		"ergebnisUrl": d.ergebnis_url or "", "ergebnisSha": d.ergebnis_sha or "", "regelsatz": d.regelsatz or "", "seiten": d.seiten or 0,
+		"ergebnisUrl": d.ergebnis_url or "", "ergebnisName": ausgabe_name(d.original_name or "zeichnung.pdf"), "ergebnisSha": d.ergebnis_sha or "", "regelsatz": d.regelsatz or "", "seiten": d.seiten or 0,
 		"bereicheAnzahl": d.bereiche_anzahl or 0, "pruefungBestanden": bool(d.pruefung_bestanden), "bereiche": als_json(d.bereiche) or [],
 		"protokoll": p, "erstellt": iso(d.creation), "erstelltVon": frappe.db.get_value("User", d.owner, "full_name") or d.owner,
 		"geprueftVon": (frappe.db.get_value("User", d.geprueft_von, "full_name") or d.geprueft_von) if d.geprueft_von else "",
@@ -365,7 +442,7 @@ def speichern(daten, pdf):
 	server = ergebnis_pruefen(inhalt, kunden_begriffe(kunde))
 	protokoll["serverPruefung"] = {"bestanden": not server, "fehler": server}
 	bereiche = [
-		{k: b.get(k) for k in ("page", "x0", "y0", "x1", "y1", "kind", "source", "reason")}
+		{k: b.get(k) for k in ("page", "x0", "y0", "x1", "y1", "kind", "source", "reason", "keepLines") if k in b}
 		for b in (daten.get("bereiche") or [])[:5000] if isinstance(b, dict)
 	]
 	doc = frappe.get_doc({

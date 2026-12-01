@@ -3,6 +3,7 @@ import { looksLikePhone } from "./sensitive";
 import type { RuleSet } from "./rules";
 import type { PageTextItem } from "./textItems";
 import type { RuleKind } from "./types";
+import { innen, nachDemStichwort, ohneSchrift, wertZellen, zelleUm, type Linien, type Richtung } from "./zellen";
 
 /*
  * Text-based detection: port of the rules of auto_redact_v11_robust.py as
@@ -95,7 +96,7 @@ function cumulativeFractions(str: string): number[] {
   return cum.map((v) => (total > 0 ? v / total : 0));
 }
 
-interface LineItem {
+export interface LineItem {
   item: PageTextItem;
   geo: Geo;
   /** [start, end) of this item's characters in the line text. */
@@ -104,7 +105,7 @@ interface LineItem {
   chars: string[];
 }
 
-interface Line {
+export interface Line {
   items: LineItem[];
   /** Lower-case text, whitespace collapsed to single spaces, same length as the sum of item chars + separators. */
   text: string;
@@ -396,7 +397,87 @@ export interface TextRuleInput {
   pageWidthPt: number;
   pageHeightPt: number;
   rules: Pick<RuleSet, "directKeywords" | "headerKeywords" | "changeTableKeywords" | "detectEmail" | "detectPhone"> &
-    Partial<Pick<RuleSet, "labelRightKeywords" | "columnAboveKeywords">>;
+    Partial<Pick<RuleSet, "labelRightKeywords" | "columnAboveKeywords" | "cellKeywords" | "cellDirections">>;
+  /** CNC One: Tabellenlinien der Seite (zellen.ts) für die Zellen-Regel. */
+  linien?: Linien;
+}
+
+/** Übliche Beschriftungen im Schriftfeld: eine Nachbarzelle, die nur so etwas enthält, ist ein Kopf, kein Wert. */
+const BESCHRIFTUNGEN = [
+  "datum", "date", "name", "gez", "gezeichnet", "gepr", "geprüft", "norm", "bearb", "erstellt", "freigegeben", "maßstab", "massstab",
+  "scale", "werkstoff", "material", "benennung", "title", "blatt", "sheet", "index", "rev", "änderung", "aenderung", "zust", "zustand",
+  "drawn", "checked", "approved", "designer", "konstrukteur", "abt", "dept", "gewicht", "weight", "format", "ersatz für", "ersetzt durch",
+  "teilenummer", "part number", "zeichnungsnummer", "drawing number", "artikelnummer", "article number", "status", "schablonennummer",
+  "template number", "oberfläche", "surface", "härten", "hardening", "allgemeintoleranz", "general tolerances", "projekt", "project",
+  "firma", "company", "kunde", "customer", "werkstoffinfo", "halbzeug", "raw material",
+];
+
+/** Line, Start und Ende jedes Treffers eines Stichworts (ganze Wörter, „Gez“ passt auch auf „Gez.“). */
+function treffer(lines: readonly Line[], kw: string): { line: Line; s: number; e: number }[] {
+  const norm = normalizeKeyword(kw);
+  if (!norm) return [];
+  const out: { line: Line; s: number; e: number }[] = [];
+  const re = wordRegex(norm, true);
+  for (const line of lines) {
+    re.lastIndex = 0;
+    for (const m of line.text.matchAll(re)) out.push({ line, s: m.index!, e: m.index! + m[0].length });
+  }
+  return out;
+}
+
+/**
+ * Zellen-Regel: das Stichwort legt die Zelle fest (Linien drumherum, siehe zellen.ts), vorgeschlagen wird der Inhalt der
+ * Zelle ohne das Stichwort, sonst der Zelle rechts (bis zu zwei: „Datum | Name“), sonst der Zelle darunter. Ohne Linien um
+ * das Stichwort (kein Schriftfeld) schlägt die Regel nichts vor; dort greifen die übrigen Regeln.
+ */
+export function zellenWerte(lines: readonly Line[], linien: Linien, W: number, H: number, keywords: readonly string[], richtungen: Record<string, Richtung> = {}, alleStichwoerter: readonly string[] = []): (Detection & { zelle: Rect; keyword: string })[] {
+  const seite = { breite: W, hoehe: H };
+  const out: (Detection & { zelle: Rect; keyword: string })[] = [];
+  const kopf = new Set([...BESCHRIFTUNGEN, ...alleStichwoerter.map((k) => normalizeKeyword(k).replace(/[.:]+$/, ""))]);
+  const istStichwort = (t: string) => {
+    // zweite Hälfte einer zweisprachigen Beschriftung („/Project:“) gehört zur Beschriftung
+    if (/^\s*[/|]\s*[\p{L} .-]{1,25}[.:]?\s*$/u.test(t)) return true;
+    const n = normalizeKeyword(t).replace(/\s*[/|].*$/, "").replace(/[.:\s]+$/, "");
+    return !!n && (kopf.has(n) || [...kopf].some((k) => k.length >= 3 && n.startsWith(k + " ")));
+  };
+  for (const kw of keywords) {
+    for (const { line, s, e } of treffer(lines, kw)) {
+      // zweisprachige Beschriftung („Projekt/ Project:“): das ganze Label zählt, auch der Teil links vom Treffer
+      let label = touchedItemsBox(line, s, e);
+      const vorne = line.items.filter((li) => li.end <= s && /[/|]\s*$/.test(li.item.str) && label.x0 - li.geo.tight.x1 < 2 * li.geo.fs).at(-1);
+      if (vorne) label = { ...label, x0: Math.min(label.x0, vorne.geo.tight.x0) };
+      const zelle = zelleUm(linien, label, seite);
+      if (!zelle) continue;
+      // Textkästen einer Zelle; in der Zelle des Stichworts ohne das Stichwort selbst (Rest desselben Textstücks bleibt)
+      const inhalt = (z: Rect) => {
+        const kaesten: { box: Rect; text: string }[] = [];
+        for (const l of lines) {
+          for (const li of l.items) {
+            if (!innen(z, li.geo.tight) || !/\S/u.test(li.item.str)) continue;
+            if (l === line && li.end > s && li.start < e) {
+              let rest = e;
+              while (rest < li.end && /[\s.:]/.test(l.text[rest] ?? "")) rest++;
+              // zweisprachige Beschriftung („Name/name“, „Werkstoff / Material“): der zweite Teil ist kein Wert
+              if (rest < li.end && !/^\s*[/|]\s*[\p{L} .-]{1,25}[.:]?\s*$/u.test(l.text.slice(rest, li.end))) kaesten.push({ box: rangeRect(l, rest, li.end).rect, text: l.text.slice(rest, li.end) });
+              continue;
+            }
+            kaesten.push({ box: pad(li.geo.tight), text: li.item.str });
+          }
+        }
+        // in der eigenen Zelle nur, was hinter/unter dem Stichwort steht (bis zur nächsten Beschriftung)
+        return z === zelle ? nachDemStichwort(kaesten, label, istStichwort) : kaesten;
+      };
+      const richtung = richtungen[normalizeKeyword(kw)] ?? "auto";
+      for (const z of wertZellen(linien, zelle, seite, inhalt, istStichwort, richtung, 2, 8)) {
+        for (const k of inhalt(z)) {
+          if (istStichwort(k.text)) continue;
+          const r = { x0: Math.max(z.x0 + 0.5, k.box.x0), y0: Math.max(z.y0 + 0.5, k.box.y0), x1: Math.min(z.x1 - 0.5, k.box.x1), y1: Math.min(z.y1 - 0.5, k.box.y1) };
+          out.push({ rect: r, reason: `Zelle zu ‚${kw}‘`, kind: "cell", zelle: z, keyword: kw });
+        }
+      }
+    }
+  }
+  return out;
 }
 
 const TABLE_ZONE_TOP_FRAC = 0.35;
@@ -449,6 +530,13 @@ export function detectTextRules(input: TextRuleInput): Detection[] {
         out.push({ rect: flipY(r, H), reason: `Spalte über ‚${h.keyword}‘ (Änderungstabelle)`, kind: "changeTable" });
       }
     }
+  }
+
+  // 1b2) CNC One: Zellen-Regel (Stichwort → Inhalt seiner Zelle / der Zelle rechts / darunter)
+  if (input.linien && (rules.cellKeywords ?? []).length > 0) {
+    const alle = [...(rules.cellKeywords ?? []), ...rules.headerKeywords, ...(rules.labelRightKeywords ?? [])];
+    const linien = ohneSchrift(input.linien, horizontalBoxes(items));
+    for (const d of zellenWerte(lines, linien, W, H, rules.cellKeywords ?? [], rules.cellDirections ?? {}, alle)) out.push({ rect: d.rect, reason: d.reason, kind: d.kind });
   }
 
   // 1c) label → field(s) to the right on the same line

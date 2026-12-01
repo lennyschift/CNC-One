@@ -80,6 +80,9 @@ const kalkuliert = computed(() => {
 // Schon gefertigt, bevor es CNC One gab (von Hand; am Bauteil gespeichert). Aufträge in CNC One zeigt die Historie.
 const frueher = computed(() => props.teil.frueher ?? zuordnung.value?.frueher ?? { gefertigt: false, notiz: '' });
 function frueherSetzen(feld, wert) { props.teil.frueher = { ...frueher.value, [feld]: wert }; }
+// Angaben aus der Zeichnung (Erkennung): Oberfläche, Wärmebehandlung, Toleranz, Konstrukteur
+const ANGABEN = { oberflaeche: 'Oberfläche', waermebehandlung: 'Wärmebehandlung', toleranz: 'Toleranz', konstrukteur: 'Konstrukteur' };
+const angabenListe = computed(() => Object.entries(ANGABEN).map(([k, label]) => ({ k, label, wert: props.teil.zeichnungsAngaben?.[k] ?? '' })).filter((a) => a.wert));
 // Woher die Teilenummer kommt: nur aus dem Dateinamen = bitte prüfen, keine = fehlt (ohne Teilenummer kein Bauteil)
 const nummerHinweis = computed(() => {
   if (bestand.value) return null;
@@ -113,6 +116,9 @@ const groesse = (b) => (b > 1e6 ? `${zahl(b / 1e6, 1)} MB` : `${zahl(b / 1e3, 0)
             <label class="block"><span class="label mb-1 block">Interne Notiz <span class="font-normal normal-case text-mute">(am Bauteil gespeichert)</span></span>
               <textarea v-model="teil.notizIntern" rows="2" class="field min-h-[60px] resize-y" placeholder="nur für uns, z. B. Spannen, Besonderheiten" /></label>
           </div>
+          <p v-if="angabenListe.length" class="mt-2 flex max-w-2xl flex-wrap gap-1.5 text-xs">
+            <span v-for="a in angabenListe" :key="a.k" class="rounded-full bg-surface2 px-2 py-0.5" :title="`${a.label} laut Zeichnung`"><span class="text-mute">{{ a.label }}:</span> {{ a.wert }}</span>
+          </p>
           <p v-if="revisionHinweis" class="mt-2 flex max-w-2xl items-start gap-1.5 text-xs" :class="revisionHinweis.warn ? 'text-warn' : 'text-mute'"><History :size="13" class="mt-0.5 shrink-0" /> {{ revisionHinweis.text }}</p>
           <div class="mt-3 flex flex-wrap items-center gap-x-5 gap-y-2">
             <Toggle v-if="!bestand" v-model="teil.seriennummern" klein label="Seriennummern führen" />

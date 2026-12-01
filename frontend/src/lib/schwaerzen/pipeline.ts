@@ -137,11 +137,15 @@ export async function runRedaction(opts: RunOptions): Promise<RunResult> {
     try {
       const contentW = vp1.width * plan.scale;
       const contentH = vp1.height * plan.scale;
-      const pxRects = (rectsByPage.get(p) ?? []).map((r) =>
+      const seitenRects = rectsByPage.get(p) ?? [];
+      const pxRects = seitenRects.map((r) =>
         normToPixelRect(r, contentW, contentH, rendered.width, rendered.height, 1),
       );
+      // CNC One: eng ziehen und Tabellenlinien neu zeichnen wie im Schwärz-Werkzeug, auch bei von Hand gezogenen Bereichen;
+      // je Bereich abschaltbar („Tabellenlinien erhalten“ aus: alles im Rahmen wird entfernt).
+      const eng = seitenRects.map((r) => settings.keepLines && (r.keepLines ?? true));
       // "Sauberer Rand" (see paintAreas): one shared routine for saving and for the preview.
-      const { painted, lines: keptLines } = paintAreas(rendered, pxRects, fill, settings.keepLines, plan.scale);
+      const { painted, lines: keptLines } = paintAreas(rendered, pxRects, fill, eng, plan.scale);
       linesKept += keptLines.length;
       for (const r of painted) paintedNorm.push({ page: p, x0: r.x0 / contentW, y0: r.y0 / contentH, x1: r.x1 / contentW, y1: r.y1 / contentH });
       if (keptLines.length > 0) {

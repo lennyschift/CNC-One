@@ -102,12 +102,39 @@ class TestSchwaerzen(IntegrationTestCase):
 		self.assertEqual(eigen["regeln"]["directKeywords"], ["ZZ Projekt X"])
 		self.assertEqual(eigen["regeln"]["logos"], [])  # nur eigene private Dateien
 		r = schwaerzen.regeln_fuer(self.kunde)
-		self.assertEqual((r["regelsatz"], r["regeln"]["directKeywords"], r["regeln"]["headerKeywords"]), ("ZZ Regeln", ["ZZ Projekt X"], ["Name"]))
+		self.assertEqual((r["regelsatz"], r["regeln"]["directKeywords"]), ("ZZ Regeln", ["ZZ Projekt X"]))
+		self.assertIn("Name", r["regeln"]["headerKeywords"])
 		self.assertIn("Gez.", r["regeln"]["labelRightKeywords"])  # Standard bleibt dabei
 		with self.assertRaises(frappe.ValidationError):
 			schwaerzen.regelsatz_speichern({"bezeichnung": "ZZ Doppelt", "kundeId": self.kunde})
 		with self.assertRaises(frappe.ValidationError):
 			schwaerzen.regelsatz_loeschen("Standard")
+
+	def test_anlernen_beim_kunden_und_im_standard(self):
+		r = schwaerzen.regel_lernen("cellKeywords", "ZZ Prüfer", kunde=self.kunde, richtung="rechts")
+		self.assertIn("ZZ Prüfer", r["regeln"]["cellKeywords"])
+		self.assertEqual(r["regeln"]["cellDirections"].get("zz prüfer"), "rechts")
+		self.assertEqual(r["regelsatz"], frappe.db.get_value("Schwaerzregelsatz", {"kunde": self.kunde}, "name"))  # Regelsatz des Kunden neu angelegt
+		self.assertNotIn("ZZ Prüfer", schwaerzen.regeln_fuer("")["regeln"]["cellKeywords"])  # nur dieser Kunde
+		schwaerzen.regel_lernen("headerKeywords", "ZZ Abteilung", fuer_alle=1)
+		self.assertIn("ZZ Abteilung", schwaerzen.regeln_fuer("")["regeln"]["headerKeywords"])  # Standard: Rückfall für alle
+		with self.assertRaises(frappe.ValidationError):
+			schwaerzen.regel_lernen("directKeywords", "ZZ Name", fuer_alle=1)  # Namen nie in den Standard
+		with self.assertRaises(frappe.ValidationError):
+			schwaerzen.regel_lernen("gibtEsNicht", "ZZ")
+		# Standard hat die Stichwörter aus dem Schwärz-Werkzeug (Rückfall für neue Kunden)
+		std = schwaerzen.regeln_fuer("")["regeln"]
+		self.assertIn("Gez.", std["cellKeywords"])
+		self.assertIn("Abt.", std["headerKeywords"])
+		self.assertEqual(std["ausgabeFarbe"], "weiss")
+
+	def test_wiederholteil(self):
+		from cnc_one.api.historie import wiederholung
+
+		w = wiederholung([self.bauteil])[self.bauteil]
+		self.assertEqual((w["frueher"], w["fertigungen"], w["angebote"]), (False, [], []))
+		frappe.db.set_value("Bauteil", self.bauteil, "frueher_gefertigt", 1)
+		self.assertTrue(wiederholung([self.bauteil])[self.bauteil]["frueher"])
 
 	def test_speichern_freigeben_und_mail(self):
 		# ohne freigegebene Fassung geht die Zeichnung nicht hinaus

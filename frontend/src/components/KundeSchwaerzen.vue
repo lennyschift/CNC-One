@@ -19,6 +19,7 @@ const sw = useSchwaerzen();
 
 const LISTEN = [
   { key: 'directKeywords', label: 'Stichwörter', text: 'werden selbst geschwärzt: Projektnamen, Werke, Abteilungen, interne Kürzel …', haupt: true },
+  { key: 'cellKeywords', label: 'Zelle im Schriftfeld', text: 'Stichwort legt die Zelle fest; geschwärzt wird ihr Inhalt, sonst die Zelle rechts, sonst darunter (z. B. „Gez.“, „Konstrukteur“)', haupt: true },
   { key: 'labelRightKeywords', label: 'Beschriftung → Wert rechts daneben', text: 'z. B. „Gez.“, „Gepr.“, „Datum“: der Name daneben wird geschwärzt' },
   { key: 'headerKeywords', label: 'Kopfzeile → Text darunter', text: 'z. B. „Name“, „Abt.“ im Schriftfeld' },
   { key: 'changeTableKeywords', label: 'Änderungstabelle: Spalte darunter', text: 'auch als Kopfzeile eintragen; obere 35 % der Seite' },
@@ -98,10 +99,10 @@ defineExpose({ speichernWennGeaendert: async () => (geaendert.value ? speichern(
         <textarea v-model="f.texte.directKeywords" rows="6" class="field resize-y font-mono text-xs" :disabled="!darf" />
       </label>
       <label class="block"><span class="label block">{{ LISTEN[1].label }}</span><span class="mb-1 block text-[11px] text-mute">{{ LISTEN[1].text }} · eins je Zeile</span>
-        <textarea v-model="f.texte.labelRightKeywords" rows="6" class="field resize-y font-mono text-xs" :disabled="!darf" />
+        <textarea v-model="f.texte.cellKeywords" rows="6" class="field resize-y font-mono text-xs" :disabled="!darf" />
       </label>
     </div>
-    <button type="button" class="inline-flex items-center gap-1 text-xs text-accent hover:underline" @click="mehr = !mehr"><ChevronDown :size="13" class="transition" :class="mehr ? 'rotate-180' : ''" /> Kopfzeilen und Änderungstabelle</button>
+    <button type="button" class="inline-flex items-center gap-1 text-xs text-accent hover:underline" @click="mehr = !mehr"><ChevronDown :size="13" class="transition" :class="mehr ? 'rotate-180' : ''" /> Beschriftung rechts, Kopfzeilen und Änderungstabelle</button>
     <div v-if="mehr" class="grid gap-4 md:grid-cols-3">
       <label v-for="l in LISTEN.slice(2)" :key="l.key" class="block"><span class="label block">{{ l.label }}</span><span class="mb-1 block text-[11px] text-mute">{{ l.text }}</span>
         <textarea v-model="f.texte[l.key]" rows="4" class="field resize-y font-mono text-xs" :disabled="!darf" />

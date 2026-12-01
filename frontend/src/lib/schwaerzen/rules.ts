@@ -49,6 +49,12 @@ export interface RuleSet {
   labelRightKeywords: string[];
   /** Spaltenköpfe von Änderungstabellen, die nach OBEN wachsen (unterste 35 % der Seite). */
   columnAboveKeywords: string[];
+  /** CNC One: Stichwort legt die Zelle im Schriftfeld fest; geschwärzt wird ihr Inhalt / die Zelle rechts / darunter. */
+  cellKeywords: string[];
+  /** CNC One: feste Richtung je Zellen-Stichwort (kleingeschrieben), sonst „auto“. */
+  cellDirections: Record<string, "auto" | "selbe" | "rechts" | "unten">;
+  /** CNC One: Farbe der übermalten Bereiche in der Ausgabe (weiß: man sieht nicht, wo etwas entfernt wurde). */
+  ausgabeFarbe: "weiss" | "schwarz";
   detectEmail: boolean;
   /** Telefonnummern-Muster (aus: Teilenummern sehen manchmal so aus). */
   detectPhone: boolean;
@@ -63,15 +69,26 @@ export interface RuleSet {
  * Standard-Regelsatz für alle Kunden: nur, was bei fast jeder Zeichnung Personen- oder Firmendaten trägt. Kundennamen
  * stehen hier bewusst NICHT; die kommen aus dem Regelsatz des Kunden und aus den Stammdaten des Kunden.
  */
+/** Rückfall für jeden Kunden ohne eigene Regeln (die Liste ist in Stammdaten → Schwärzen änderbar). */
+export const STANDARD_KOPF = ["Telefon", "Phone", "Abt.", "Dept", "Drawn by", "konst", "Geaendert", "Geändert", "Changed", "Genehmigt", "Appr.", "Name", "Drawn"];
+export const STANDARD_ZELLE = [
+  "Gez.", "Gezeichnet", "Gepr.", "Geprüft", "Bearb.", "Bearbeiter", "Konstrukteur", "Konstr.", "Erstellt", "Freigegeben", "Freig.", "Norm",
+  "Normgepr.", "Name", "Gezeich", "Kontroll", "Kontr.", "Projekt", "Project", "Firma", "Company", "Drawn by", "Checked by", "Approved by", "Designer", "Drawn", "Checked", "Approved", "Ersteller", "Verantwortlich",
+];
+
 export function defaultRuleSet(): RuleSet {
   return {
     version: 1,
     name: "Standard",
     directKeywords: [],
-    headerKeywords: [],
-    changeTableKeywords: [],
+    // aus dem Schwärz-Werkzeug (ohne Kundennamen): Kopfwörter, unter denen Personen/Abteilungen stehen
+    headerKeywords: [...STANDARD_KOPF],
+    changeTableKeywords: ["Geaendert", "Geändert", "Changed", "Genehmigt", "Appr."],
     labelRightKeywords: ["Gez.", "Gezeichnet", "Gepr.", "Geprüft", "Freigegeben", "Erstellt", "Bearb.", "Drawn by", "Checked by", "Approved by"],
     columnAboveKeywords: [],
+    cellKeywords: [...STANDARD_ZELLE],
+    cellDirections: {},
+    ausgabeFarbe: "weiss",
     detectEmail: true,
     detectPhone: false,
     logoThreshold: 0.45,
@@ -126,6 +143,14 @@ export function regelnBereinigen(roh: unknown): RuleSet {
     changeTableKeywords: liste(r.changeTableKeywords ?? d.changeTableKeywords),
     labelRightKeywords: liste(r.labelRightKeywords ?? d.labelRightKeywords),
     columnAboveKeywords: liste(r.columnAboveKeywords ?? d.columnAboveKeywords),
+    cellKeywords: liste(r.cellKeywords ?? d.cellKeywords),
+    cellDirections: Object.fromEntries(
+      Object.entries(r.cellDirections && typeof r.cellDirections === "object" ? r.cellDirections : {})
+        .filter(([k, v]) => k && ["auto", "selbe", "rechts", "unten"].includes(String(v)))
+        .slice(0, RULE_LIMITS.maxKeywords)
+        .map(([k, v]) => [k.toLowerCase().trim().slice(0, RULE_LIMITS.maxKeywordLength), v as "auto" | "selbe" | "rechts" | "unten"]),
+    ),
+    ausgabeFarbe: r.ausgabeFarbe === "schwarz" ? "schwarz" : "weiss",
     detectEmail: r.detectEmail ?? d.detectEmail,
     detectPhone: r.detectPhone ?? d.detectPhone,
     logoThreshold: zahl(r.logoThreshold, 0.3, 0.95, d.logoThreshold),
