@@ -8,6 +8,7 @@ import { useBelege } from './belege.js';
 import { useSchwaerzen } from './schwaerzen.js';
 import { einstellung, einstellungSpeichern } from '../data/einstellungen.js';
 import { call, hochladen } from '../data/api.js';
+import { teilenummerTrennen, nummerSchluessel } from '../lib/teilenummer.js';
 import { repo } from '../data/repo.js';
 
 export function neuesTeil(name = 'Neues Bauteil') {
@@ -379,6 +380,23 @@ export const useAngebot = defineStore('angebot', () => {
     teile.value.splice(j, 0, t);
   }
 
+  // Teilenummer und Name einer neuen Position: Zeile der Anfragetabelle geht vor, sonst getrennt aus dem Dateinamen.
+  // `nummerQuelle` sagt, woher die Teilenummer kommt ('Tabelle', 'Zeichnung', 'Dateiname'); die Workbench markiert alles,
+  // was nur aus dem Dateinamen stammt, bis es von Hand oder durch die Zeichnung bestätigt ist.
+  function nummerSetzen(t, basis, zeile = null) {
+    const getrennt = teilenummerTrennen(basis);
+    if (zeile?.teilenummer) {
+      t.teilenummer = zeile.teilenummer;
+      t.nummerQuelle = 'Tabelle';
+      t.name = zeile.bezeichnung || (nummerSchluessel(getrennt.teilenummer) === nummerSchluessel(zeile.teilenummer) ? getrennt.name : '') || t.name;
+    } else if (getrennt.teilenummer) {
+      t.teilenummer = getrennt.teilenummer;
+      t.nummerQuelle = 'Dateiname';
+      if (getrennt.name) t.name = getrennt.name;
+    }
+    if (getrennt.revision && !t.revision) t.revision = getrennt.revision;
+  }
+
   // Dateien hinzufügen und sofort hochladen (am Angebotsentwurf; beim Anlegen des Bauteils wandern sie dorthin).
   // Ohne Ziel ordnet lib/zuordnung.js zu: Zeichnung und Modell eines Bauteils (auch bei verschiedenen Namen) ergeben ein
   // Bauteil, das fehlende Gegenstück eines schon vorhandenen Bauteils kommt dorthin.
@@ -398,6 +416,7 @@ export const useAngebot = defineStore('angebot', () => {
         if (!ziel) {
           const id = hinzufuegen(g.basis).id;
           ziel = teile.value.find((t) => t.id === id);
+          nummerSetzen(ziel, g.basis);
           neu++;
         }
         for (const d of g.dateien) auftraege.push({ teil: ziel, datei: d.datei });
@@ -441,6 +460,8 @@ export const useAngebot = defineStore('angebot', () => {
       t.dateien = g.dateien.map((d) => ({ id: d.id, name: d.name, art: d.art, groesse: d.groesse, url: d.url }));
       // bestätigte Zeile der Tabelle (Menge, Liefertermin), sonst Mengen aus dem Text
       const zeile = zeilen.find((z) => g.dateien.some((d) => (z.datei ? dateiPfad(d) === z.datei : passtZu(z.teilenummer, dateiPfad(d)))));
+      // Teilenummer und Name: aus der Tabelle, sonst aus dem Dateinamen getrennt (die Zeichnung kann es danach bestätigen)
+      nummerSetzen(t, g.basis, zeile);
       if (zeile?.liefertermin) t.liefertermin = zeile.liefertermin;
       const mengen = zeile?.menge?.length ? zeile.menge : mengenAusText(text, g.basis, { einziges: gruppen.length === 1 });
       if (mengen.length) t.menge = mengen[0];
@@ -527,6 +548,25 @@ export const useAngebot = defineStore('angebot', () => {
     } catch { return null; }
   }
 
+  // Sichere Angaben aus dem Schriftfeld gleich eintragen, wenn die Position sie noch nicht aus Tabelle, Bestand oder von
+  // Hand hat. Ein Wert nur aus dem Dateinamen wird vom Schriftfeld ersetzt (stimmen beide überein, gilt er als bestätigt).
+  function ausZeichnung(teil, felder) {
+    const sicher = (f) => (f && f.sicherheit === 'hoch' ? String(f.wert ?? '').trim() : '');
+    const offen = !teil.teilenummer || teil.nummerQuelle === 'Dateiname';
+    const nr = sicher(felder.teilenummer);
+    if (offen && nr) {
+      const vorher = teil.nummerQuelle === 'Dateiname';
+      teil.teilenummer = nr;
+      teil.nummerQuelle = 'Zeichnung';
+      const name = sicher(felder.bezeichnung);
+      if (name && (vorher || !teil.name || teil.name === 'Neues Bauteil')) teil.name = name;
+    }
+    const znr = sicher(felder.zeichnungsnr);
+    if (znr && !teil.zeichnungsnr) teil.zeichnungsnr = znr;
+    const rev = sicher(felder.revision);
+    if (rev && !teil.revision) teil.revision = rev;
+  }
+
   async function erkennenFuer(teil, datei) {
     if (gesperrt()) return null;
     erkennungen.value[teil.id] = { stand: 'laeuft', datei: datei.url };
@@ -544,10 +584,11 @@ export const useAngebot = defineStore('angebot', () => {
       }
       const kunden = vorlage ? await repo.kunden.liste() : [];
       const vorlageInfo = vorlage ? { kundeId, kundeName: kunden.find((k) => k.id === kundeId)?.name ?? kundeId, anzahl: Object.values(vorlage.felder).flat().length } : null;
+      ausZeichnung(teil, r.felder);
       let passende = [];
-      if (r.felder.teilenummer || r.felder.zeichnungsnr) {
+      if (teil.teilenummer || r.felder.teilenummer || r.felder.zeichnungsnr) {
         try {
-          passende = await call('cnc_one.api.bauteil.passende', { teilenummer: r.felder.teilenummer?.wert ?? '', zeichnungsnr: r.felder.zeichnungsnr?.wert ?? '', kunde: kopf.value.kundeId });
+          passende = await call('cnc_one.api.bauteil.passende', { teilenummer: teil.teilenummer || r.felder.teilenummer?.wert || '', zeichnungsnr: r.felder.zeichnungsnr?.wert ?? '', kunde: kopf.value.kundeId });
         } catch { /* ohne Vorschläge weiter */ }
       }
       const automatisch = await bestandAutomatisch(teil, passende);
@@ -581,6 +622,7 @@ export const useAngebot = defineStore('angebot', () => {
   async function erkennungUebernehmen(teil, werte, lernen = {}) {
     const e = erkennungen.value[teil.id];
     for (const k of ['name', 'teilenummer', 'zeichnungsnr', 'revision']) if (werte[k] !== undefined) teil[k] = werte[k];
+    if (werte.teilenummer) teil.nummerQuelle = 'Zeichnung';
     if (werte.material) { teil.material = werte.material.name; teil.materialPreisKg = werte.material.preisKg ?? teil.materialPreisKg; }
     if (werte.kundeId && !kopf.value.kundeId) kopf.value.kundeId = werte.kundeId;
     delete erkennungen.value[teil.id];
@@ -632,7 +674,7 @@ export const useAngebot = defineStore('angebot', () => {
     const m = materialien.find((x) => x.name === b.material);
     Object.assign(teil, {
       teilenummer: b.teilenummer, name: b.name || teil.name, zeichnungsnr: b.zeichnungsnr, revision: b.revision ?? '',
-      seriennummern: !!b.seriennummern,
+      seriennummern: !!b.seriennummern, nummerQuelle: 'Bestand',
     });
     if (b.material) { teil.material = b.material; teil.materialPreisKg = m?.preisKg ?? teil.materialPreisKg; }
     if (!teil.arbeitsgaenge?.length && b.arbeitsgaenge?.length) teil.arbeitsgaenge = b.arbeitsgaenge.map((ag) => ({ ...JSON.parse(JSON.stringify(ag)), id: uid(), anfrageId: '' }));

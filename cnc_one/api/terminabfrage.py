@@ -66,6 +66,20 @@ def _passt_teil(a, b):
 	return 1 if len(kurz) >= 6 and lang.startswith(kurz) else 0
 
 
+def _passt_position(p, material):
+	"""Wie _passt_teil, aber für eine Auftragsposition: hat sie keine Teilenummer (ältere Positionen, Nummer nur im Namen
+	wie „BMW-00011-90-3-001“ oder „P28 939 215 AA THREAD PLATE“), zählt die Nummer, wenn sie im Namen steht."""
+	if p.teilenummer:
+		return _passt_teil(p.teilenummer, material)
+	m, name = ta.teilenummer(material), ta.teilenummer(p.bezeichnung)
+	if len(m) < 6 or not name:
+		return 0
+	if name.startswith(m):
+		rest = name[len(m):]
+		return 2 if not rest or not rest[:1].isdigit() else 0
+	return 1 if m in name else 0
+
+
 def zuordnen(gruppe, auftraege):
 	"""(Auftrag, Position, sicher, grund) zu einer Gruppe von Kundenzeilen oder (None, None, False, grund)."""
 	z = gruppe["zeilen"][0]
@@ -76,13 +90,13 @@ def zuordnen(gruppe, auftraege):
 			if not p.entfallen and p.bestellposition and ta.nummer(p.bestellposition) == pos:
 				return a, p, True, ""
 	for a in mit_bnr:
-		treffer = sorted(((_passt_teil(p.teilenummer, mat), p) for p in a.positionen if not p.entfallen), key=lambda x: -x[0])
+		treffer = sorted(((_passt_position(p, mat), p) for p in a.positionen if not p.entfallen), key=lambda x: -x[0])
 		if treffer and treffer[0][0] and (len(treffer) == 1 or treffer[1][0] < treffer[0][0]):
 			return a, treffer[0][1], True, _("Position über die Teilenummer gefunden")
 	if mit_bnr:
 		return None, None, False, _("Bestellung {0} gefunden, aber keine passende Position").format(z["bestellung"])
 	# ohne passende Bestellnummer: offene Position desselben Teils (unsicher, bitte prüfen)
-	kandidaten = [(a, p) for a in auftraege if a.status in OFFEN for p in a.positionen if not p.entfallen and _passt_teil(p.teilenummer, mat) == 2]
+	kandidaten = [(a, p) for a in auftraege if a.status in OFFEN for p in a.positionen if not p.entfallen and _passt_position(p, mat) == 2]
 	if len(kandidaten) == 1:
 		return kandidaten[0][0], kandidaten[0][1], False, _("Bestellnummer passt nicht, nur über die Teilenummer zugeordnet")
 	return None, None, False, _("Keine Bestellung {0} bei uns gefunden").format(z["bestellung"])

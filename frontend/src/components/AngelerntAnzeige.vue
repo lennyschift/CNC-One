@@ -17,7 +17,7 @@ async function laden() {
 }
 onMounted(laden);
 
-const ROLLEN = { teilenummer: 'Teilenummer', menge: 'Menge', liefertermin: 'Liefertermin' };
+const ROLLEN = { teilenummer: 'Teilenummer', bezeichnung: 'Bezeichnung', menge: 'Menge', liefertermin: 'Liefertermin' };
 const pz = (x) => `${Math.round(x * 100)} %`;
 // Eine Regel in Worten
 function regelText(r) {

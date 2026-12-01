@@ -13,10 +13,10 @@ describe('Anfrage-Tabelle deuten', () => {
   it('Kopfzeile und Spalten über Stichwörter (MOD Date ist kein Liefertermin)', () => {
     const t = tabelleDeuten([[['Firma', 'Telefon'], ['ZZ', '0711']], anfrage]);
     expect(t.tabelle).toBe(1);
-    expect(t.rollen).toEqual(['', 'teilenummer', '', '', '', 'menge', 'liefertermin']);
+    expect(t.rollen).toEqual(['', 'teilenummer', 'bezeichnung', 'bezeichnung', '', 'menge', 'liefertermin']);
     expect(t.zeilen.length).toBe(3);
-    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-00-X-003', menge: [2], liefertermin: '2026-11-20' });
-    expect(zeileWerte(t.zeilen[1], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-90-1-001', menge: [10, 25], liefertermin: '2026-12-04' });
+    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-00-X-003', bezeichnung: 'PLATE MOUNT_RAIL', menge: [2], liefertermin: '2026-11-20' });
+    expect(zeileWerte(t.zeilen[1], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-90-1-001', bezeichnung: 'PLATE MOUNT_SUPPORT', menge: [10, 25], liefertermin: '2026-12-04' });
   });
 
   it('angelernte Vorlage geht vor: eigene Überschriften des Kunden', () => {
@@ -25,7 +25,7 @@ describe('Anfrage-Tabelle deuten', () => {
     const t = tabelleDeuten([kunde], { teilenummer: 'kunden-ident', menge: 'bedarf', liefertermin: 'wann' });
     expect(t.rollen).toEqual(['', 'teilenummer', 'menge', 'liefertermin']);
     expect(vorlageAus(t.kopfzeile, t.rollen)).toEqual({ teilenummer: 'kunden-ident', menge: 'bedarf', liefertermin: 'wann' });
-    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: '4711-22', menge: [50], liefertermin: '2027-01-19' });
+    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: '4711-22', bezeichnung: '', menge: [50], liefertermin: '2027-01-19' });
   });
 
   it('ohne bekannte Überschriften: Spalten aus dem Inhalt (Dateinamen, Zahlen ohne laufende Nummer, spätere Daten)', () => {
@@ -48,7 +48,7 @@ describe('Anfrage-Tabelle deuten', () => {
     ];
     const d = tabelleDeuten([t]);
     expect(d.kopf).toBe(1);
-    expect(d.rollen).toEqual(['', 'teilenummer', '', '', '', 'menge', 'liefertermin']);
+    expect(d.rollen).toEqual(['', 'teilenummer', 'bezeichnung', 'bezeichnung', '', 'menge', 'liefertermin']);
     expect(rollenMitKopf(t, 1).rollen).toEqual(d.rollen);
   });
 

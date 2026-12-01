@@ -74,6 +74,17 @@ class TestTerminabfrageRegeln(UnitTestCase):
 		self.assertEqual((ta.datum_iso("1.2.26"), ta.datum_iso("31.02.2026"), ta.datum_de("2026-12-01")), ("2026-02-01", "", "01.12.2026"))
 		self.assertEqual((ta.nummer("00010"), ta.nummer(" 6000 026121 "), ta.teilenummer("f311-031.41 ab")), ("10", "6000026121", "F31103141AB"))
 
+	def test_nummer_im_namen_der_position(self):
+		from cnc_one.api.terminabfrage import _passt_position
+
+		pos = lambda nr, name: frappe._dict(teilenummer=nr, bezeichnung=name)
+		self.assertEqual(_passt_position(pos("", "P28 939 215 AA THREAD PLATE"), "P28939215AA"), 2)
+		self.assertEqual(_passt_position(pos("", "BMW-00011-90-3-001"), "BMW-00011-90-3-001"), 2)
+		self.assertEqual(_passt_position(pos("", "BMW-00011-90-3-0012"), "BMW-00011-90-3-001"), 0)  # andere Nummer
+		self.assertEqual(_passt_position(pos("", "Halter P28 939 215 AA"), "P28939215AA"), 1)
+		self.assertEqual(_passt_position(pos("", "Neues Bauteil"), "P28939215AA"), 0)
+		self.assertEqual(_passt_position(pos("X-1", "P28 939 215 AA"), "P28939215AA"), 0)  # eigene Teilenummer gilt
+
 	def test_ausfuellen_mit_teillieferung(self):
 		html = zz_html()
 		erkannt = {"tabelle": 0, "kopf": 0, "spalten": ta.spalten_erkennen(KOPF)}

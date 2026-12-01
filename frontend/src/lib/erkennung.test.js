@@ -42,7 +42,7 @@ describe('Rückfälle und Hilfen', () => {
     const r = erkennen({ elemente: [{ text: '⌀40 h7', x: 0.3, y: 0.3, b: 0.05, h: 0.02 }] }, 'P27.135.322_Distanzhuelse_Rev3.pdf');
     expect(r.felder.teilenummer).toMatchObject({ wert: 'P27.135.322', sicherheit: 'niedrig', quelle: 'Dateiname' });
     expect(r.felder.bezeichnung.wert).toBe('Distanzhuelse');
-    expect(ausDateiname('zeichnung_4711.pdf')).toEqual({ teilenummer: '4711', bezeichnung: '' });
+    expect(ausDateiname('zeichnung_4711.pdf')).toEqual({ teilenummer: '4711', bezeichnung: '', revision: '' });
   });
 
   it('Werkstoff im Fließtext wird über Muster gefunden', () => {

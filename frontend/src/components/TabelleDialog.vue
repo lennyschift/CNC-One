@@ -21,7 +21,7 @@ const eingaenge = computed(() => props.anfrage.nachrichten.filter((n) => n.richt
 const mailZeigen = ref((() => { try { return localStorage.getItem('cnc_one_tabelle_mail') !== '0'; } catch { return true; } })());
 watch(mailZeigen, (v) => { try { localStorage.setItem('cnc_one_tabelle_mail', v ? '1' : '0'); } catch { /* ohne Speicher */ } });
 
-const FARBE = { teilenummer: 'rolle-teil', menge: 'rolle-menge', liefertermin: 'rolle-termin' };
+const FARBE = { teilenummer: 'rolle-teil', bezeichnung: 'rolle-name', menge: 'rolle-menge', liefertermin: 'rolle-termin' };
 const QUELLE = { vorlage: 'angelernt', stichwort: 'Überschrift', inhalt: 'Inhalt' };
 
 const dateien = computed(() => props.anfrage.nachrichten.flatMap((n) => n.anhaenge).filter((a) => a.art === 'Zeichnung' || a.art === 'STEP').map(dateiPfad));
@@ -87,7 +87,7 @@ watch([rollen, tIndex, kopfIndex], () => {
     if (zi < datenStart.value) return null;
     const w = zeileWerte(z, rollen.value);
     const datei = dateien.value.find((n) => passtZu(w.teilenummer, n)) ?? '';
-    return { teilenummer: w.teilenummer, menge: w.menge.join('/'), liefertermin: w.liefertermin, datei, an: !!datei };
+    return { teilenummer: w.teilenummer, bezeichnung: w.bezeichnung, menge: w.menge.join('/'), liefertermin: w.liefertermin, datei, an: !!datei };
   });
 }, { immediate: true, deep: true });
 
@@ -105,7 +105,7 @@ const rollenLabel = (r) => ROLLEN.find((x) => x.id === r)?.label ?? '';
 
 function uebernehmen() {
   const zeilen = gewaehlt.value.map((e) => ({
-    teilenummer: e.teilenummer, datei: e.datei, menge: e.menge.split(/[^\d]+/).map(Number).filter((n) => n > 0), liefertermin: e.liefertermin,
+    teilenummer: e.teilenummer, bezeichnung: e.bezeichnung, datei: e.datei, menge: e.menge.split(/[^\d]+/).map(Number).filter((n) => n > 0), liefertermin: e.liefertermin,
   }));
   const spalten = hatTeilenummer.value && kopfIndex.value >= 0 ? vorlageAus(kopfzeile.value, rollen.value) : null;
   emit('uebernehmen', { zeilen, spalten: spalten?.teilenummer ? spalten : null });
@@ -221,6 +221,7 @@ function uebernehmen() {
 
 <style scoped>
 .rolle-teil { background: color-mix(in srgb, #2563eb 9%, transparent); }
+.rolle-name { background: color-mix(in srgb, #7c3aed 9%, transparent); }
 .rolle-menge { background: color-mix(in srgb, #16a34a 10%, transparent); }
 .rolle-termin { background: color-mix(in srgb, #d97706 11%, transparent); }
 </style>

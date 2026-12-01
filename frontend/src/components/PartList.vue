@@ -64,7 +64,7 @@ const anteil = (id) => (a.netto > 0 ? Math.max(0.03, (a.ergebnisse[id]?.gesamt ?
               <Hash v-if="t.seriennummern" :size="11" class="ml-1 inline text-mute" title="Seriennummern" />
             </div>
             <div class="mt-0.5 truncate text-xs text-mute">
-              {{ t.teilenummer || 'ohne Teilenummer' }}<template v-if="!t.staffel?.aktiv"> · {{ t.menge }} Stk</template><template v-if="t.material"> · {{ t.material }}</template>
+              <span v-if="t.teilenummer" :class="t.nummerQuelle === 'Dateiname' ? 'text-warn' : ''" :title="t.nummerQuelle === 'Dateiname' ? 'Aus dem Dateinamen, bitte prüfen' : ''">{{ t.teilenummer }}</span><span v-else class="text-warn">ohne Teilenummer</span><template v-if="!t.staffel?.aktiv"> · {{ t.menge }} Stk</template><template v-if="t.material"> · {{ t.material }}</template>
             </div>
           </div>
           <div class="text-right">

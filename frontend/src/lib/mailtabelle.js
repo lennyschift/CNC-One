@@ -3,12 +3,14 @@
 
 export const ROLLEN = [
   { id: 'teilenummer', label: 'Teilenummer' },
+  { id: 'bezeichnung', label: 'Bezeichnung' },
   { id: 'menge', label: 'Menge' },
   { id: 'liefertermin', label: 'Liefertermin' },
 ];
 
 const STICHWORT = {
   teilenummer: /part\s*-?\s*(no|nr|number|num)\b|partnumber|teile?\s*-?\s*(nr|nummer)|sach\s*-?\s*(nr|nummer)|artikel\s*-?\s*(nr|nummer)?|article|item\s*no|material\s*-?\s*(nr|nummer)|zeichnungs\s*-?\s*(nr|nummer)|drawing\s*(no|number)/i,
+  bezeichnung: /^(bezeichnung|benennung|beschreibung|teilebezeichnung|artikelbezeichnung|kurztext|description|desc\.?|designation|part\s*name|teilename|titel|title)\b/i,
   menge: /^(menge|anzahl|stückzahl|stueckzahl|stk\.?|qty\.?|quantity|pcs\.?|pieces|bestellmenge|anfragemenge)\b/i,
   liefertermin: /liefer\s*-?\s*(termin|datum|date)|wunsch\s*-?\s*termin|delivery|due\s*date|^termin$|^lt$/i,
 };
@@ -48,6 +50,9 @@ function rollenFuer(kopf, zeilen, vorlage = {}, dateien = []) {
     const i = kopf.findIndex((c, j) => !rollen[j] && STICHWORT[r.id].test((c ?? '').trim()));
     if (i >= 0) setzen(i, r.id, 'stichwort');
   }
+  // Bezeichnung über mehrere Spalten (Überschrift nur über der ersten): leere Kopfzellen rechts daneben gehören dazu
+  const bez = rollen.indexOf('bezeichnung');
+  if (bez >= 0 && kopf.length) for (let i = bez + 1; i < breite && !rollen[i] && !(kopf[i] ?? '').trim() && spalte(zeilen, i).length; i++) setzen(i, 'bezeichnung', quellen[bez]);
   const frei = () => [...Array(breite).keys()].filter((i) => !rollen[i]);
   if (!rollen.includes('teilenummer') && dateien.length) {
     const treffer = frei().map((i) => [i, spalte(zeilen, i).filter((w) => dateien.some((d) => passtZu(w, d))).length]).sort((a, b) => b[1] - a[1])[0];
@@ -120,7 +125,7 @@ export function datumAus(text) {
 // Werte einer Datenzeile nach den Spaltenrollen
 export function zeileWerte(zeile, rollen) {
   const zelle = (rolle) => { const i = rollen.indexOf(rolle); return i >= 0 ? (zeile[i] ?? '') : ''; };
-  return { teilenummer: zelle('teilenummer').trim(), menge: mengenAus(zelle('menge')), liefertermin: datumAus(zelle('liefertermin')) };
+  return { teilenummer: zelle('teilenummer').trim(), bezeichnung: rollen.map((r, i) => (r === 'bezeichnung' ? (zeile[i] ?? '').trim() : '')).filter(Boolean).join(' ').replace(/\s+/g, ' '), menge: mengenAus(zelle('menge')), liefertermin: datumAus(zelle('liefertermin')) };
 }
 
 // Passt eine Teilenummer aus der Tabelle zu einem Dateinamen (Bauteil aus der Mail)?

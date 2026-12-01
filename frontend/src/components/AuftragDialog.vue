@@ -76,6 +76,7 @@ const sicht = computed(() => props.angebot.positionen.map((p, i) => {
 
 const gesamt = computed(() => sicht.value.filter((s) => s.z.aktiv).reduce((x, s) => x + s.summe, 0));
 const anzahl = computed(() => sicht.value.filter((s) => s.z.aktiv).length);
+const ohneNummer = computed(() => sicht.value.filter((s) => s.z.aktiv && !String(s.p.teil.teilenummer ?? '').trim()));
 const serieFehlt = computed(() => sicht.value.some((s) => s.z.aktiv && s.serie && (!s.serie.bereich || !s.serie.passt)));
 
 function waehle(s, o) { s.z.optId = o.id; s.z.menge = o.menge; }
@@ -185,6 +186,8 @@ async function anlegen() {
             </div>
             <p v-if="bestellPdf && !liest" class="text-xs text-mute">Nach „Auftrag anlegen“ öffnet sich der Abgleich: links die Bestellung, rechts die erkannten Werte gegen den Auftrag.</p>
 
+            <p v-if="ohneNummer.length" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /> {{ ohneNummer.length === 1 ? 'Eine Position hat' : `${ohneNummer.length} Positionen haben` }} keine Teilenummer: {{ ohneNummer.map((s) => s.p.teil.name).join(', ') }}. Dafür entsteht kein Bauteil, und Bestellungen oder Liefertermin-Listen des Kunden lassen sich nicht zuordnen. Bitte vorher im Angebot nachtragen.</p>
+
             <div v-for="s in sicht" :key="s.p.key" class="rounded-2xl border p-4 transition" :class="s.z.aktiv ? 'border-line bg-surface' : 'border-line/60 bg-surface2 opacity-70'">
               <div class="flex items-start gap-4">
                 <PartImage iso :teil="s.p.teil" :groesse="60" />
@@ -192,7 +195,7 @@ async function anlegen() {
                   <div class="flex items-start justify-between gap-3">
                     <div>
                       <div class="font-medium"><span v-if="s.best?.position" class="mr-1.5 text-mute" title="Position in der Bestellung des Kunden">Pos. {{ s.best.position }}</span>{{ s.p.teil.name }}</div>
-                      <div class="text-xs text-mute">{{ s.p.teil.teilenummer || 'ohne Teilenummer' }}<template v-if="bestellt[s.p.key]"> · bereits bestellt: {{ bestellt[s.p.key] }} Stk</template></div>
+                      <div class="text-xs text-mute">{{ s.p.teil.teilenummer }}<span v-if="!s.p.teil.teilenummer" class="text-warn">ohne Teilenummer</span><template v-if="bestellt[s.p.key]"> · bereits bestellt: {{ bestellt[s.p.key] }} Stk</template></div>
                       <div v-if="zuordnung[s.p.key]" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ok"><CheckCircle2 :size="13" /> In der Bestellung: Pos. {{ zuordnung[s.p.key].bestellposition || '–' }} · {{ zuordnung[s.p.key].menge }} {{ zuordnung[s.p.key].einheit || 'Stk' }} × {{ eur(zuordnung[s.p.key].preis) }}<template v-if="zuordnung[s.p.key].betrag"> = {{ eur(zuordnung[s.p.key].betrag) }}</template></div>
                       <div v-else-if="gelesen" class="mt-1 text-xs text-warn">Nicht in der Bestellung gefunden</div>
                       <div v-if="zuordnung[s.p.key]?.serien" class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs" :class="s.serie ? 'text-mute' : 'text-warn'"><Hash :size="12" class="text-accent" /> Seriennummern laut Bestellung {{ formatNr(zuordnung[s.p.key].serien.von, zuordnung[s.p.key].serien.stellen) }} bis {{ formatNr(zuordnung[s.p.key].serien.bis, zuordnung[s.p.key].serien.stellen) }}<template v-if="!s.serie"> · am Bauteil noch nicht eingeschaltet, wird mit dem Auftrag eingeschaltet</template><template v-if="zuordnung[s.p.key].serien.anzahl !== s.z.menge"> · {{ zuordnung[s.p.key].serien.anzahl }} Nummern für {{ s.z.menge }} Stk</template></div>

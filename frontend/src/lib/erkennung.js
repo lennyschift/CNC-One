@@ -1,3 +1,4 @@
+import { teilenummerTrennen } from './teilenummer.js';
 // Erkennung der Schriftfeld-Angaben einer Zeichnung.
 // Eingabe sind die Textstücke einer PDF-Seite mit Lage (siehe zeichnungText.js). Zuerst gelten die angelernten Regeln des
 // Kunden (Kundenvorlage: Stichwort oder Stelle auf der Seite), danach die allgemeine Erkennung: bekannte Stichwörter
@@ -206,13 +207,10 @@ export function rohmaterialName(werkstoff) {
   return nr && !ohneZeichen(text).includes(ohneZeichen(nr)) ? `${nr} ${text}` : text;
 }
 
-// Rückfall aus dem Dateinamen: "ZZ-3D-001_Flansch.pdf" -> Teilenummer ZZ-3D-001, Bezeichnung Flansch
+// Rückfall aus dem Dateinamen: "ZZ-3D-001_Flansch.pdf" -> Teilenummer ZZ-3D-001, Bezeichnung Flansch (lib/teilenummer.js)
 export function ausDateiname(name) {
-  const basis = String(name ?? '').replace(/\.[^.]+$/, '');
-  const teile = basis.split(/[_\s]+/).filter(Boolean);
-  const nr = teile.find((t) => /\d/.test(t) && t.length >= 3) ?? '';
-  const rest = teile.filter((t) => t !== nr && !/^(zeichnung|drawing|dwg|pdf|step|stp|rev\w*)$/i.test(t)).join(' ');
-  return { teilenummer: nr, bezeichnung: /\p{L}{2,}/u.test(rest) ? rest : '' };
+  const r = teilenummerTrennen(name);
+  return { teilenummer: r.teilenummer, bezeichnung: r.name, revision: r.revision };
 }
 
 const ISO2768 = /ISO\s?2768[\s-]*[fmcv][HKL]?/i;
@@ -427,6 +425,7 @@ export function erkennen(seite, dateiname = '', vorlage = null) {
   const datei = ausDateiname(dateiname);
   if (!felder.teilenummer && datei.teilenummer) felder.teilenummer = ergebnis(datei.teilenummer, 'niedrig', 'Dateiname');
   if (!felder.bezeichnung && datei.bezeichnung) felder.bezeichnung = ergebnis(datei.bezeichnung, 'niedrig', 'Dateiname');
+  if (!felder.revision && datei.revision) felder.revision = ergebnis(datei.revision, 'niedrig', 'Dateiname');
   return { felder, werkstoffNr: werkstoffNummer(felder.werkstoff?.wert) };
 }
 
