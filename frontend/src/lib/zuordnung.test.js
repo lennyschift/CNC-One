@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { gruppieren, anzeigename, bestandteile } from './zuordnung.js';
+import { gruppieren, anzeigename, bestandteile, hauptZeichnung } from './zuordnung.js';
 
 const paare = (g) => g.map((x) => [x.basis, x.dateien.map((d) => d.name).sort()]);
 
@@ -61,5 +61,17 @@ describe('Zeichnung und Modell zusammenfinden', () => {
     expect(anzeigename('step_F03.912.101.Q_K1_SAP_Released_20261109094445.stp')).toBe('F03.912.101.Q K1');
     expect(anzeigename('ZZ-3D-001_Flansch.pdf')).toBe('ZZ-3D-001 Flansch');
     expect(anzeigename('Zeichnung.pdf')).toBe('');
+  });
+});
+
+describe('Zeichnung, die standardmäßig gilt', () => {
+  const z = (name) => ({ art: 'Zeichnung', name, url: `/private/files/${name}` });
+  it('das Original vor der geschwärzten Fassung, egal in welcher Reihenfolge', () => {
+    expect(hauptZeichnung([z('ZZ-1_M01.pdf'), z('ZZ-1.pdf')]).name).toBe('ZZ-1.pdf');
+    expect(hauptZeichnung([z('ZZ-1_M01b734ff.pdf'), z('ZZ-1.pdf'), z('ZZ-2.pdf')]).name).toBe('ZZ-1.pdf');
+  });
+  it('gibt es nur die geschwärzte, gilt sie; ohne Zeichnung nichts', () => {
+    expect(hauptZeichnung([z('ZZ-1_M01.pdf')]).name).toBe('ZZ-1_M01.pdf');
+    expect(hauptZeichnung([])).toBeNull();
   });
 });

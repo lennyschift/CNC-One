@@ -11,6 +11,7 @@ import { useAngebot } from '../stores/angebot.js';
 import { useUi } from '../stores/ui.js';
 import { repo } from '../data/repo.js';
 import { zahl } from '../lib/format.js';
+import { hauptZeichnung, istGeschwaerzt } from '../lib/zuordnung.js';
 import { dichteSchaetzen } from '../lib/erkennung.js';
 import { ausModell, vorschlagAnwenden, rohText } from '../lib/rohmaterial.js';
 import { vorschlagAbmessung, rohAusAbmessung } from '../lib/werkstoffbaum.js';
@@ -61,9 +62,10 @@ const modelle = hochgeladen('STEP');
 const ohneDatei = computed(() => props.teil.dateien.filter((d) => !d.url));
 const laufend = computed(() => angebot.uploads[props.teil.id] ?? []);
 
-const zWahl = ref(0);
+const zWahl = ref(null); // null = Standard: das Original, nicht die geschwärzte Fassung
 const mWahl = ref(0);
-const zeichnung = computed(() => zeichnungen.value[zWahl.value] ?? zeichnungen.value[0] ?? null);
+const zeichnung = computed(() => zeichnungen.value[zWahl.value] ?? hauptZeichnung(zeichnungen.value));
+watch(() => props.teil.id, () => { zWahl.value = null; mWahl.value = 0; }); // anderes Bauteil: wieder der Standard
 
 // Schwärzen jederzeit aus der Workbench: prüfen, freigeben, die geprüfte Fassung herunterladen (z. B. selbst verschicken)
 const sw = useSchwaerzen();
@@ -90,7 +92,7 @@ function ablegen(e, art) {
   if (!files.length) return;
   e.stopPropagation(); // nicht zusätzlich als neue Bauteile anlegen (DropOverlay)
   angebot.dateienHinzufuegen(files, props.teil);
-  if (art === 'Zeichnung') zWahl.value = zeichnungen.value.length;
+  if (art === 'Zeichnung') zWahl.value = files.some((f) => !istGeschwaerzt(f)) ? zeichnungen.value.length : null;
   else mWahl.value = modelle.value.length;
 }
 function gewaehlt(e) {

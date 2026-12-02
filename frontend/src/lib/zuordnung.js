@@ -14,6 +14,13 @@ const ZEITSTEMPEL = /^\d{12,}$/;
 
 export const istZeichnung = (d) => d.art === 'Zeichnung' || /\.pdf$/i.test(d.name ?? '');
 export const istModell = (d) => d.art === 'STEP' || /\.(stp|step)$/i.test(d.name ?? '');
+// Geschwärzte Fassung („…_M01.pdf“, so heißt auch die Ausgabe von api/schwaerzen.py; Frappe hängt evtl. ein Kürzel an)
+export const istGeschwaerzt = (d) => /_M01[0-9a-f]{0,6}\.pdf$/i.test(d?.name ?? '');
+// Zeichnung, die standardmäßig gilt (Anzeige, Erkennung, Schwärzen): das Original, eine geschwärzte nur, wenn es nichts anderes gibt
+export function hauptZeichnung(dateien) {
+  const z = (dateien ?? []).filter((d) => d.art === 'Zeichnung' && d.url);
+  return z.find((d) => !istGeschwaerzt(d)) ?? z[0] ?? null;
+}
 const ohneEndung = (n) => (/^(.*?)(\.[^.]+)?$/.exec(n ?? '')?.[1] ?? n ?? '').trim();
 
 // Bestandteile zum Vergleichen: „step_F03_912_101_Q“ → ["f03", "912", "101", "q"]

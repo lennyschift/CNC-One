@@ -6,6 +6,7 @@ import { eur } from '../lib/format.js';
 import { useUi } from './ui.js';
 import { useBelege } from './belege.js';
 import { useSchwaerzen } from './schwaerzen.js';
+import { hauptZeichnung, istGeschwaerzt } from '../lib/zuordnung.js';
 import { einstellung, einstellungSpeichern } from '../data/einstellungen.js';
 import { call, hochladen } from '../data/api.js';
 import { teilenummerTrennen, nummerSchluessel } from '../lib/teilenummer.js';
@@ -366,7 +367,7 @@ export const useAngebot = defineStore('angebot', () => {
     if (!ziel.vorschaubild && quelle.vorschaubild) ziel.vorschaubild = quelle.vorschaubild;
     teile.value.splice(teile.value.indexOf(quelle), 1);
     auswahlId.value = ziel.id;
-    const z = ohneZeichnung && ziel.dateien.find((d) => d.art === 'Zeichnung' && d.url);
+    const z = ohneZeichnung && hauptZeichnung(ziel.dateien);
     if (z) erkennenFuer(ziel, z);
     ui.toast(`„${quelle.name}“ mit „${ziel.name}“ zusammengeführt`, 'ok');
   }
@@ -433,7 +434,8 @@ export const useAngebot = defineStore('angebot', () => {
         const f = await hochladenNacheinander(datei, { doctype: 'Angebot', docname: angebotId.value });
         const eintrag = { id: f.name, name: datei.name, art: dateiArt(datei.name), groesse: datei.size, url: f.file_url };
         teil.dateien.push(eintrag);
-        if (eintrag.art === 'Zeichnung') erkennenFuer(teil, eintrag);
+        // eine geschwärzte Fassung neben dem Original ist nur ein Bild: dort wird nichts gelesen
+        if (eintrag.art === 'Zeichnung' && (!istGeschwaerzt(eintrag) || hauptZeichnung(teil.dateien)?.url === eintrag.url)) erkennenFuer(teil, eintrag);
         // neues Modell, neues Bild: das bisherige (z. B. vom Bestandsbauteil) entsteht beim Laden neu
         if (eintrag.art === 'STEP') teil.vorschaubild = '';
       } catch (e) {
@@ -470,7 +472,7 @@ export const useAngebot = defineStore('angebot', () => {
     auswahlId.value = teile.value[0]?.id ?? null;
     await speichern();
     for (const t of teile.value) {
-      const z = t.dateien.find((d) => d.art === 'Zeichnung');
+      const z = hauptZeichnung(t.dateien);
       if (z) erkennenFuer(t, z);
     }
     ui.toast(`${gruppen.length} Bauteil${gruppen.length === 1 ? '' : 'e'} aus der Anfrage übernommen`, 'ok');
@@ -787,7 +789,7 @@ export const useAngebot = defineStore('angebot', () => {
 
   // ---- Zeichnungen im Hintergrund schwärzen, sobald sie zu einem gespeicherten Bauteil gehören (für Anfragen an
   // Partner und die Fertigung). Freigegeben wird erst nach der Gegenprüfung durch einen Menschen.
-  const zeichnungUrl = (t) => t.dateien.find((d) => d.art === 'Zeichnung' && d.url && /\.pdf$/i.test(d.url))?.url ?? '';
+  const zeichnungUrl = (t) => hauptZeichnung(t.dateien.filter((d) => /\.pdf$/i.test(d.url ?? '')))?.url ?? '';
   watch(() => [nurAnsicht.value, kopf.value.kundeId, teile.value.map((t) => `${zeichnungUrl(t)}|${zuordnung.value[t.id]?.bauteilId ?? ''}`).join(';')], () => {
     if (nurAnsicht.value) return;
     const liste = teile.value

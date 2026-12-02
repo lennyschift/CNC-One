@@ -177,16 +177,24 @@ def notiz_setzen(doc, teil):
 	return geaendert
 
 
+GESCHWAERZT = re.compile(r"_M01[0-9a-f]{0,6}\.pdf$", re.I)
 DATEIFELDER = ("zeichnung", "step_datei", "vorschaubild")
 
 
 def dateien_aus_teil(teil):
 	"""STEP-Modell, Zeichnung und Vorschaubild eines Workbench-Bauteils (hochgeladene Dateien): { feld: url }.
-	Liegen mehrere Zeichnungen oder Modelle vor, gilt die zuletzt hinzugefügte."""
+	Liegen mehrere Zeichnungen oder Modelle vor, gilt die zuletzt hinzugefügte; eine geschwärzte Fassung (…_M01.pdf) nur,
+	wenn es kein Original gibt."""
 	neueste = {}
+	original = False
 	for d in teil.get("dateien") or []:
 		url = d.get("url") or ""
 		if url and d.get("art") in ("STEP", "Zeichnung"):
+			if d["art"] == "Zeichnung":
+				geschwaerzt = bool(GESCHWAERZT.search(d.get("name") or url))
+				if geschwaerzt and original:
+					continue
+				original = original or not geschwaerzt
 			neueste["step_datei" if d["art"] == "STEP" else "zeichnung"] = url
 	if teil.get("vorschaubild"):
 		neueste["vorschaubild"] = teil["vorschaubild"]

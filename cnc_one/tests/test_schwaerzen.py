@@ -185,3 +185,12 @@ class TestSchwaerzen(IntegrationTestCase):
 			schwaerzen.status([self.original.file_url])
 		with self.assertRaises(frappe.PermissionError):
 			schwaerzen.regeln_fuer(self.kunde)
+
+	def test_bauteil_uebernimmt_das_original_statt_der_geschwaerzten(self):
+		from cnc_one.api.bauteil import dateien_aus_teil
+
+		z = lambda n: {"art": "Zeichnung", "name": n, "url": f"/private/files/{n}"}
+		for namen in (("zz-1.pdf", "zz-1_M01.pdf"), ("zz-1_M01.pdf", "zz-1.pdf")):
+			self.assertEqual(dateien_aus_teil({"dateien": [z(n) for n in namen]})["zeichnung"], "/private/files/zz-1.pdf")
+		self.assertEqual(dateien_aus_teil({"dateien": [z("zz-1.pdf"), z("zz-2.pdf")]})["zeichnung"], "/private/files/zz-2.pdf")
+		self.assertEqual(dateien_aus_teil({"dateien": [z("zz-1_M01.pdf")]})["zeichnung"], "/private/files/zz-1_M01.pdf")
