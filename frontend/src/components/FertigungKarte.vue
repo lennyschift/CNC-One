@@ -46,6 +46,7 @@ const weg = computed(() => props.fb.arbeitsgaenge.some((a) => a.typ === 'fremd' 
         <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
         <div class="mt-0.5 text-[11px] text-mute tnum [overflow-wrap:anywhere]">{{ fb.auftragId }} · {{ fb.kundeName }}</div>
         <ProjektMarke v-if="projekt" :projekt="projekt" class="mt-1" />
+        <div v-if="fb.kundenSerialnr" class="mt-0.5 [overflow-wrap:anywhere] text-[11px] font-medium text-accent tnum" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück.">Kunden-Serialnr. {{ fb.kundenSerialnr }}</div>
         <div v-if="fb.serienVon" class="mt-0.5 [overflow-wrap:anywhere] text-[11px] text-mute tnum"># {{ bereichText(fb.serienVon, fb.serienBis, fb.serienStellen) }}</div>
       </div>
     </div>

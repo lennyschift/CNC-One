@@ -123,10 +123,20 @@ export const useBelege = defineStore('belege', () => {
       ui.toast(e.message, 'warn');
     }
   }
+  async function kundenSerialnrSetzen(id, positionKey, wert) {
+    try {
+      auftragEinsetzen(await call('cnc_one.api.auftrag.kunden_serialnr_setzen', { id, position_key: positionKey, wert }));
+      ui.toast(wert ? `Kunden-Serialnr. „${wert}“ gespeichert` : 'Kunden-Serialnr. entfernt', 'ok');
+      return true;
+    } catch (e) {
+      ui.toast(e.message, 'warn');
+      return false;
+    }
+  }
   function auftragStatusSetzen(id, status) {
     const a = auftrag(id);
     if (a && status) a.status = status;
   }
 
-  return { angebote, auftraege, bestelltFuer, statusVon, angebot, auftrag, einsetzen, angebotSpeichern, angebotSenden, angebotAblehnen, angebotUeberarbeiten, angebotLoeschen, auftragAnlegen, auftragEinsetzen, auftragStatusSetzen, projektSetzen, bestellnrSetzen, auftraegeNeuLaden };
+  return { angebote, auftraege, bestelltFuer, statusVon, angebot, auftrag, einsetzen, angebotSpeichern, angebotSenden, angebotAblehnen, angebotUeberarbeiten, angebotLoeschen, auftragAnlegen, auftragEinsetzen, auftragStatusSetzen, projektSetzen, bestellnrSetzen, kundenSerialnrSetzen, auftraegeNeuLaden };
 });

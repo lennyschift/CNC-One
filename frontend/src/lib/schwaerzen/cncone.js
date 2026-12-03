@@ -11,6 +11,7 @@ import { regelnBereinigen } from './rules';
 import { DEFAULT_EXPORT_SETTINGS } from './types';
 import { seitenDaten } from './anlernen';
 import { detectAnnotations } from './annotations';
+import { verkleinerungsStufen } from './verkleinern';
 import { wrapCanvas } from './browserRenderer';
 import { normToPixelRect, planRenderScale } from './geometry';
 import { paintAreas } from './paintAreas';
@@ -124,11 +125,28 @@ export async function vorschauMalen(doc, nr, bereiche, { farbe = 'weiss', scale,
   const f = anzeigeBreite > 0 ? Math.min(1, anzeigeBreite / work.width) : 1;
   ziel.width = Math.round(work.width * f);
   ziel.height = Math.round(work.height * f);
+  const klein = stufenweiseVerkleinern(work, ziel.width);
   const zc = ziel.getContext('2d');
+  zc.imageSmoothingEnabled = true;
   zc.imageSmoothingQuality = 'high';
-  zc.drawImage(work, 0, 0, ziel.width, ziel.height);
-  work.width = 0;
-  work.height = 0;
+  zc.drawImage(klein, 0, 0, ziel.width, ziel.height);
+  for (const c of new Set([work, klein])) { c.width = 0; c.height = 0; }
+}
+
+function stufenweiseVerkleinern(quelle, zielBreite) {
+  let src = quelle;
+  for (const w of verkleinerungsStufen(quelle.width, zielBreite)) {
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = Math.max(1, Math.round((src.height * w) / src.width));
+    const x = c.getContext('2d');
+    x.imageSmoothingEnabled = true;
+    x.imageSmoothingQuality = 'high';
+    x.drawImage(src, 0, 0, c.width, c.height);
+    if (src !== quelle) { src.width = 0; src.height = 0; }
+    src = c;
+  }
+  return src;
 }
 
 // Bytes → Base64 in Stücken (große Dateien sprengen sonst String.fromCharCode)

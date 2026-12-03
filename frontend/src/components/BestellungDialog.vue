@@ -85,7 +85,7 @@ if (props.datei) dateiGewaehlt(props.datei);
 
 function neuePosition(p) {
   return {
-    aktiv: true, bestellposition: p.bestellposition ?? '', teilenummer: p.teilenummer ?? '', bezeichnung: p.bezeichnung ?? '',
+    aktiv: true, bestellposition: p.bestellposition ?? '', kundenSerialnr: p.kundenSerialnr ?? '', teilenummer: p.teilenummer ?? '', bezeichnung: p.bezeichnung ?? '',
     menge: p.menge ?? 1, preis: p.preis ?? 0, preiseinheit: p.preiseinheit ?? 1, betrag: p.betrag ?? null, termin: p.termin ?? '', text: p.text ?? '',
     einheit: p.einheit ?? '', zeichnungsdatum: p.zeichnungsdatum ?? '', zeichnungsnr: p.zeichnungsnr ?? '', index: p.index ?? '', angaben: p.angaben ?? [],
     serien: p.serien ?? null, serienUebernehmen: false, serienAuftrag: null,
@@ -228,7 +228,7 @@ async function anlegen() {
     const positionen = aktive.value.map((p) => {
       const q = p.quellen[p.quelle];
       const gemeinsam = {
-        menge: p.menge, termin: p.termin, bestellposition: p.bestellposition, bestellpreis: p.preis, bestellung: bestellungVon(p),
+        menge: p.menge, termin: p.termin, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, bestellung: bestellungVon(p),
         serienStart: p.bauteil?.seriennummern || p.serien ? String(p.serienStart) : '', serienBestellung: p.serien,
       };
       if (p.quelle >= 0 && q) return { ...gemeinsam, angebot: q.angebot, angebotKey: q.angebotKey, optionId: q.optionId, preisform: p.preisform };
@@ -249,7 +249,7 @@ async function koppeln() {
   if (arbeitet.value) return;
   arbeitet.value = true;
   try {
-    const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, bestellpreis: p.preis, termin: p.termin, bestellung: bestellungVon(p), serien: p.serien, serienUebernehmen: p.serienUebernehmen }));
+    const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, termin: p.termin, bestellung: bestellungVon(p), serien: p.serien, serienUebernehmen: p.serienUebernehmen }));
     let rec = await call('cnc_one.api.bestellung.koppeln', { auftrag: props.auftrag.id, positionen, kundenbestellnr: kopf.value.bestellnr, bestelldatum: kopf.value.datum || '' });
     try { rec = (await pdfAblegen(rec.id)) ?? rec; } catch { ui.toast('Die Angaben sind übernommen, das PDF ließ sich aber nicht ablegen.', 'warn'); }
     b.auftragEinsetzen(rec);
@@ -348,6 +348,7 @@ function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.
                   <p v-if="betragAbweichung(p)" class="flex items-center gap-1.5 text-xs text-warn"><AlertTriangle :size="13" /> Menge × Stückpreis = {{ eur(p.menge * p.preis) }}, in der Bestellung steht {{ eur(p.betrag) }}.</p>
                   <div class="grid gap-3 sm:grid-cols-[150px_150px_1fr]">
                     <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="p.termin" /></label>
+                    <label class="block sm:col-span-3" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück."><span class="label mb-1 block">Kunden-Serialnr. (für alle Teile dieser Position)</span><input v-model="p.kundenSerialnr" class="field" maxlength="60" placeholder="falls der Kunde eine nennt, z. B. SN 2026/4711" /></label>
                     <label class="block" title="Datum bzw. Stand der Zeichnung laut Bestellung"><span class="label mb-1 block">Zeichnungsdatum</span><DatumFeld v-model="p.zeichnungsdatum" /></label>
                     <label v-if="!auftrag" class="block"><span class="label mb-1 block">Preise aus</span>
                       <select class="field" :value="p.quelle < 0 ? -2 : p.quelle" @change="quelleWaehlen(p, $event.target.value)">

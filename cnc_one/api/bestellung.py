@@ -265,6 +265,11 @@ def koppeln(auftrag, positionen=None, kundenbestellnr="", bestelldatum=""):
 			continue
 		_serien_koppeln(doc, z, p, hinweise)
 		z.bestellposition = str(p.get("bestellposition") or z.bestellposition or "")[:40]
+		if auftrag_api.serialnr_bereinigt(p.get("kundenSerialnr")):
+			z.kunden_serialnr = auftrag_api.serialnr_bereinigt(p.get("kundenSerialnr"))
+			fb = frappe.db.get_value("Fertigungsbauteil", {"auftrag": doc.name, "auftragsposition_key": z.position_key}, "name")
+			if fb:
+				frappe.db.set_value("Fertigungsbauteil", fb, "kunden_serialnr", z.kunden_serialnr)
 		if num(p.get("bestellpreis")) > 0:
 			z.bestellpreis = r2(num(p["bestellpreis"]))
 		if p.get("termin"):

@@ -132,6 +132,7 @@ def ab_pdf_erzeugen(doc, zu_haenden=""):
 		k = kalk.get((ang_name, z.angebot_position_key))
 		p["angaben"] = [x for x in (
 			f"Ihre Pos. {z.bestellposition}" if z.bestellposition else "",
+			f"Ihre Serialnr. {z.kunden_serialnr}" if z.get("kunden_serialnr") else "",
 			f"Teilenummer {t['teilenummer']}" if t.get("teilenummer") else "", zeichnung,
 			f"Werkstoff {t['material']}" if werkstoff_drucken(k, angebote.get(ang_name)) and t.get("material") else "",
 			f"Liefertermin {_de(z.liefertermin)}" if z.liefertermin else "",

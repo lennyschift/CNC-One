@@ -56,6 +56,7 @@ def fb_ui(d):
 		"serienVon": d.serien_von or None,
 		"serienBis": d.serien_bis or None,
 		"serienStellen": d.serien_stellen or 4,
+		"kundenSerialnr": d.kunden_serialnr or "",
 		"serienBestellung": _serien_bestellung(d),
 		"kundeId": d.kunde or "",
 		"kundeName": d.kunde_name or "",
@@ -495,6 +496,7 @@ def fb_anlegen(auf, pos):
 		"roh_werkstoff": pos.material or "", "roh_info": roh_info, "roh_charge": roh_charge, "roh_lagerplatz": roh_platz,
 		"roh_spez": frappe.as_json(spez),
 		"serien_von": pos.serien_von or None, "serien_bis": pos.serien_bis or None, "serien_stellen": pos.serien_stellen or 4,
+		"kunden_serialnr": pos.kunden_serialnr or "",
 	})
 	# Hinweise je Arbeitsgang gehören zum Bauteil: fehlen sie im Plan (z. B. aus einem älteren Angebot), vom Bauteil
 	am_bauteil = {}

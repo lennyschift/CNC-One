@@ -39,7 +39,7 @@ const zustand = reactive(props.angebot.positionen.map((p) => {
   // Arbeitsplan: am Bauteil gespeichert hat Vorrang, sonst der aus dem Angebot, sonst leer
   const plan = stamm.planFuer(kundeId, p.teil.teilenummer) ?? JSON.parse(JSON.stringify(p.teil.arbeitsgaenge ?? []));
   const best = bestellungVon(p);
-  return { key: p.key, aktiv: (bestellt.value[p.key] ?? 0) === 0, optId: opt[0].id, menge: best?.menge || opt[0].menge, termin: best?.termin || p.teil.liefertermin || '', serienStart: '', kostenAus: {}, plan, planSpeichern: true, planOffen: false };
+  return { key: p.key, aktiv: (bestellt.value[p.key] ?? 0) === 0, optId: opt[0].id, menge: best?.menge || opt[0].menge, termin: best?.termin || p.teil.liefertermin || '', kundenSerialnr: '', serienStart: '', kostenAus: {}, plan, planSpeichern: true, planOffen: false };
 }));
 
 // Seriennummern: Stammdaten des Bauteils (Kennzeichen und letzte vergebene Nummer) frisch holen
@@ -158,6 +158,7 @@ async function anlegen() {
     kostenAus: Object.keys(s.z.kostenAus).filter((label) => s.z.kostenAus[label]),
     arbeitsgaenge: planAus(s.z.plan, uid),
     planSpeichern: s.z.planSpeichern,
+    kundenSerialnr: s.z.kundenSerialnr,
     serienStart: s.serie || zuordnung[s.p.key]?.serien ? String(s.z.serienStart ?? '') : '',
     serienBestellung: zuordnung[s.p.key]?.serien ?? null,
     ...(s.best ? { bestellposition: s.best.position ?? '', bestellpreis: Number(s.best.preis), preisform: 'Bestellung' } : {}),
@@ -229,6 +230,7 @@ async function anlegen() {
                       </div>
                       <NumField v-model="s.z.menge" label="Bestellte Menge" unit="Stk" :decimals="0" :min="1" class="w-36" />
                       <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="s.z.termin" /></label>
+                      <label class="block" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück."><span class="label mb-1 block">Kunden-Serialnr.</span><input v-model="s.z.kundenSerialnr" class="field w-52" maxlength="60" placeholder="falls vorhanden" /></label>
                     </div>
 
                     <div v-if="s.serie" class="rounded-xl border border-line p-3">

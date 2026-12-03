@@ -55,6 +55,7 @@ def auftrag_ui(d):
 				"angebotKey": p.angebot_position_key or "",
 				"angebotId": p.angebot or d.angebot or "",
 				"bestellposition": p.bestellposition or "",
+				"kundenSerialnr": p.kunden_serialnr or "",
 				"bestellpreis": p.bestellpreis or 0,
 				"bestellung": als_json(p.bestellangaben) if p.bestellangaben else None,
 				"preisform": p.preisform or "Angebot",
@@ -202,11 +203,17 @@ def serien_aktivieren(bauteil, stellen, hinweise):
 		hinweise.append(_("Seriennummern auf der Bestellung gefunden: am Bauteil {0} eingeschaltet ({1} Stellen).").format(b.teilenummer, stellen or STANDARD_STELLEN))
 
 
+def serialnr_bereinigt(wert):
+	"""Kunden-Serialnr.: eine Nummer des Kunden für alle Teile einer Position (z. B. aus dem Werkzeugbau), nur Text."""
+	return " ".join(str(wert or "").split())[:60]
+
+
 def _bestellangaben(p):
 	"""Angaben aus der Bestellung des Kunden an einer Position (leer, wenn der Auftrag nicht aus einer Bestellung kommt)."""
 	bestellung = bestellung_bereinigt(p.get("bestellung"))
 	return {
 		"bestellposition": str(p.get("bestellposition") or "").strip()[:40],
+		"kunden_serialnr": serialnr_bereinigt(p.get("kundenSerialnr")),
 		"bestellpreis": r2(num(p.get("bestellpreis"))) if num(p.get("bestellpreis")) > 0 else 0,
 		"bestellangaben": frappe.as_json(bestellung) if bestellung else None,
 	}
@@ -412,7 +419,7 @@ def _fertigung_anpassen(d, p, details):
 	if (fb.menge or 0) != (p.menge or 0) or p.entfallen:
 		hinweis = _("Auftragsänderung {0}: Menge {1} → {2}").format(d.aenderung_nr, fb.menge, p.menge) + (_(" (Position entfällt)") if p.entfallen else "")
 		fb.bemerkungen = ((fb.bemerkungen or "") + "\n" + hinweis).strip()
-	fb.update({"menge": p.menge, "termin": p.liefertermin, "serien_von": p.serien_von or None, "serien_bis": p.serien_bis or None})
+	fb.update({"menge": p.menge, "termin": p.liefertermin, "serien_von": p.serien_von or None, "serien_bis": p.serien_bis or None, "kunden_serialnr": p.kunden_serialnr or ""})
 	fb.save(ignore_permissions=True)
 
 
@@ -544,6 +551,26 @@ def aendern(id, grund="", positionen=None, neu=None):
 			zeile = d.aenderungen[-1]
 			zeile.db_set("details", zeile.details + "\n" + "\n".join(zusatz), update_modified=False)
 	return auftrag_ui(frappe.get_doc("Auftrag", d.name))
+
+
+@frappe.whitelist(methods=["POST"])
+def kunden_serialnr_setzen(id, position_key, wert=""):
+	"""Kunden-Serialnr. einer Position setzen oder ändern (auch nachgereicht, wenn der Auftrag schon läuft); das
+	Fertigungsbauteil der Position bekommt sie mit."""
+	nur_cnc()
+	doc = frappe.get_doc("Auftrag", id)
+	doc.check_permission("write")
+	if doc.status == "Storniert":
+		frappe.throw(_("Ein stornierter Auftrag lässt sich nicht mehr ändern."))
+	z = next((x for x in doc.positionen if x.position_key == position_key), None)
+	if not z:
+		frappe.throw(_("Die Position gibt es nicht."))
+	neu = serialnr_bereinigt(wert)
+	z.db_set("kunden_serialnr", neu)
+	fb = frappe.db.get_value("Fertigungsbauteil", {"auftrag": doc.name, "auftragsposition_key": position_key}, "name")
+	if fb:
+		frappe.db.set_value("Fertigungsbauteil", fb, "kunden_serialnr", neu)
+	return auftrag_ui(frappe.get_doc("Auftrag", id))
 
 
 @frappe.whitelist(methods=["POST"])

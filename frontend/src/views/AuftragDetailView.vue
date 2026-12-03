@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowLeft, MapPin, UserRound, Hash, CalendarDays, Factory, Truck, Receipt, FileText, Calculator, Send, FileCheck2, FileUp, ShoppingCart, PencilLine, History, AlertTriangle, Pencil, Check, X } from '@lucide/vue';
+import { Plus, ArrowLeft, MapPin, UserRound, Hash, CalendarDays, Factory, Truck, Receipt, FileText, Calculator, Send, FileCheck2, FileUp, ShoppingCart, PencilLine, History, AlertTriangle, Pencil, Check, X } from '@lucide/vue';
 import AuftragAendernDialog from '../components/AuftragAendernDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import { useRouter } from 'vue-router';
@@ -36,6 +36,19 @@ const lieferDialog = ref(false);
 // Bestellnummer des Kunden: auch bei laufendem Auftrag änderbar
 const bestellnrEdit = ref(false);
 const bestellnrWert = ref('');
+// Kunden-Serialnr. je Position (eine Nummer des Kunden für alle Teile der Position)
+const serialKey = ref('');
+const serialWert = ref('');
+function serialStart(p) { serialKey.value = p.key; serialWert.value = p.kundenSerialnr ?? ''; }
+async function serialFertig(p) {
+  const w = serialWert.value.trim();
+  // die Fertigung bekommt sie am Server mit; hier auch gleich in den geladenen Daten, damit sie ohne Neuladen dasteht
+  if (w !== (p.kundenSerialnr ?? '') && await b.kundenSerialnrSetzen(auftrag.value.id, p.key, w)) {
+    const fb = fbZu(p.key);
+    if (fb) fb.kundenSerialnr = w;
+  }
+  serialKey.value = '';
+}
 function bestellnrStart() { bestellnrWert.value = auftrag.value?.kundenbestellnr ?? ''; bestellnrEdit.value = true; }
 function bestellnrFertig() {
   bestellnrEdit.value = false;
@@ -147,6 +160,10 @@ const bestellungDialog = ref(false);
           <div class="mt-1 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-mute">
             <span v-if="p.teil.material">{{ p.teil.material }}</span>
             <span v-if="p.bestellposition" class="text-ink">Pos. {{ p.bestellposition }} der Bestellung</span>
+            <span v-if="serialKey === p.key" class="inline-flex items-center gap-1.5"><span class="text-ink">Kunden-Serialnr.</span>
+              <input v-model="serialWert" class="field !w-48 !py-0.5 text-xs" maxlength="60" placeholder="z. B. SN 2026/4711" autofocus @keydown.enter="serialFertig(p)" @keydown.esc="serialKey = ''" @blur="serialFertig(p)" /></span>
+            <button v-else-if="p.kundenSerialnr" type="button" class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 font-medium text-accent hover:underline" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück. Klicken zum Ändern." :disabled="auftrag.status === 'Storniert'" @click="serialStart(p)">Kunden-Serialnr. <span class="tnum">{{ p.kundenSerialnr }}</span></button>
+            <button v-else-if="auftrag.status !== 'Storniert' && !p.entfallen" type="button" class="inline-flex items-center gap-1 hover:text-ink hover:underline" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück." @click="serialStart(p)"><Plus :size="12" /> Kunden-Serialnr.</button>
             <span v-if="p.preisform === 'Bestellung'" class="rounded-full bg-surface2 px-2 py-0.5" title="Stückpreis wie bestellt, die Kosten des Angebots sind darin enthalten">Preis laut Bestellung</span>
             <span v-else-if="p.bestellpreis && Math.abs(p.bestellpreis - p.einzelpreis) >= 0.005" class="tnum" title="Stückpreis in der Bestellung des Kunden">bestellt zu {{ eur(p.bestellpreis) }} je Stück</span>
             <button v-if="angebotZu(p) && p.angebotKey" class="inline-flex items-center gap-1 text-accent hover:underline" title="Kalkulation dieses Bauteils in der Workbench ansehen" @click="inWorkbench(p.angebotKey, angebotZu(p))"><Calculator :size="12" /> Kalkulation</button>

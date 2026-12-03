@@ -40,7 +40,7 @@ const terminFarbe = (fb) => {
               <PartImage iso :teil="fb.teil" :groesse="36" />
               <div class="min-w-0">
                 <div class="min-w-0 font-medium [overflow-wrap:anywhere]"><Flame v-if="fb.prioritaet !== 'Normal'" :size="12" class="mr-1.5 inline align-[-1px] text-accent" :title="fb.prioritaet" />{{ fb.teil.name }}<WiederholZeichen class="ml-1.5" :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="13" /></div>
-                <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
+                <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div><div v-if="fb.kundenSerialnr" class="text-[11px] font-medium text-accent [overflow-wrap:anywhere]" title="Nummer des Kunden für alle Teile dieser Position">Kunden-Serialnr. {{ fb.kundenSerialnr }}</div>
               </div>
             </div>
           </td>
