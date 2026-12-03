@@ -6,6 +6,7 @@ import { Wand2 } from '@lucide/vue';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
 import { fristStand } from '../lib/frist.js';
+import DatumFeld from './DatumFeld.vue';
 
 const wert = defineModel({ type: String, default: '' });
 const props = defineProps({ angebotId: { type: String, default: '' }, ausMail: { type: Boolean, default: false }, gesendet: { type: Boolean, default: false } });
@@ -28,7 +29,7 @@ async function ausMailHolen() {
     <span class="label mb-1 flex items-center gap-1.5">Angebotsfrist
       <button v-if="ausMail && angebotId" type="button" class="ml-auto inline-flex items-center gap-1 text-[11px] font-normal normal-case tracking-normal text-mute hover:text-accent" :disabled="sucht" title="Datum aus dem Text der Anfrage-Mail erkennen" @click.prevent="ausMailHolen"><Wand2 :size="12" /> aus Mail</button>
     </span>
-    <input v-model="wert" type="date" class="field tnum" :class="stand?.klasse === 'text-accent' ? '!border-accent' : ''" />
+    <DatumFeld v-model="wert" class="tnum" :class="stand?.klasse === 'text-accent' ? '!border-accent' : ''" />
     <span v-if="stand" class="mt-1 block text-[11px] font-medium" :class="stand.klasse">{{ stand.text }}</span>
   </label>
 </template>

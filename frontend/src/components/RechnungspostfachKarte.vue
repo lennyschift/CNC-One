@@ -6,6 +6,7 @@ import { Receipt, PlugZap, RefreshCw, Check, AlertTriangle, KeyRound } from '@lu
 import Toggle from './Toggle.vue';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const ui = useUi();
 const p = ref(null);
@@ -84,7 +85,7 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <select v-model="p.verschluesselung" class="field" @change="verschluesselungWechseln"><option>SSL/TLS</option><option>STARTTLS</option><option>Ohne (nur Test)</option></select></label>
         <div class="grid grid-cols-[1fr_90px] gap-3"><label class="block"><span class="label mb-1 block">IMAP-Server</span><input v-model="p.imapServer" class="field" /></label><label class="block"><span class="label mb-1 block">Port</span><input v-model.number="p.imapPort" class="field tnum" /></label></div>
         <label class="block"><span class="label mb-1 block">Ordner</span><input v-model="p.postfachOrdner" class="field" placeholder="INBOX" /></label>
-        <label class="block"><span class="label mb-1 block">Nur Mails ab</span><input v-model="p.abholenAb" type="date" class="field" /></label>
+        <label class="block"><span class="label mb-1 block">Nur Mails ab</span><DatumFeld v-model="p.abholenAb" /></label>
       </div>
       <p class="mt-2 flex items-center gap-1.5 text-xs text-mute"><KeyRound :size="13" /> Das Passwort wird verschlüsselt gespeichert und nie wieder angezeigt.</p>
       <div class="mt-4 flex flex-wrap items-center gap-3 border-t border-line pt-4">

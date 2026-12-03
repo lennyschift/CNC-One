@@ -20,6 +20,7 @@ import ProjektMarke from '../components/ProjektMarke.vue';
 import ProjektFeld from '../components/ProjektFeld.vue';
 import PartImage from '../components/PartImage.vue';
 import WiederholZeichen from '../components/WiederholZeichen.vue';
+import { datumMitKw } from '../lib/kw.js';
 import { useBelege } from '../stores/belege.js';
 import { useAngebot } from '../stores/angebot.js';
 import { useFertigung } from '../stores/fertigung.js';
@@ -158,7 +159,7 @@ const bestellungDialog = ref(false);
             <span class="inline-flex items-center gap-1" :class="p.berechnet >= p.menge ? 'text-ok' : p.berechnet ? 'text-warn' : ''"><Receipt :size="12" /> berechnet {{ p.berechnet }} / {{ p.menge }}</span>
             <RouterLink v-for="x in p.rechnungen" :key="x.id" :to="`/rechnungen/${x.id}`" class="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-accent hover:underline"><span class="tnum">{{ x.nummer || 'Entwurf' }}</span><span class="text-mute">{{ x.menge }} Stk</span></RouterLink>
             <span v-if="p.serienVon" class="inline-flex items-center gap-1 text-ink"><Hash :size="12" /> Seriennummern {{ bereichText(p.serienVon, p.serienBis, p.serienStellen) }}</span>
-            <span class="inline-flex items-center gap-1"><CalendarDays :size="12" /> Liefertermin {{ p.termin ? new Date(p.termin).toLocaleDateString('de-DE') : 'offen' }}</span>
+            <span class="inline-flex items-center gap-1"><CalendarDays :size="12" /> Liefertermin {{ p.termin ? datumMitKw(p.termin) : 'offen' }}</span>
           </div>
           <!-- was in der Bestellung des Kunden zu dieser Position steht -->
           <div v-if="p.bestellung" class="mt-2 rounded-xl border border-line px-3 py-2 text-xs">

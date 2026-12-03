@@ -5,7 +5,7 @@ import { ArrowRight } from '@lucide/vue';
 import { ZIELE } from '../../data/homeFenster.js';
 import { useHome } from '../../stores/home.js';
 
-const props = defineProps({ fenster: Object, einstellungen: Boolean });
+const props = defineProps({fenster: Object, einstellungen: Boolean, daten: null });
 const home = useHome();
 const gewaehlt = computed(() => (props.fenster.opt?.ziele ?? []).filter((z) => ZIELE[z]));
 function umschalten(z) {

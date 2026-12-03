@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import { Building2, UserPlus } from '@lucide/vue';
 import { tageBis } from '../../lib/frist.js';
 
-const props = defineProps({ daten: Array });
+const props = defineProps({daten: Array, fenster: Object, einstellungen: Boolean });
 const liste = computed(() => props.daten ?? []);
 const alter = (iso) => Math.max(0, -tageBis(String(iso).slice(0, 10)));
 const fristText = (x) => {

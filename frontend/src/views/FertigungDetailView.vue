@@ -18,6 +18,8 @@ import { useStamm } from '../stores/stamm.js';
 import { STATUS, produziert, fortschritt, ueberproduktion, nochNichtGesendet, felderVon, maschinenFuer, sollMinuten, zeitGemeldet, versandKnapp } from '../lib/fertigung.js';
 import { zahl } from '../lib/format.js';
 import { bereichText, erledigt, offen as serieOffen } from '../lib/serien.js';
+import DatumFeld from '../components/DatumFeld.vue';
+import { datumMitKw } from '../lib/kw.js';
 
 const route = useRoute();
 const f = useFertigung();
@@ -127,18 +129,18 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
             <label class="block"><span class="label mb-1 block">Priorität</span>
               <select v-model="fb.prioritaet" class="field"><option>Normal</option><option>Hoch</option><option>Eilig</option></select>
             </label>
-            <label class="block" title="An diesem Tag sollen die Teile beim Kunden sein (gilt auch im Auftrag)"><span class="label mb-1 block">Liefertermin beim Kunden</span><input v-model="fb.termin" type="date" class="field" /></label>
+            <label class="block" title="An diesem Tag sollen die Teile beim Kunden sein (gilt auch im Auftrag)"><span class="label mb-1 block">Liefertermin beim Kunden</span><DatumFeld v-model="fb.termin" /></label>
             <label class="block" :title="fb.fertigBisFest ? 'Von Hand gesetzt: bleibt stehen, wenn sich der Liefertermin ändert' : 'Automatisch: Liefertermin minus Versandvorlauf (Stammdaten → Checkliste Fertigung)'">
               <span class="label mb-1 flex items-center gap-1.5">Fertig bis <span class="rounded bg-surface2 px-1.5 text-[10px] font-normal normal-case text-mute">{{ fb.fertigBisFest ? 'von Hand' : 'automatisch' }}</span></span>
               <span class="flex items-center gap-1">
-                <input :value="fb.fertigBis" type="date" class="field" @change="fertigBisSetzen($event.target.value)" />
+                <DatumFeld :model-value="fb.fertigBis" @change="fertigBisSetzen($event)" />
                 <button v-if="fb.fertigBisFest" class="grid h-9 w-9 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Wieder automatisch aus dem Liefertermin" @click="fertigBisSetzen('')"><RotateCcw :size="15" /></button>
               </span>
             </label>
           </div>
           <div v-if="versandKnapp(fb)" class="mt-3 flex flex-wrap items-center gap-2 rounded-xl border border-warn/40 bg-warn/10 px-3.5 py-2 text-sm">
             <AlertTriangle :size="15" class="shrink-0 text-warn" />
-            <span class="flex-1">Fertig erst am {{ new Date(fb.fertigBis).toLocaleDateString('de-DE') }}, der Liefertermin beim Kunden ({{ new Date(fb.termin).toLocaleDateString('de-DE') }}) ist so nicht zu halten.</span>
+            <span class="flex-1">Fertig erst am {{ datumMitKw(fb.fertigBis) }}, der Liefertermin beim Kunden ({{ datumMitKw(fb.termin) }}) ist so nicht zu halten.</span>
             <button class="btn !py-1 text-xs" title="Liefertermin = Fertig bis plus Versandvorlauf, als Auftragsänderung mit Protokoll" @click="f.aendern(fb.id, 'kundentermin_nachziehen')"><CalendarClock :size="14" /> Liefertermin beim Kunden verschieben</button>
           </div>
         </div>
@@ -235,7 +237,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
               <label class="block"><span class="label mb-1 block">Maschine</span>
                 <select class="field" :class="!ag.maschine && ag.status !== 'Fertig' ? '!border-warn' : ''" :value="ag.maschine" @change="maschineWechsel(ag, $event.target.value)"><option value="">– wählen –</option><option v-for="m in maschinenFuerAg(ag)" :key="m.name" :value="m.name">{{ m.name }}</option></select>
               </label>
-              <label class="block"><span class="label mb-1 block">Geplant am</span><input v-model="ag.geplantAm" type="date" class="field" /></label>
+              <label class="block"><span class="label mb-1 block">Geplant am</span><DatumFeld v-model="ag.geplantAm" /></label>
               <NumField v-model="ag.ruestMin" label="Rüstzeit" unit="min" :step="5" />
               <NumField v-model="ag.stueckMin" label="Stückzeit" unit="min" :step="0.5" :hint="`geplant ${stunden(geplantMin(ag))} h`" />
             </div>

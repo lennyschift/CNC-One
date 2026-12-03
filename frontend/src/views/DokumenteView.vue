@@ -9,6 +9,7 @@ import CustomerCombobox from '../components/CustomerCombobox.vue';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
 import { zahl } from '../lib/format.js';
+import DatumFeld from '../components/DatumFeld.vue';
 
 const DrawingViewer = defineAsyncComponent(() => import('../components/DrawingViewer.vue'));
 const ModelViewer = defineAsyncComponent(() => import('../components/ModelViewer.vue'));
@@ -116,9 +117,9 @@ const vorschau = (d) => (d.endung === 'pdf' ? 'pdf' : ['stp', 'step'].includes(d
     </div>
     <div class="mb-3 flex flex-wrap items-center gap-2 text-xs text-mute">
       <span>Zeitraum</span>
-      <input v-model="von" type="date" class="field !w-40 !py-1" />
+      <DatumFeld v-model="von" class="!w-44 !py-1" klein />
       <span>bis</span>
-      <input v-model="bis" type="date" class="field !w-40 !py-1" />
+      <DatumFeld v-model="bis" class="!w-44 !py-1" klein />
       <button v-if="von || bis" class="hover:text-ink" @click="von = ''; bis = ''">zurücksetzen</button>
     </div>
 

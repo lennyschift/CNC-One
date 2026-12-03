@@ -19,6 +19,7 @@ import { bereich, bereichText, formatNr, hoechste } from '../lib/serien.js';
 import SerienFeld from './SerienFeld.vue';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ angebot: { type: Object, required: true } });
 const emit = defineEmits(['schliessen', 'angelegt']);
@@ -227,7 +228,7 @@ async function anlegen() {
                         </div>
                       </div>
                       <NumField v-model="s.z.menge" label="Bestellte Menge" unit="Stk" :decimals="0" :min="1" class="w-36" />
-                      <label class="block"><span class="label mb-1 block">Liefertermin</span><input v-model="s.z.termin" type="date" class="field" /></label>
+                      <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="s.z.termin" /></label>
                     </div>
 
                     <div v-if="s.serie" class="rounded-xl border border-line p-3">

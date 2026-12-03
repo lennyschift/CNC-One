@@ -1,22 +1,26 @@
 // Fenster, die man sich auf die Startseite (Home) legen kann. Der Server kennt dieselben Typen (api/home.py, TYPEN).
-// b/h = Standardgröße in Rasterspalten (von 12) und Zeilen; minB/minH = kleinste sinnvolle Größe.
+// b/h = Standardgröße in Rasterspalten (von 24) und Zeilen (40 px); minB/minH = kleinste sinnvolle Größe.
 // preise: nur für Rollen mit Preisrecht (Admin, Vertrieb, Buchhaltung).
-import { Gauge, Inbox, ListChecks, CalendarClock, Factory, Truck, Receipt, Zap, StickyNote } from '@lucide/vue';
+import { Gauge, Inbox, ListChecks, CalendarClock, Factory, Truck, Receipt, Zap, StickyNote, ChartColumn } from '@lucide/vue';
 
 export const FENSTER = {
   kennzahlen: {
-    titel: 'Kennzahlen', icon: Gauge, b: 12, h: 2, minB: 3, minH: 2,
+    titel: 'Kennzahlen', icon: Gauge, b: 24, h: 5, minB: 6, minH: 5,
     text: 'Die wichtigsten Zahlen auf einen Blick, frei wählbar: Anfragen, Fertigung, Aufträge, Umsatz …',
     opt: { kpis: ['anfragenNeu', 'anfragenInArbeit', 'fertigungLaeuft', 'fertigungUeberfaellig', 'auftragsbestand', 'umsatzMonat'] },
   },
-  anfragen: { titel: 'Offene Anfragen', icon: Inbox, b: 6, h: 4, minB: 3, minH: 2, text: 'Neue Anfragen und Angebote, die noch nicht verschickt sind, älteste zuerst.' },
-  checkliste: { titel: 'To-dos Fertigungscheckliste', icon: ListChecks, b: 6, h: 4, minB: 3, minH: 2, text: 'Offene Punkte der Checklisten (Pflichtpunkte zuerst), direkt abhakbar.' },
-  liefertermine: { titel: 'Liefertermine', icon: CalendarClock, b: 6, h: 4, minB: 3, minH: 2, text: 'Was in den nächsten Wochen raus muss, Überfälliges zuerst.', opt: { tage: 21 } },
-  fertigung: { titel: 'Fertigung', icon: Factory, b: 6, h: 4, minB: 3, minH: 2, text: 'Was gerade läuft und was als Nächstes dran ist, mit Fortschritt.' },
-  lieferanten: { titel: 'Lieferantenanfragen', icon: Truck, b: 4, h: 3, minB: 3, minH: 2, text: 'Neue Antworten der Lieferanten und Anfragen, die noch auf ein Angebot warten.' },
-  rechnungen: { titel: 'Offene Rechnungen', icon: Receipt, b: 4, h: 3, minB: 3, minH: 2, preise: true, text: 'Offene Ausgangsrechnungen, überfällige zuerst.' },
-  schnellzugriff: { titel: 'Schnellzugriff', icon: Zap, b: 4, h: 2, minB: 2, minH: 1, text: 'Knöpfe zu den Bereichen, die du oft brauchst.', opt: { ziele: ['workbench', 'posteingang', 'fertigung', 'auftraege'] } },
-  notiz: { titel: 'Notiz', icon: StickyNote, b: 4, h: 3, minB: 2, minH: 1, text: 'Eigener Merkzettel, nur für dich sichtbar.', opt: { text: '' } },
+  anfragen: { titel: 'Offene Anfragen', icon: Inbox, b: 12, h: 10, minB: 6, minH: 5, text: 'Neue Anfragen und Angebote, die noch nicht verschickt sind, älteste zuerst.' },
+  checkliste: { titel: 'To-dos Fertigungscheckliste', icon: ListChecks, b: 12, h: 10, minB: 6, minH: 5, text: 'Offene Punkte der Checklisten (Pflichtpunkte zuerst), direkt abhakbar.' },
+  liefertermine: { titel: 'Liefertermine', icon: CalendarClock, b: 12, h: 10, minB: 6, minH: 5, text: 'Was in den nächsten Wochen raus muss, Überfälliges zuerst.', opt: { tage: 21 } },
+  fertigung: { titel: 'Fertigung', icon: Factory, b: 12, h: 10, minB: 6, minH: 5, text: 'Was gerade läuft und was als Nächstes dran ist, mit Fortschritt.' },
+  lieferanten: { titel: 'Lieferantenanfragen', icon: Truck, b: 8, h: 8, minB: 6, minH: 5, text: 'Neue Antworten der Lieferanten und Anfragen, die noch auf ein Angebot warten.' },
+  rechnungen: { titel: 'Offene Rechnungen', icon: Receipt, b: 8, h: 8, minB: 6, minH: 5, preise: true, text: 'Offene Ausgangsrechnungen, überfällige zuerst.' },
+  schnellzugriff: { titel: 'Schnellzugriff', icon: Zap, b: 8, h: 5, minB: 4, minH: 2, text: 'Knöpfe zu den Bereichen, die du oft brauchst.', opt: { ziele: ['workbench', 'posteingang', 'fertigung', 'auftraege'] } },
+  diagramm: {
+    titel: 'Diagramm', icon: ChartColumn, b: 12, h: 8, minB: 4, minH: 4,
+    text: 'Selbst gebaut: Datenquelle, Kennzahl, Einteilung (Tag, KW, Monat … oder Kunde, Status …), Filter und Darstellung frei wählbar.',
+  },
+  notiz: { titel: 'Notiz', icon: StickyNote, b: 8, h: 8, minB: 4, minH: 2, text: 'Eigener Merkzettel, nur für dich sichtbar.', opt: { text: '' } },
 };
 
 // Kennzahlen zur Auswahl; geld = Betrag (nur mit Preisrecht), ziel = wohin ein Klick führt, ton = Farbe wenn > 0
@@ -55,27 +59,27 @@ export const ZIELE = {
 // Vorschlag je Rolle, solange der Benutzer nichts angepasst hat
 export const VORSCHLAG = {
   admin: [
-    { typ: 'kennzahlen', b: 12, h: 2 },
-    { typ: 'anfragen', b: 6, h: 4 },
-    { typ: 'liefertermine', b: 6, h: 4 },
-    { typ: 'checkliste', b: 6, h: 4 },
-    { typ: 'fertigung', b: 6, h: 4 },
+    { typ: 'kennzahlen', b: 24, h: 5 },
+    { typ: 'anfragen', b: 12, h: 10 },
+    { typ: 'liefertermine', b: 12, h: 10 },
+    { typ: 'checkliste', b: 12, h: 10 },
+    { typ: 'fertigung', b: 12, h: 10 },
   ],
   vertrieb: [
-    { typ: 'kennzahlen', b: 12, h: 2, opt: { kpis: ['anfragenNeu', 'anfragenInArbeit', 'angeboteOffen', 'angeboteOffenWert', 'auftragsbestand'] } },
-    { typ: 'anfragen', b: 7, h: 5 },
-    { typ: 'lieferanten', b: 5, h: 5 },
-    { typ: 'liefertermine', b: 12, h: 4 },
+    { typ: 'kennzahlen', b: 24, h: 5, opt: { kpis: ['anfragenNeu', 'anfragenInArbeit', 'angeboteOffen', 'angeboteOffenWert', 'auftragsbestand'] } },
+    { typ: 'anfragen', b: 14, h: 12 },
+    { typ: 'lieferanten', b: 10, h: 12 },
+    { typ: 'liefertermine', b: 24, h: 10 },
   ],
   buchhaltung: [
-    { typ: 'kennzahlen', b: 12, h: 2, opt: { kpis: ['rechnungenOffen', 'rechnungenUeberfaellig', 'umsatzMonat', 'auftragsbestand'] } },
-    { typ: 'rechnungen', b: 7, h: 5 },
-    { typ: 'liefertermine', b: 5, h: 5 },
+    { typ: 'kennzahlen', b: 24, h: 5, opt: { kpis: ['rechnungenOffen', 'rechnungenUeberfaellig', 'umsatzMonat', 'auftragsbestand'] } },
+    { typ: 'rechnungen', b: 14, h: 12 },
+    { typ: 'liefertermine', b: 10, h: 12 },
   ],
   fertigung: [
-    { typ: 'kennzahlen', b: 12, h: 2, opt: { kpis: ['fertigungLaeuft', 'fertigungOffen', 'fertigungUeberfaellig', 'auftraegeOffen'] } },
-    { typ: 'fertigung', b: 6, h: 5 },
-    { typ: 'checkliste', b: 6, h: 5 },
-    { typ: 'liefertermine', b: 12, h: 4 },
+    { typ: 'kennzahlen', b: 24, h: 5, opt: { kpis: ['fertigungLaeuft', 'fertigungOffen', 'fertigungUeberfaellig', 'auftraegeOffen'] } },
+    { typ: 'fertigung', b: 12, h: 12 },
+    { typ: 'checkliste', b: 12, h: 12 },
+    { typ: 'liefertermine', b: 24, h: 10 },
   ],
 };

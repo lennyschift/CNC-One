@@ -13,6 +13,7 @@ import { eur } from '../lib/format.js';
 import { useBelege } from '../stores/belege.js';
 import { useFertigung } from '../stores/fertigung.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ auftrag: { type: Object, required: true } });
 const emit = defineEmits(['schliessen', 'geaendert']);
@@ -95,7 +96,7 @@ async function speichern() {
               <label class="block"><span class="label mb-1 block">Menge</span><NumField v-model="z.menge" :decimals="0" unit="Stk" :min="0" /></label>
               <label class="block" :title="z.preisFest ? 'Es ist schon etwas berechnet: der Stückpreis bleibt' : ''"><span class="label mb-1 flex items-center gap-1">Stückpreis <Lock v-if="z.preisFest" :size="11" /></span>
                 <NumField v-model="z.einzelpreis" unit="€" :class="z.preisFest ? 'pointer-events-none opacity-50' : ''" /></label>
-              <label class="block"><span class="label mb-1 block">Liefertermin</span><input v-model="z.termin" type="date" class="field" /></label>
+              <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="z.termin" /></label>
               <div class="text-xs text-mute">
                 <div v-if="z.untergrenze">geliefert {{ z.alt.geliefert }} · berechnet {{ z.alt.berechnet }} → mindestens {{ z.untergrenze }} Stk</div>
                 <div class="tnum">Summe neu <strong class="text-ink">{{ eur(summe(z)) }}</strong></div>
@@ -131,7 +132,7 @@ async function speichern() {
         <label class="block"><span class="label mb-1 block">Bauteil</span>
           <select v-model="n.angebotKey" class="field"><option value="" disabled>wählen …</option><option v-for="p in positionenVon(n.angebotId)" :key="p.key" :value="p.key">{{ p.teil.name }} {{ p.teil.teilenummer ? `(${p.teil.teilenummer})` : '' }}</option></select></label>
         <label class="block"><span class="label mb-1 block">Menge</span><NumField v-model="n.menge" :decimals="0" unit="Stk" :min="1" /></label>
-        <label class="block"><span class="label mb-1 block">Liefertermin</span><input v-model="n.termin" type="date" class="field" /></label>
+        <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="n.termin" /></label>
         <label class="block" title="Nur bei Bauteilen mit Seriennummern"><span class="label mb-1 block">1. Seriennr.</span><input v-model="n.serienStart" class="field" placeholder="falls nötig" /></label>
         <button type="button" class="mb-2 text-mute hover:text-accent" title="Entfernen" @click="neu.splice(i, 1)"><Trash2 :size="15" /></button>
       </div>

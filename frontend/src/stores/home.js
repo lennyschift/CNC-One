@@ -18,6 +18,8 @@ export const useHome = defineStore('home', () => {
   const geladen = ref(false);
   const laedt = ref(false);
   const stand = ref(null);
+  const diagramme = ref({}); // { fensterId: Ergebnis oder { fehler } }
+  const schema = ref(null); // Datenquellen für den Diagramm-Baukasten
 
   async function laden() {
     try {
@@ -37,7 +39,13 @@ export const useHome = defineStore('home', () => {
     try {
       const typen = [...new Set(layout.value.map((f) => f.typ))];
       const tage = Math.max(1, ...layout.value.filter((f) => f.typ === 'liefertermine').map((f) => Number(f.opt?.tage) || 21));
-      daten.value = await call('cnc_one.api.home.daten', { typen, tage });
+      const defs = Object.fromEntries(layout.value.filter((f) => f.typ === 'diagramm' && f.opt?.defn).map((f) => [f.id, f.opt.defn]));
+      const [d, g] = await Promise.all([
+        call('cnc_one.api.home.daten', { typen: typen.filter((t) => t !== 'diagramm'), tage }),
+        Object.keys(defs).length ? call('cnc_one.api.home.diagramme', { defs }) : {},
+      ]);
+      daten.value = d;
+      diagramme.value = g;
       stand.value = new Date();
     } catch (e) {
       ui.toast(`Startseite: ${e.message}`, 'warn');
@@ -58,12 +66,34 @@ export const useHome = defineStore('home', () => {
     if (neuLaden) aktualisieren();
   }
 
-  const hinzufuegen = (typ, nachId = null) => setzen(einfuegen(layout.value, typ, nachId), { neuLaden: !daten.value[typ] });
+  const hinzufuegen = (typ, nachId = null, opt = null) => {
+    setzen(einfuegen(layout.value, typ, nachId, opt), { neuLaden: typ !== 'diagramm' && !daten.value[typ] });
+    return layout.value.at(nachId ? layout.value.findIndex((x) => x.id === nachId) + 1 : -1);
+  };
   const entfernen = (id) => setzen(layout.value.filter((f) => f.id !== id));
   const ziehen = (id, zielId) => setzen(verschieben(layout.value, id, zielId));
   const versetzenUm = (id, schritt) => setzen(versetzen(layout.value, id, schritt));
   const groesse = (id, g) => setzen(layout.value.map((f) => (f.id === id ? passend({ ...f, ...g }) : f)));
   const opt = (id, o, neuLaden = false) => setzen(optSetzen(layout.value, id, o), { neuLaden });
+
+  /** Ein Diagramm neu berechnen (nach dem Bearbeiten). */
+  async function diagrammLaden(id) {
+    const f = layout.value.find((x) => x.id === id);
+    if (!f?.opt?.defn) return;
+    try {
+      const r = await call('cnc_one.api.home.diagramme', { defs: { [id]: f.opt.defn } });
+      diagramme.value = { ...diagramme.value, ...r };
+    } catch (e) {
+      diagramme.value = { ...diagramme.value, [id]: { fehler: e.message } };
+    }
+  }
+  /** Vorschau im Baukasten, ohne zu speichern. */
+  const vorschau = async (defn) => (await call('cnc_one.api.home.diagramme', { defs: { v: defn } })).v;
+  async function schemaLaden() {
+    if (!schema.value) schema.value = await call('cnc_one.api.home.auswertung_schema');
+    return schema.value;
+  }
+  const merkmalWerte = (quelle, feld) => call('cnc_one.api.home.merkmal_werte', { quelle, feld });
 
   async function zuruecksetzen() {
     try {
@@ -76,5 +106,5 @@ export const useHome = defineStore('home', () => {
     }
   }
 
-  return { layout, eigenes, daten, geladen, laedt, stand, preise, laden, aktualisieren, hinzufuegen, entfernen, ziehen, versetzenUm, groesse, opt, zuruecksetzen };
+  return { layout, eigenes, daten, diagramme, schema, geladen, laedt, stand, preise, diagrammLaden, vorschau, schemaLaden, merkmalWerte, laden, aktualisieren, hinzufuegen, entfernen, ziehen, versetzenUm, groesse, opt, zuruecksetzen };
 });

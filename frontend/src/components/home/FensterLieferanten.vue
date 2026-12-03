@@ -3,7 +3,7 @@
 import { computed } from 'vue';
 import { tageBis } from '../../lib/frist.js';
 
-const props = defineProps({ daten: Array });
+const props = defineProps({daten: Array, fenster: Object, einstellungen: Boolean });
 const liste = computed(() => props.daten ?? []);
 const seit = (iso) => { if (!iso) return ''; const t = -tageBis(iso); return t <= 0 ? 'heute gesendet' : `seit ${t} Tagen`; };
 </script>

@@ -17,6 +17,7 @@ import { call } from '../data/api.js';
 import { stammdatenRoh } from '../data/repo.js';
 import { useWerkstoff } from '../stores/werkstoff.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const ws = useWerkstoff();
 const ui = useUi();
@@ -218,7 +219,7 @@ async function speichern() {
       <div class="grid gap-3 sm:grid-cols-3">
         <label class="block"><span class="label mb-1 block">Lieferant</span>
           <select v-model="bearbeitet.lieferant" class="field"><option value="">–</option><option v-for="l in lieferanten" :key="l.id" :value="l.name">{{ l.name }}{{ l.kuerzel ? ` (${l.kuerzel})` : '' }}</option></select></label>
-        <label class="block"><span class="label mb-1 block">Wareneingang</span><input v-model="bearbeitet.eingang" type="date" class="field" /></label>
+        <label class="block"><span class="label mb-1 block">Wareneingang</span><DatumFeld v-model="bearbeitet.eingang" /></label>
         <label class="block"><span class="label mb-1 block">Interne Charge</span><input v-model="bearbeitet.interneNr" class="field font-medium tnum" :placeholder="interneChargennr(muster, kuerzelVon(bearbeitet.lieferant), bearbeitet.eingang)" @input="nrVonHand = true" />
           <span class="mt-0.5 block text-[11px] text-mute">nach Muster {{ muster }}<button v-if="nrVonHand && neu" type="button" class="ml-1 text-accent hover:underline" @click="nrVonHand = false; nrVorschlagen()">Vorschlag</button></span></label>
         <label class="block"><span class="label mb-1 block">Charge / Schmelze des Lieferanten</span><input v-model="bearbeitet.chargennr" class="field" placeholder="aus dem Lieferschein / Zeugnis" /></label>

@@ -19,6 +19,7 @@ import { formatNr } from '../lib/serien.js';
 import { eur } from '../lib/format.js';
 import { useBelege } from '../stores/belege.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({
   auftrag: { type: Object, default: null }, // Bestellung an diesen Auftrag koppeln
@@ -298,7 +299,7 @@ function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.
             <div class="grid gap-3 md:grid-cols-[1.4fr_1fr_1fr]">
               <div v-if="!auftrag"><CustomerCombobox v-model="kunde" /></div>
               <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="kopf.bestellnr" :kunde-id="kunde" @change="neuAbgleichen" /></label>
-              <label class="block"><span class="label mb-1 block">Bestelldatum</span><input v-model="kopf.datum" type="date" class="field" /></label>
+              <label class="block"><span class="label mb-1 block">Bestelldatum</span><DatumFeld v-model="kopf.datum" /></label>
             </div>
             <p v-if="vorhanden.length" class="flex items-center gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-sm text-warn"><AlertTriangle :size="15" /> Zu dieser Bestellnummer gibt es schon
               <RouterLink v-for="a in vorhanden" :key="a" :to="`/auftraege/${a}`" class="font-semibold underline" @click="emit('schliessen')">{{ a }}</RouterLink>.</p>
@@ -346,8 +347,8 @@ function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.
                   </div>
                   <p v-if="betragAbweichung(p)" class="flex items-center gap-1.5 text-xs text-warn"><AlertTriangle :size="13" /> Menge × Stückpreis = {{ eur(p.menge * p.preis) }}, in der Bestellung steht {{ eur(p.betrag) }}.</p>
                   <div class="grid gap-3 sm:grid-cols-[150px_150px_1fr]">
-                    <label class="block"><span class="label mb-1 block">Liefertermin</span><input v-model="p.termin" type="date" class="field" /></label>
-                    <label class="block" title="Datum bzw. Stand der Zeichnung laut Bestellung"><span class="label mb-1 block">Zeichnungsdatum</span><input v-model="p.zeichnungsdatum" type="date" class="field" /></label>
+                    <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="p.termin" /></label>
+                    <label class="block" title="Datum bzw. Stand der Zeichnung laut Bestellung"><span class="label mb-1 block">Zeichnungsdatum</span><DatumFeld v-model="p.zeichnungsdatum" /></label>
                     <label v-if="!auftrag" class="block"><span class="label mb-1 block">Preise aus</span>
                       <select class="field" :value="p.quelle < 0 ? -2 : p.quelle" @change="quelleWaehlen(p, $event.target.value)">
                         <option v-for="(q, qi) in p.quellen" :key="qi" :value="qi">{{ q.angebot }} · {{ de(q.datum) }} · {{ q.status }}{{ q.erwartet.staffelMenge ? ` · Staffel ${q.erwartet.staffelMenge}` : '' }}</option>

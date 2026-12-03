@@ -9,7 +9,8 @@ import RechnungspostfachKarte from '../components/RechnungspostfachKarte.vue';
 import { call } from '../data/api.js';
 import { benutzer } from '../data/repo.js';
 import { useUi } from '../stores/ui.js';
-import { useMail } from '../stores/mail.js';
+import { useMail } from '../stores/mail.js';
+import DatumFeld from '../components/DatumFeld.vue';
 
 const ui = useUi();
 const mail = useMail();
@@ -145,7 +146,7 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
             </div>
             <p class="mt-1 text-xs text-mute">Mit Enter oder Komma hinzufügen, mit × entfernen.</p>
           </div>
-          <label class="block"><span class="label mb-1 block">Nur Mails ab</span><input v-model="e.abholenAb" type="date" class="field" /></label>
+          <label class="block"><span class="label mb-1 block">Nur Mails ab</span><DatumFeld v-model="e.abholenAb" /></label>
           <div class="grid grid-cols-2 gap-3">
             <label class="block"><span class="label mb-1 block">Ordner</span><input v-model="e.postfachOrdner" class="field" /></label>
             <label class="block"><span class="label mb-1 block">Ordner für Gesendetes</span><input v-model="e.gesendetOrdner" class="field" /></label>

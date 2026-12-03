@@ -14,6 +14,7 @@ import { call } from '../data/api.js';
 import { repo, stammdatenRoh } from '../data/repo.js';
 import { eur } from '../lib/format.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from '../components/DatumFeld.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -179,8 +180,8 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
           <!-- Kopf der Rechnung -->
           <fieldset :disabled="!neu" class="m-0 mt-4 grid min-w-0 grid-cols-2 gap-3 border-0 p-0 sm:grid-cols-3">
             <label class="block"><span class="label mb-1 block">Rechnungsnummer</span><input v-model="form.rechnungsnr" class="field tnum" :class="!form.rechnungsnr ? '!border-warn' : ''" /></label>
-            <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><input v-model="form.rechnungsdatum" type="date" class="field" :class="!form.rechnungsdatum ? '!border-warn' : ''" /></label>
-            <label class="block"><span class="label mb-1 block">Fällig am</span><input v-model="form.faelligAm" type="date" class="field" /></label>
+            <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><DatumFeld v-model="form.rechnungsdatum" :class="!form.rechnungsdatum ? '!border-warn' : ''" /></label>
+            <label class="block"><span class="label mb-1 block">Fällig am</span><DatumFeld v-model="form.faelligAm" /></label>
             <label class="block"><span class="label mb-1 block">Art</span><select v-model="form.art" class="field"><option>Rechnung</option><option>Gutschrift</option></select></label>
             <label class="block"><span class="label mb-1 block">Unsere Bestellung</span><input v-model="form.bestellreferenz" class="field tnum" /></label>
             <label class="block"><span class="label mb-1 block">IBAN des Lieferanten</span><input v-model="form.iban" class="field tnum" /></label>

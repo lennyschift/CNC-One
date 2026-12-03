@@ -10,6 +10,7 @@ import { ROLLEN, tabelleDeuten, rollenMitKopf, zeileWerte, passtZu, vorlageAus }
 import { dateiPfad } from '../lib/mailanfrage.js';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ anfrage: { type: Object, required: true } });
 const emit = defineEmits(['schliessen', 'uebernehmen']);
@@ -185,7 +186,7 @@ function uebernehmen() {
                         <div v-if="z[i - 1] && z[i - 1] !== eingaben[zi].menge" class="mt-0.5 text-[10px] text-mute">Mail: {{ z[i - 1] }}</div>
                       </template>
                       <template v-else-if="zi >= datenStart && rollen[i - 1] === 'liefertermin' && eingaben[zi]?.datei && !waehle">
-                        <input v-model="eingaben[zi].liefertermin" type="date" class="field !w-36 !py-1" @click.stop />
+                        <DatumFeld v-model="eingaben[zi].liefertermin" class="!w-44 !py-1" @click.stop klein />
                         <div v-if="z[i - 1]" class="mt-0.5 text-[10px]" :class="eingaben[zi].liefertermin ? 'text-mute' : 'text-warn'">Mail: {{ z[i - 1] }}<template v-if="!eingaben[zi].liefertermin"> (kein Datum)</template></div>
                       </template>
                       <span v-else>{{ z[i - 1] }}</span>

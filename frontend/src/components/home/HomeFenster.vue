@@ -16,18 +16,20 @@ const emit = defineEmits(['ziehen-start', 'ziehen-ende']);
 const home = useHome();
 const def = computed(() => FENSTER[props.fenster.typ] ?? {});
 const einstellungen = ref(false);
-const hatEinstellungen = computed(() => ['kennzahlen', 'liefertermine', 'schnellzugriff'].includes(props.fenster.typ));
+const hatEinstellungen = computed(() => ['kennzahlen', 'liefertermine', 'schnellzugriff', 'diagramm'].includes(props.fenster.typ));
 
 // Größe ändern: Zeiger festhalten, Größe live einrasten, beim Loslassen speichern (der Store wartet kurz)
 const zug = ref(null);
-function griffStart(e) {
+// achse: 'bh' = Ecke, 'b' = rechte Kante (nur Breite), 'h' = untere Kante (nur Höhe)
+function griffStart(e, achse = 'bh') {
   e.preventDefault();
-  zug.value = { x: e.clientX, y: e.clientY, b: props.fenster.b, h: props.fenster.h };
+  zug.value = { x: e.clientX, y: e.clientY, b: props.fenster.b, h: props.fenster.h, achse };
   e.target.setPointerCapture(e.pointerId);
 }
 function griffBewegen(e) {
   if (!zug.value) return;
-  const g = groesseAusZug(props.fenster, zug.value, e.clientX - zug.value.x, e.clientY - zug.value.y, props.rasterBreite);
+  const { achse } = zug.value;
+  const g = groesseAusZug(props.fenster, zug.value, achse.includes('b') ? e.clientX - zug.value.x : 0, achse.includes('h') ? e.clientY - zug.value.y : 0, props.rasterBreite);
   if (g.b !== props.fenster.b || g.h !== props.fenster.h) home.groesse(props.fenster.id, { b: g.b, h: g.h });
 }
 function griffEnde() { zug.value = null; }
@@ -65,8 +67,13 @@ function griffTaste(e) {
       </template>
     </header>
     <div class="min-h-0 flex-1 overflow-auto px-4 pb-4">
-      <slot :einstellungen="einstellungen && anpassen" />
+      <slot :einstellungen="einstellungen && anpassen" :schliessen="() => (einstellungen = false)" />
     </div>
+    <!-- Kanten zum Ändern nur der Breite bzw. nur der Höhe -->
+    <template v-if="anpassen">
+      <div class="absolute inset-y-8 right-0 z-10 w-2 cursor-ew-resize touch-none hover:bg-accent/20" title="Breite ändern" @pointerdown="(e) => griffStart(e, 'b')" @pointermove="griffBewegen" @pointerup="griffEnde" @pointercancel="griffEnde" />
+      <div class="absolute inset-x-8 bottom-0 z-10 h-2 cursor-ns-resize touch-none hover:bg-accent/20" title="Höhe ändern" @pointerdown="(e) => griffStart(e, 'h')" @pointermove="griffBewegen" @pointerup="griffEnde" @pointercancel="griffEnde" />
+    </template>
     <!-- Griff zum Ändern der Größe -->
     <button
       v-if="anpassen"
@@ -74,7 +81,7 @@ function griffTaste(e) {
       class="absolute bottom-0 right-0 z-10 h-6 w-6 cursor-nwse-resize touch-none text-mute hover:text-accent focus-visible:text-accent"
       title="Größe ändern (ziehen oder Pfeiltasten)"
       aria-label="Größe ändern"
-      @pointerdown="griffStart"
+      @pointerdown="(e) => griffStart(e, 'bh')"
       @pointermove="griffBewegen"
       @pointerup="griffEnde"
       @pointercancel="griffEnde"

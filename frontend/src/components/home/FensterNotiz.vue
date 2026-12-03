@@ -3,7 +3,7 @@
 import { ref, watch } from 'vue';
 import { useHome } from '../../stores/home.js';
 
-const props = defineProps({ fenster: Object });
+const props = defineProps({fenster: Object, daten: null, einstellungen: Boolean });
 const home = useHome();
 const text = ref(props.fenster.opt?.text ?? '');
 watch(() => props.fenster.opt?.text, (t) => { if (t !== undefined && t !== text.value) text.value = t; });

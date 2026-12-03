@@ -7,7 +7,8 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { onClickOutside, useDebounceFn } from '@vueuse/core';
 import { call } from '../data/api.js';
 import { ListFilter, Plus, X, Pin, PinOff, Bookmark, Trash2, Search, ArrowUpDown, ArrowUp, ArrowDown } from '@lucide/vue';
-import { felderAus, neuerFilter, anwenden, aktiv, beschreibung, sortieren } from '../lib/filter.js';
+import { felderAus, neuerFilter, anwenden, aktiv, beschreibung, sortieren } from '../lib/filter.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({
   liste: { type: Array, required: true },
@@ -203,8 +204,8 @@ function ansichtLoeschen(a) { ansichten.value = ansichten.value.filter((x) => x 
       </template>
       <template v-else-if="filter[offen].typ === 'datum'">
         <div class="grid grid-cols-2 gap-2">
-          <label class="block"><span class="label mb-1 block">von</span><input v-model="filter[offen].von" type="date" class="field" /></label>
-          <label class="block"><span class="label mb-1 block">bis</span><input v-model="filter[offen].bis" type="date" class="field" @change="fertig" /></label>
+          <label class="block"><span class="label mb-1 block">von</span><DatumFeld v-model="filter[offen].von" /></label>
+          <label class="block"><span class="label mb-1 block">bis</span><DatumFeld v-model="filter[offen].bis" @change="fertig" /></label>
         </div>
       </template>
       <template v-else-if="filter[offen].typ === 'janein'">

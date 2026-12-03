@@ -15,6 +15,7 @@ import StatusBadge from '../components/StatusBadge.vue';
 import { useMail } from '../stores/mail.js';
 import { useUi } from '../stores/ui.js';
 import { gruppeStand, summe, abweichung } from '../lib/terminabfrage.js';
+import DatumFeld from '../components/DatumFeld.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -306,7 +307,7 @@ watch(() => route.params.id, (id, alt) => { if (id && alt && id !== alt) { t.val
                   <div v-for="(e, i) in antworten[g.schluessel]" :key="i" class="mb-1 flex items-center gap-1.5">
                     <input v-model.number="e.menge" type="number" min="0" class="field gelb !w-20 !px-2 !py-1 text-right text-sm tnum" title="Liefermenge" />
                     <span class="text-xs text-mute">{{ g.kunde.einheit || 'Stk' }} am</span>
-                    <input v-model="e.datum" type="date" class="field gelb !w-[9.5rem] !px-2 !py-1 text-sm tnum" title="Avisiertes Lieferdatum" />
+                    <DatumFeld v-model="e.datum" class="gelb !w-44 !pl-2 !py-1 text-sm tnum" title="Avisiertes Lieferdatum" klein />
                     <button v-if="antworten[g.schluessel].length > 1" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-accent" title="Teillieferung entfernen" @click="entfernen(g, i)"><Trash2 :size="14" /></button>
                   </div>
                   <div class="mt-1 flex flex-wrap items-center gap-2 text-xs">

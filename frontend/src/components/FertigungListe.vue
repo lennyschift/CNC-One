@@ -6,10 +6,11 @@ import WiederholZeichen from './WiederholZeichen.vue';
 import MaterialChip from './MaterialChip.vue';
 import StatusBadge from './StatusBadge.vue';
 import { produziert, tageBis, zeitenFehlen, zielTermin } from '../lib/fertigung.js';
+import { kwText } from '../lib/kw.js';
 
 defineProps({ liste: { type: Array, required: true } });
 const aktuell = (fb) => fb.arbeitsgaenge.find((a) => a.gebucht < fb.menge) ?? null;
-const tag = (d) => (d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' }) : '–');
+const tag = (d) => (d ? `${new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })} · ${kwText(d)}` : '–');
 const terminFarbe = (fb) => {
   const t = tageBis(zielTermin(fb));
   if (fb.status === 'Fertig' || t === null) return 'text-mute';

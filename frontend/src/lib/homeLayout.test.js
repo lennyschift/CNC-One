@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { vorschlag, einfuegen, verschieben, versetzen, groesseAusZug, passend, optSetzen, SPALTEN, ABSTAND_PX, ZEILE_PX } from './homeLayout.js';
 import { FENSTER, KENNZAHLEN } from '../data/homeFenster.js';
 
-const L = [{ id: 'a', typ: 'anfragen', b: 6, h: 4, opt: {} }, { id: 'b', typ: 'notiz', b: 4, h: 3, opt: {} }, { id: 'c', typ: 'fertigung', b: 6, h: 4, opt: {} }];
+const L = [{ id: 'a', typ: 'anfragen', b: 12, h: 10, opt: {} }, { id: 'b', typ: 'notiz', b: 4, h: 3, opt: {} }, { id: 'c', typ: 'fertigung', b: 6, h: 4, opt: {} }];
 
 describe('Startseite: Anordnung', () => {
   it('Vorschlag je Rolle, ohne Preisrecht ohne Fenster mit Beträgen', () => {
@@ -35,10 +35,10 @@ describe('Startseite: Anordnung', () => {
     const breite = 1200;
     const spalte = (breite - (SPALTEN - 1) * ABSTAND_PX) / SPALTEN;
     const f = L[0];
-    expect(groesseAusZug(f, f, 2 * (spalte + ABSTAND_PX), ZEILE_PX + ABSTAND_PX, breite)).toMatchObject({ b: 8, h: 5 });
-    expect(groesseAusZug(f, f, 0.4 * spalte, 0, breite)).toMatchObject({ b: 6, h: 4 }); // unter halber Spalte: bleibt
+    expect(groesseAusZug(f, f, 2 * (spalte + ABSTAND_PX), ZEILE_PX + ABSTAND_PX, breite)).toMatchObject({ b: 14, h: 11 });
+    expect(groesseAusZug(f, f, 0.4 * spalte, 0, breite)).toMatchObject({ b: 12, h: 10 }); // unter halber Spalte: bleibt
     expect(groesseAusZug(f, f, -5000, -5000, breite)).toMatchObject({ b: FENSTER.anfragen.minB, h: FENSTER.anfragen.minH });
-    expect(groesseAusZug(f, f, 5000, 5000, breite)).toMatchObject({ b: 12, h: 10 });
+    expect(groesseAusZug(f, f, 5000, 5000, breite)).toMatchObject({ b: 24, h: 40 });
     expect(passend({ typ: 'notiz', b: 0, h: 0 })).toMatchObject({ b: FENSTER.notiz.b, h: FENSTER.notiz.h });
   });
 

@@ -16,7 +16,8 @@ import NumField from '../components/NumField.vue';
 import { useAnfragen } from '../stores/anfragen.js';
 import { useUi } from '../stores/ui.js';
 import { useBelege } from '../stores/belege.js';
-import { mailText, istFrei } from '../lib/anfrage.js';
+import { mailText, istFrei } from '../lib/anfrage.js';
+import DatumFeld from '../components/DatumFeld.vue';
 
 const route = useRoute();
 const store = useAnfragen();
@@ -228,7 +229,7 @@ const de = (iso) => new Date(iso).toLocaleDateString('de-DE');
         <h3 class="mb-3 text-sm font-semibold">Angebot des Lieferanten</h3>
         <div class="grid grid-cols-2 gap-3">
           <label class="block"><span class="label mb-1 block">Angebotsnummer des Lieferanten</span><input v-model="form.angebotsnr" class="field" placeholder="z. B. AN-5521" /></label>
-          <label class="block"><span class="label mb-1 block">Gültig bis</span><input v-model="form.gueltigBis" type="date" class="field" /></label>
+          <label class="block"><span class="label mb-1 block">Gültig bis</span><DatumFeld v-model="form.gueltigBis" /></label>
           <label class="col-span-2 block"><span class="label mb-1 block">Lieferzeit</span><input v-model="form.lieferzeit" class="field" placeholder="z. B. 2 Wochen, KW 50, ab Lager" /></label>
           <label class="block"><span class="label mb-1 block">Nebenkosten (einmal je Angebot)</span><NumField v-model="form.nebenkosten" unit="€" /></label>
           <label class="block"><span class="label mb-1 block">wofür</span><input v-model="form.nebenkostenText" class="field" placeholder="z. B. Verpackung, Fracht" /></label>

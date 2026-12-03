@@ -13,6 +13,7 @@ import { angebotLesen, zuordnen, preiseFuer, abgleich, spaltenVorlage, ROLLEN, P
 import { eur, zahl } from '../lib/format.js';
 import { useAnfragen } from '../stores/anfragen.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ anfrage: { type: Object, required: true }, datei: { type: Object, default: null } });
 const emit = defineEmits(['schliessen', 'erfasst']);
@@ -178,7 +179,7 @@ async function uebernehmen() {
             <div class="min-h-0 space-y-4 overflow-auto p-5">
               <section class="grid gap-3 sm:grid-cols-3">
                 <label class="block"><span class="label mb-1 block">Angebotsnummer</span><input v-model="kopf.angebotsnr" class="field" /></label>
-                <label class="block"><span class="label mb-1 block">Gültig bis</span><input v-model="kopf.gueltigBis" type="date" class="field" /></label>
+                <label class="block"><span class="label mb-1 block">Gültig bis</span><DatumFeld v-model="kopf.gueltigBis" /></label>
                 <label class="block"><span class="label mb-1 block">Lieferzeit</span><input v-model="kopf.lieferzeit" class="field" placeholder="z. B. 2 Arbeitstage" /></label>
               </section>
 

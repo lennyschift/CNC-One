@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { Calculator, FileText, ClipboardList, Factory, Truck, Receipt, Database, Send, Warehouse, Inbox, FolderOpen } from '@lucide/vue';
+import { House, Calculator, FileText, ClipboardList, Factory, Truck, Receipt, Database, Send, Warehouse, Inbox, FolderOpen } from '@lucide/vue';
 import { useMail } from '../stores/mail.js';
 import { onClickOutside } from '@vueuse/core';
 import { useRoute } from 'vue-router';
@@ -35,7 +35,7 @@ const punkte = [
   <nav class="flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-3">
     <!-- Logo = Startseite (Home, eigene Kommandozentrale) -->
     <RouterLink to="/home" class="group relative mb-3 grid h-10 w-10 place-items-center rounded-xl bg-accent text-sm font-semibold tracking-tight text-white shadow-sm transition hover:scale-105" :class="route.meta.bereich === 'home' ? 'ring-2 ring-accent/40 ring-offset-2 ring-offset-surface' : ''" title="Home">
-      C1
+      <House :size="20" :stroke-width="2" />
       <span class="pointer-events-none absolute left-full z-20 ml-3 whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs font-normal text-bg opacity-0 transition group-hover:opacity-100">Home</span>
     </RouterLink>
     <template v-for="p in punkte" :key="p.id">

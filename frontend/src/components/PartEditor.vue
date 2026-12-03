@@ -18,6 +18,7 @@ import { useAngebot } from '../stores/angebot.js';
 import { repo } from '../data/repo.js';
 import { eur } from '../lib/format.js';
 import { festerPreis, berechne } from '../lib/calc.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ teil: { type: Object, required: true }, ergebnis: { type: Object, required: true } });
 const emit = defineEmits(['anfrage']);
@@ -160,7 +161,7 @@ const groesse = (b) => (b > 1e6 ? `${zahl(b / 1e6, 1)} MB` : `${zahl(b / 1e3, 0)
         <!-- Liefertermin der Position: steht nicht im Angebot, geht in Auftrag und Fertigung -->
         <label class="block" title="Steht nicht im Angebot; wird in den Auftrag und die Fertigung übernommen und lässt sich dort ändern">
           <span class="label mb-1 flex items-center gap-1.5"><CalendarDays :size="12" /> Liefertermin <span class="font-normal normal-case text-mute">(intern)</span></span>
-          <input v-model="teil.liefertermin" type="date" class="field" />
+          <DatumFeld v-model="teil.liefertermin" />
         </label>
         </div>
       </div>

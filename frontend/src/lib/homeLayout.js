@@ -1,17 +1,18 @@
-// Anordnung der Startseite (Home): Raster mit 12 Spalten, jedes Fenster belegt b Spalten und h Zeilen. Hier nur reine
+// Anordnung der Startseite (Home): feines Raster mit 24 Spalten und 40-px-Zeilen, jedes Fenster belegt b Spalten und h Zeilen. Hier nur reine
 // Funktionen (ohne Vue), damit sie testbar sind: Fenster einfügen, verschieben, Größe aus einem Zug mit der Maus.
 import { FENSTER, VORSCHLAG } from '../data/homeFenster.js';
 
-export const SPALTEN = 12;
-export const ZEILE_PX = 84; // Höhe einer Rasterzeile
-export const ABSTAND_PX = 16; // Abstand zwischen den Fenstern
+export const SPALTEN = 24;
+export const ZEILE_PX = 40; // Höhe einer Rasterzeile
+export const ABSTAND_PX = 12; // Abstand zwischen den Fenstern
+export const RASTER = 24; // Kennung des Rasters (der Server rechnet ältere Anordnungen um)
 
 const neueId = () => Math.random().toString(36).slice(2, 10);
 
 /** Grenzen eines Fenstertyps (kleinste/größte Breite und Höhe). */
 export function grenzen(typ) {
   const f = FENSTER[typ] ?? {};
-  return { minB: f.minB ?? 3, minH: f.minH ?? 2, maxB: SPALTEN, maxH: f.maxH ?? 10 };
+  return { minB: f.minB ?? 4, minH: f.minH ?? 3, maxB: SPALTEN, maxH: f.maxH ?? 40 };
 }
 
 const klemmen = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -19,7 +20,7 @@ const klemmen = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 /** Größe auf die Grenzen des Typs bringen. */
 export function passend(f) {
   const g = grenzen(f.typ);
-  return { ...f, b: klemmen(Math.round(f.b || FENSTER[f.typ]?.b || 4), g.minB, g.maxB), h: klemmen(Math.round(f.h || FENSTER[f.typ]?.h || 3), g.minH, g.maxH) };
+  return { ...f, r: RASTER, b: klemmen(Math.round(f.b || FENSTER[f.typ]?.b || 8), g.minB, g.maxB), h: klemmen(Math.round(f.h || FENSTER[f.typ]?.h || 8), g.minH, g.maxH) };
 }
 
 /** Vorschlag für die Rollen des Benutzers (wenn er noch nichts angepasst hat); Fenster ohne Recht fallen weg. */
@@ -30,8 +31,8 @@ export function vorschlag(rollen = [], preise = true) {
 }
 
 /** Neues Fenster am Ende (oder nach `nachId`) mit der Standardgröße des Typs. */
-export function einfuegen(layout, typ, nachId = null) {
-  const f = passend({ id: neueId(), typ, b: FENSTER[typ]?.b, h: FENSTER[typ]?.h, opt: structuredClone(FENSTER[typ]?.opt ?? {}) });
+export function einfuegen(layout, typ, nachId = null, opt = null) {
+  const f = passend({ id: neueId(), typ, b: FENSTER[typ]?.b, h: FENSTER[typ]?.h, opt: JSON.parse(JSON.stringify(opt ?? FENSTER[typ]?.opt ?? {})) }); // auch reaktive Objekte kopierbar
   const i = nachId ? layout.findIndex((x) => x.id === nachId) : -1;
   return i < 0 ? [...layout, f] : [...layout.slice(0, i + 1), f, ...layout.slice(i + 1)];
 }

@@ -1,6 +1,7 @@
 <script setup>
-// Startseite (Home): die eigene Kommandozentrale. Jeder Benutzer legt sich Fenster auf ein Raster mit 12 Spalten,
-// verschiebt sie (Kopf ziehen oder Pfeile) und ändert die Größe (Griff unten rechts). Die Anordnung wird je Benutzer am
+// Startseite (Home): die eigene Kommandozentrale. Jeder Benutzer legt sich Fenster auf ein feines Raster (24 Spalten,
+// 40-px-Zeilen), verschiebt sie (Kopf ziehen oder Pfeile) und ändert die Größe (Ecke, rechte oder untere Kante).
+// Diagramme baut sich jeder selbst (Datenquelle, Kennzahl, Einteilung, Filter, Darstellung). Die Anordnung wird je Benutzer am
 // Server gespeichert; ohne eigene Anordnung gibt es einen Vorschlag passend zur Rolle.
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { LayoutGrid, Plus, Check, RefreshCw, RotateCcw, X } from '@lucide/vue';
@@ -19,10 +20,12 @@ import FensterLieferanten from '../components/home/FensterLieferanten.vue';
 import FensterRechnungen from '../components/home/FensterRechnungen.vue';
 import FensterSchnellzugriff from '../components/home/FensterSchnellzugriff.vue';
 import FensterNotiz from '../components/home/FensterNotiz.vue';
+import FensterDiagramm from '../components/home/FensterDiagramm.vue';
 
 const INHALT = {
   kennzahlen: FensterKennzahlen, anfragen: FensterAnfragen, checkliste: FensterCheckliste, liefertermine: FensterLiefertermine,
   fertigung: FensterFertigung, lieferanten: FensterLieferanten, rechnungen: FensterRechnungen, schnellzugriff: FensterSchnellzugriff, notiz: FensterNotiz,
+  diagramm: FensterDiagramm,
 };
 const home = useHome();
 const mail = useMail();
@@ -80,7 +83,7 @@ const zeit = computed(() => (home.stand ? home.stand.toLocaleTimeString('de-DE',
       <button v-else class="btn" @click="anpassen = true"><LayoutGrid :size="15" /> Anpassen</button>
     </div>
     <p v-if="anpassen" class="mb-4 rounded-xl border border-dashed border-line bg-surface2 px-4 py-2.5 text-xs text-mute">
-      Fenster am Kopf ziehen zum Verschieben, unten rechts am Griff ziehen für die Größe. Über das Zahnrad wählst du, was ein Fenster zeigt. Alles wird automatisch für dich gespeichert.
+      Fenster am Kopf ziehen zum Verschieben. Größe: an der Ecke unten rechts, an der rechten Kante (nur Breite) oder an der unteren Kante (nur Höhe) ziehen. Über das Zahnrad wählst du, was ein Fenster zeigt – bei Diagrammen öffnet es den Baukasten. Alles wird automatisch für dich gespeichert.
     </p>
 
     <div v-if="!home.geladen" class="card p-6 text-sm text-mute">Wird geladen …</div>
@@ -91,8 +94,8 @@ const zeit = computed(() => (home.stand ? home.stand.toLocaleTimeString('de-DE',
       <button class="btn btn-primary mt-4" @click="anpassen = true; katalog = true"><Plus :size="15" /> Fenster hinzufügen</button>
     </div>
 
-    <!-- Raster: 12 Spalten, Zeilen fester Höhe; auf schmalen Bildschirmen alles untereinander -->
-    <div ref="raster" class="home-raster grid grid-cols-12 [grid-auto-flow:row_dense]" :style="{ gap: `${ABSTAND_PX}px`, gridAutoRows: `${ZEILE_PX}px` }">
+    <!-- Raster: 24 Spalten, Zeilen fester Höhe; auf schmalen Bildschirmen alles untereinander -->
+    <div ref="raster" class="home-raster grid grid-cols-24 [grid-auto-flow:row_dense]" :style="{ gap: `${ABSTAND_PX}px`, gridAutoRows: `${ZEILE_PX}px` }">
       <div
         v-for="f in home.layout"
         :key="f.id"
@@ -103,8 +106,8 @@ const zeit = computed(() => (home.stand ? home.stand.toLocaleTimeString('de-DE',
         @drop.prevent="gezogen = null"
       >
         <HomeFenster class="flex-1" :fenster="f" :anpassen="anpassen" :raster-breite="rasterBreite" @ziehen-start="(id) => (gezogen = id)" @ziehen-ende="gezogen = null">
-          <template #default="{ einstellungen }">
-            <component :is="INHALT[f.typ]" :fenster="f" :daten="datenFuer(f)" :einstellungen="einstellungen" />
+          <template #default="{ einstellungen, schliessen }">
+            <component :is="INHALT[f.typ]" :fenster="f" :daten="datenFuer(f)" :einstellungen="einstellungen" v-bind="f.typ === 'diagramm' ? { schliessen } : {}" />
           </template>
         </HomeFenster>
       </div>
@@ -136,7 +139,7 @@ const zeit = computed(() => (home.stand ? home.stand.toLocaleTimeString('de-DE',
 
 <style scoped>
 /* Breite/Höhe aus dem Raster; schmale Bildschirme: volle Breite, Höhe bleibt */
-.home-zelle { grid-column: span 12 / span 12; grid-row: span var(--h) / span var(--h); }
+.home-zelle { grid-column: span 24 / span 24; grid-row: span var(--h) / span var(--h); }
 @media (min-width: 900px) {
   .home-zelle { grid-column: span var(--b) / span var(--b); }
 }

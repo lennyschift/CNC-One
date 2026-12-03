@@ -8,6 +8,7 @@ import { Plus, Trash2, Check, Truck, FileText, Scale, Crown } from '@lucide/vue'
 import NumField from './NumField.vue';
 import { eur } from '../lib/format.js';
 import { preisFuerMenge } from '../lib/anfrage.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({
   ag: { type: Object, required: true },
@@ -96,7 +97,7 @@ function uebernehmen(z) {
             <template v-else>{{ z.einmalig ? eur(z.einmalig) : '–' }}</template>
           </td>
           <td class="px-2 py-1.5">
-            <input v-if="z.quelle === 'hand'" v-model="z.m.termin" type="date" class="field !w-36 !py-0.5 !text-xs" :disabled="nurAnsicht" />
+            <DatumFeld v-if="z.quelle === 'hand'" v-model="z.m.termin" class="!w-44 !py-0.5 !text-xs" :disabled="nurAnsicht" klein />
             <span v-else-if="z.termin" class="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-semibold" :class="z.datum && z.datum === schnellster ? 'bg-ok/15 text-ok' : 'bg-surface2'"><Truck :size="11" /> {{ z.termin }}</span>
             <span v-else class="text-mute">–</span>
           </td>

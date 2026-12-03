@@ -4,7 +4,7 @@ import { computed } from 'vue';
 import { eur } from '../../lib/format.js';
 import { tageBis } from '../../lib/frist.js';
 
-const props = defineProps({ daten: Array });
+const props = defineProps({daten: Array, fenster: Object, einstellungen: Boolean });
 const liste = computed(() => (props.daten ?? []).filter((x) => x.offen > 0));
 const summe = computed(() => liste.value.reduce((s, x) => s + x.offen, 0));
 const faellig = (iso) => { if (!iso) return ''; const t = tageBis(iso); return t < 0 ? `${-t} Tage überfällig` : t === 0 ? 'heute fällig' : `fällig in ${t} Tagen`; };

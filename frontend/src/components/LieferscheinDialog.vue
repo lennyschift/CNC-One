@@ -14,6 +14,7 @@ import { call } from '../data/api.js';
 import { bereich, bereichText, hoechste } from '../lib/serien.js';
 import { useBelege } from '../stores/belege.js';
 import { useLieferung } from '../stores/lieferung.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ auftragId: { type: String, default: '' } });
 const emit = defineEmits(['schliessen', 'angelegt']);
@@ -136,7 +137,7 @@ async function anlegen() {
       <div v-if="!auftragId" class="max-w-md"><CustomerCombobox v-model="kundeId" /></div>
 
       <div class="grid gap-3 sm:grid-cols-3">
-        <label class="block"><span class="label mb-1 block">Lieferdatum</span><input v-model="kopf.lieferdatum" type="date" class="field" /></label>
+        <label class="block"><span class="label mb-1 block">Lieferdatum</span><DatumFeld v-model="kopf.lieferdatum" /></label>
         <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="kopf.kundenbestellnr" :kunde-id="kundeId" /></label>
         <label class="block"><span class="label mb-1 block">Bemerkung</span><input v-model="kopf.bemerkung" class="field" /></label>
       </div>

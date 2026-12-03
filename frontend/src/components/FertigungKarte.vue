@@ -7,6 +7,7 @@ import MaterialChip from './MaterialChip.vue';
 import ProjektMarke from './ProjektMarke.vue';
 import { useBelege } from '../stores/belege.js';
 import { bereichText } from '../lib/serien.js';
+import { kwText, datumMitKw } from '../lib/kw.js';
 import { produziert, fortschritt, ueberproduktion, tageBis, zeitenFehlen, checkOffen, checkStand, zielTermin } from '../lib/fertigung.js';
 
 const props = defineProps({ fb: { type: Object, required: true } });
@@ -21,8 +22,8 @@ const terminText = computed(() => {
   if (tage.value === null) return 'kein Termin';
   if (props.fb.status === 'Fertig') return new Date(zielTermin(props.fb)).toLocaleDateString('de-DE');
   if (tage.value < 0) return `${-tage.value} Tg überfällig`;
-  if (tage.value === 0) return 'heute';
-  return `in ${tage.value} Tg`;
+  if (tage.value === 0) return `heute · ${kwText(zielTermin(props.fb))}`;
+  return `in ${tage.value} Tg · ${kwText(zielTermin(props.fb))}`;
 });
 const terminFarbe = computed(() => {
   if (props.fb.status === 'Fertig' || tage.value === null) return 'text-mute';
@@ -61,7 +62,7 @@ const weg = computed(() => props.fb.arbeitsgaenge.some((a) => a.typ === 'fremd' 
           <Truck v-if="a.typ === 'fremd'" :size="10" /><Cog v-else :size="10" />{{ a.typ === 'fremd' ? (a.lieferant || 'Fremd') : (a.maschine || 'Maschine?') }}
         </span>
       </div>
-      <span class="inline-flex shrink-0 items-center gap-1 text-[11px]" :class="terminFarbe" :title="`Fertig bis ${fb.fertigBis ? new Date(fb.fertigBis).toLocaleDateString('de-DE') : '–'} · Liefertermin beim Kunden ${fb.termin ? new Date(fb.termin).toLocaleDateString('de-DE') : '–'}`"><CalendarClock :size="12" />{{ terminText }}</span>
+      <span class="inline-flex shrink-0 items-center gap-1 text-[11px]" :class="terminFarbe" :title="`Fertig bis ${fb.fertigBis ? datumMitKw(fb.fertigBis) : '–'} · Liefertermin beim Kunden ${fb.termin ? datumMitKw(fb.termin) : '–'}`"><CalendarClock :size="12" />{{ terminText }}</span>
     </div>
     <div v-if="weg" class="mt-2 inline-flex items-center gap-1 rounded-md bg-surface2 px-2 py-0.5 text-[11px] text-warn"><Truck :size="11" /> Beim Lieferanten</div>
     <MaterialChip :fb="fb" class="mr-1 mt-2" />

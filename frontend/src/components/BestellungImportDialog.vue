@@ -19,6 +19,7 @@ import { dateiArt } from '../stores/angebot.js';
 import { eur } from '../lib/format.js';
 import { useAngebot } from '../stores/angebot.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const emit = defineEmits(['schliessen']);
 const angebot = useAngebot();
@@ -165,7 +166,7 @@ const de = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('de-DE
               <div class="grid gap-3 md:grid-cols-[minmax(240px,1.3fr)_1fr_1fr_1fr]">
                 <CustomerCombobox :model-value="kunde" @update:model-value="kundeGeaendert" />
                 <label class="block"><span class="label mb-1 block">Bestellnummer</span><BestellnrFeld v-model="kopf.bestellnr" :kunde-id="kunde" platzhalter="" /></label>
-                <label class="block"><span class="label mb-1 block">Bestelldatum</span><input v-model="kopf.datum" type="date" class="field" /></label>
+                <label class="block"><span class="label mb-1 block">Bestelldatum</span><DatumFeld v-model="kopf.datum" /></label>
                 <div class="text-xs text-mute"><span class="label mb-1 block">Bestellung</span><span class="inline-flex items-center gap-1"><FileText :size="13" class="text-accent" /> {{ bestellPdf.name }}</span><div v-if="kopf.liefertermin">Liefertermin {{ de(kopf.liefertermin) }}</div></div>
               </div>
               <p v-if="vorhanden.length" class="flex items-center gap-2 rounded-xl bg-warn/10 px-3 py-2 text-xs"><AlertTriangle :size="14" class="shrink-0 text-warn" /> Zu dieser Bestellnummer gibt es schon den Auftrag {{ vorhanden.join(', ') }}.</p>

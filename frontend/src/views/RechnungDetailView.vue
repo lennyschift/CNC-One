@@ -17,6 +17,7 @@ import { useRechnung } from '../stores/rechnung.js';
 import { useFirma } from '../stores/firma.js';
 import { benutzer } from '../data/repo.js';
 import { eur } from '../lib/format.js';
+import DatumFeld from '../components/DatumFeld.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -171,7 +172,7 @@ function zeigePdf() {
       <section v-if="r.status === 'Entwurf'" class="card p-5">
         <h3 class="mb-3 text-sm font-semibold">Angaben</h3>
         <div class="grid grid-cols-2 gap-3">
-          <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><input v-model="form.rechnungsdatum" type="date" class="field" /></label>
+          <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><DatumFeld v-model="form.rechnungsdatum" /></label>
           <NumField v-model="form.zahlungszielTage" label="Zahlungsziel" unit="Tage" :decimals="0" />
           <label class="col-span-2 block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="form.kundenbestellnr" :kunde-id="r.kundeId" /></label>
           <BankWahl v-model="form.bankIban" :text="r.zahlungshinweis" class="col-span-2" />
@@ -184,7 +185,7 @@ function zeigePdf() {
         <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold"><Banknote :size="16" class="text-accent" /> Zahlung erfassen</h3>
         <div class="grid grid-cols-2 gap-3">
           <NumField v-model="zahlung.betrag" label="Betrag" unit="€" />
-          <label class="block"><span class="label mb-1 block">Datum</span><input v-model="zahlung.datum" type="date" class="field" /></label>
+          <label class="block"><span class="label mb-1 block">Datum</span><DatumFeld v-model="zahlung.datum" /></label>
           <label class="block"><span class="label mb-1 block">Eingegangen auf</span><select v-model="zahlung.konto" class="field"><option value="">–</option><option v-for="k in konten" :key="k">{{ k }}</option></select></label>
           <label class="block"><span class="label mb-1 block">Verwendungszweck</span><input v-model="zahlung.referenz" class="field" /></label>
         </div>

@@ -11,6 +11,7 @@ import MailHtml from './MailHtml.vue';
 import { benutzer } from '../data/repo.js';
 import { useAnfragen } from '../stores/anfragen.js';
 import { useUi } from '../stores/ui.js';
+import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ vorgang: { type: String, required: true } });
 const emit = defineEmits(['schliessen', 'gesendet']);
@@ -140,13 +141,13 @@ const bereit = () => v.value && v.value.bereit && (v.value.an.trim() || v.value.
             <section v-if="v.positionen?.length" class="rounded-xl border border-line px-3 py-2.5">
               <div class="mb-2 flex flex-wrap items-center gap-2">
                 <span class="label flex items-center gap-1.5"><CalendarClock :size="12" /> Gewünschter Liefertermin</span>
-                <span v-if="v.positionen.length > 1" class="ml-auto flex items-center gap-1.5 text-xs">für alle <input v-model="alleTermin" type="date" class="field !w-40 !py-1 text-xs" /><button type="button" class="btn !py-1 !text-xs" :disabled="!alleTermin" @click="fuerAlle">setzen</button></span>
+                <span v-if="v.positionen.length > 1" class="ml-auto flex items-center gap-1.5 text-xs">für alle <DatumFeld v-model="alleTermin" class="!w-44 !py-1 text-xs" klein /><button type="button" class="btn !py-1 !text-xs" :disabled="!alleTermin" @click="fuerAlle">setzen</button></span>
               </div>
               <div class="space-y-1">
                 <div v-for="(p, i) in v.positionen" :key="p.key" class="flex items-center gap-2 text-xs">
                   <span class="w-5 text-right text-mute">{{ i + 1 }}</span>
                   <span class="min-w-0 flex-1 truncate" :title="p.text">{{ p.text }}</span>
-                  <input :value="p.liefertermin" type="date" class="field !w-40 !py-1 text-xs" @change="termineSetzen({ [p.key]: $event.target.value })" />
+                  <DatumFeld :model-value="p.liefertermin" class="!w-44 !py-1 text-xs" @change="termineSetzen({ [p.key]: $event })" klein />
                 </div>
               </div>
               <p class="mt-1.5 text-[11px] text-mute">Steht als Spalte „Liefertermin“ in der Tabelle der Mail; leer = keine Angabe.</p>
