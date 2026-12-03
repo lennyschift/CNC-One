@@ -58,7 +58,7 @@ function verlassen() {
         :value="text"
         inputmode="decimal"
         class="field tnum"
-        :class="[unit ? 'pr-10' : '', ungueltig ? '!border-accent' : '']"
+        :class="[unit ? '!pr-10' : '', ungueltig ? '!border-accent' : '']"
         @input="eingabe"
         @keydown="schritt"
         @focus="(e) => { fokus = true; e.target.select(); }"

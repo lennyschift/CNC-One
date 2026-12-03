@@ -136,7 +136,7 @@ function angelegt(auftrag) {
           <li v-for="p in angebot.positionen" :key="p.key" class="flex items-center gap-3">
             <PartImage :teil="p.teil" :groesse="38" />
             <div class="min-w-0 flex-1">
-              <div class="flex min-w-0 items-center gap-1.5 text-sm font-medium"><span class="truncate">{{ p.teil.name }}</span><WiederholZeichen :bauteil="p.bauteilId ?? ''" :angebot="angebot?.id ?? ''" :groesse="13" /></div>
+              <div class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{{ p.teil.name }}<WiederholZeichen class="ml-1.5" :bauteil="p.bauteilId ?? ''" :angebot="angebot?.id ?? ''" :groesse="13" /></div>
               <div class="text-xs text-mute">{{ bestellt[p.key] ? `${bestellt[p.key]} Stk bestellt` : 'noch nicht bestellt' }}</div>
             </div>
             <span class="h-2 w-2 rounded-full" :class="bestellt[p.key] ? 'bg-ok' : 'bg-line'" />

@@ -75,7 +75,7 @@ const SPALTEN = [
 
       <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="lager" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
       <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" zeilen-key="bauteilId" min-breite="800px" @oeffnen="oeffnen">
-        <template #bauteil="{ x }"><div class="flex items-center gap-3"><PartImage :teil="x.teil" :groesse="36" /><div class="min-w-0"><div class="truncate font-medium">{{ x.teil.name || 'Ohne Bezeichnung' }}</div><div v-if="x.teil.material" class="truncate text-xs text-mute">{{ x.teil.material }}</div></div></div></template>
+        <template #bauteil="{ x }"><div class="flex items-center gap-3"><PartImage :teil="x.teil" :groesse="36" /><div class="min-w-0"><div class="font-medium [overflow-wrap:anywhere]">{{ x.teil.name || 'Ohne Bezeichnung' }}</div><div v-if="x.teil.material" class="text-xs text-mute [overflow-wrap:anywhere]">{{ x.teil.material }}</div></div></div></template>
         <template #teilenummer="{ x }"><span class="tnum">{{ x.teil.teilenummer || '–' }}</span></template>
         <template #zeichnungsnr="{ x }"><span class="tnum">{{ x.teil.zeichnungsnr || '–' }}</span></template>
         <template #bestand="{ x }"><span class="text-base font-semibold" :class="x.bestand < 0 ? 'text-accent' : x.bestand === 0 ? 'text-mute' : ''">{{ x.bestand }} Stk</span><div v-if="x.bestand < 0" class="text-[11px] text-accent">Lieferschein vor Fertigung</div></template>

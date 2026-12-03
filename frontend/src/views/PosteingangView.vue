@@ -31,6 +31,24 @@ const draft = useAngebot();
 const istAdmin = computed(() => (benutzer()?.rollen ?? []).some((x) => ['CNC Admin', 'System Manager'].includes(x)));
 
 const filter = ref('offen');
+// Bearbeitungsstand der Anfragen (vom Server): neu → Angebot in Arbeit → Angebot verschickt
+const STUFEN = {
+  neu: { label: 'Neu', text: 'noch kein Angebot', klasse: 'bg-accent text-white' },
+  inArbeit: { label: 'Angebot in Arbeit', text: 'noch nicht verschickt', klasse: 'bg-warn/15 text-warn' },
+  verschickt: { label: 'Angebot verschickt', text: '', klasse: 'bg-ok/15 text-ok' },
+  erledigt: { label: 'Erledigt', text: '', klasse: 'bg-surface2 text-mute' },
+};
+const stufeFilter = ref('');
+const istAnfrage = (x) => (x.kategorie || 'Anfrage') === 'Anfrage';
+const stufeZahl = (k) => mail.liste.filter((x) => istAnfrage(x) && x.stufe === k).length;
+function stufeWaehlen(k) {
+  stufeFilter.value = stufeFilter.value === k ? '' : k;
+  if (stufeFilter.value) { kategorie.value = 'Anfrage'; filter.value = k === 'verschickt' ? 'alle' : 'offen'; }
+}
+// Tage seit Eingang (ab 2 Tagen gezeigt, ab 4 Tagen gelb) und Angebotsfrist
+const tageOffen = (x) => (x.datum ? Math.floor((Date.now() - new Date(x.datum)) / 864e5) : 0);
+const fristTage = (x) => (x.angebotsfrist ? Math.ceil((new Date(`${x.angebotsfrist}T23:59:59`) - Date.now()) / 864e5) : null);
+const fristText = (x) => { const t = fristTage(x); return t === null ? '' : t < 0 ? 'Frist abgelaufen' : t === 0 ? 'Frist heute' : t === 1 ? 'Frist morgen' : `Frist ${new Date(x.angebotsfrist).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' })}`; };
 const FILTER = [
   { id: 'offen', label: 'Offen', passt: (x) => ['Neu', 'In Bearbeitung'].includes(x.status) || x.neueAntwort },
   { id: 'beantwortet', label: 'Erledigt', passt: (x) => ['Beantwortet', 'Erledigt'].includes(x.status) },
@@ -66,14 +84,15 @@ const vorgefiltert = computed(() => {
   const aktiv = SCHNELL.filter((q) => schnell.value.includes(q.id));
   return mail.liste.filter((x) => FILTER.find((f) => f.id === filter.value).passt(x)
     && (!kategorie.value || (x.kategorie || 'Anfrage') === kategorie.value)
+    && (!stufeFilter.value || (istAnfrage(x) && x.stufe === stufeFilter.value))
     && aktiv.every((q) => q.passt(x))
     && (!woerter.length || woerter.every((w) => norm([x.id, x.betreff, x.vonName, x.vonEmail, x.kundeName, x.kundeId, x.angebotId, x.vorschau].join(' ')).includes(w))));
 });
 const zeilen = ref([]);
 const beschriftungen = { status: 'Status', kundeName: 'Kunde', vonEmail: 'Absender', letzteNachricht: 'Letzte Nachricht', datum: 'Eingegangen', angebotId: 'Angebot' };
 const zaehler = (id) => mail.liste.filter((x) => (!kategorie.value || (x.kategorie || 'Anfrage') === kategorie.value) && FILTER.find((f) => f.id === id).passt(x)).length;
-const sucheAktiv = computed(() => !!suche.value.trim() || schnell.value.length > 0);
-function zuruecksetzen() { suche.value = ''; schnell.value = []; }
+const sucheAktiv = computed(() => !!suche.value.trim() || schnell.value.length > 0 || !!stufeFilter.value);
+function zuruecksetzen() { suche.value = ''; schnell.value = []; stufeFilter.value = ''; }
 
 // Liste nach Tagen gruppiert: Heute, Gestern, Diese Woche, dann je Monat
 function gruppeVon(iso) {
@@ -248,6 +267,22 @@ const kurzZeit = (iso) => {
 
 <template>
   <div class="mx-auto max-w-[1500px]">
+    <!-- Stand der Anfragen: was neu ist und welches Angebot noch nicht verschickt ist (Klick filtert) -->
+    <div class="mb-4 grid gap-3 sm:grid-cols-3">
+      <button class="card flex items-center gap-3 p-4 text-left transition hover:shadow-md" :class="[stufeFilter === 'neu' ? 'ring-2 ring-accent' : '', stufeZahl('neu') ? 'border-accent/50 bg-accent-soft' : '']" @click="stufeWaehlen('neu')">
+        <span class="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl" :class="stufeZahl('neu') ? 'bg-accent text-white' : 'bg-surface2 text-mute'">
+          <span v-if="stufeZahl('neu')" class="absolute inset-0 animate-ping rounded-xl bg-accent opacity-25" /><Inbox :size="20" /></span>
+        <span class="min-w-0"><span class="block text-2xl font-semibold tnum" :class="stufeZahl('neu') ? 'text-accent' : ''">{{ stufeZahl('neu') }}</span><span class="block text-xs text-mute">Neue Anfragen · noch kein Angebot</span></span>
+      </button>
+      <button class="card flex items-center gap-3 p-4 text-left transition hover:shadow-md" :class="stufeFilter === 'inArbeit' ? 'ring-2 ring-warn' : ''" @click="stufeWaehlen('inArbeit')">
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl" :class="stufeZahl('inArbeit') ? 'bg-warn/15 text-warn' : 'bg-surface2 text-mute'"><Calculator :size="20" /></span>
+        <span class="min-w-0"><span class="block text-2xl font-semibold tnum" :class="stufeZahl('inArbeit') ? 'text-warn' : ''">{{ stufeZahl('inArbeit') }}</span><span class="block text-xs text-mute">Angebot in Arbeit · noch nicht verschickt</span></span>
+      </button>
+      <button class="card flex items-center gap-3 p-4 text-left transition hover:shadow-md" :class="stufeFilter === 'verschickt' ? 'ring-2 ring-ok' : ''" @click="stufeWaehlen('verschickt')">
+        <span class="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-ok/15 text-ok"><Send :size="20" /></span>
+        <span class="min-w-0"><span class="block text-2xl font-semibold tnum">{{ stufeZahl('verschickt') }}</span><span class="block text-xs text-mute">Angebot verschickt</span></span>
+      </button>
+    </div>
     <!-- Register je Art -->
     <div class="mb-3 flex flex-wrap gap-1.5">
       <button class="register" :class="!kategorie ? 'register-aktiv' : ''" @click="kategorie = ''"><Inbox :size="14" /> Alle <span class="tnum opacity-70">{{ nachArt('') }}</span></button>
@@ -324,11 +359,18 @@ const kurzZeit = (iso) => {
               <span v-if="x.id === id" class="absolute inset-y-0 left-0 w-0.5 bg-accent" />
               <div class="flex items-center gap-2">
                 <button type="button" class="wichtig" :class="x.wichtig ? 'wichtig-an' : ''" :title="x.wichtig ? 'Wichtig – Kennzeichen entfernen' : 'Als wichtig kennzeichnen'" @click.prevent.stop="mail.wichtigSetzen(x.id, !x.wichtig)">!</button>
-                <span v-if="x.status === 'Neu' || x.neueAntwort" class="h-2 w-2 shrink-0 rounded-full bg-accent" />
+                <span v-if="(x.status === 'Neu' && !istAnfrage(x)) || x.neueAntwort" class="h-2 w-2 shrink-0 rounded-full bg-accent" />
                 <ShieldAlert v-if="x.absenderWarnung" :size="13" class="shrink-0 text-warn" title="Absender nicht bestätigt" />
                 <component :is="artIcon(x.kategorie)" v-if="!kategorie" :size="13" class="shrink-0 text-mute" :title="x.kategorie" />
                 <span class="min-w-0 flex-1 truncate text-sm" :class="x.status === 'Neu' ? 'font-semibold' : 'font-medium'"><template v-for="(t, i) in hervor(x.vonName || x.vonEmail)" :key="i"><mark v-if="t.m" class="rounded bg-warn/25 text-ink">{{ t.t }}</mark><template v-else>{{ t.t }}</template></template></span>
                 <span class="shrink-0 text-xs text-mute tnum">{{ kurzZeit(x.letzteNachricht) }}</span>
+              </div>
+              <!-- Anfrage: Stand deutlich, dazu wie lange sie schon offen ist und die Angebotsfrist -->
+              <div v-if="istAnfrage(x) && STUFEN[x.stufe] && x.stufe !== 'erledigt'" class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                <span class="rounded-full px-2 py-0.5 font-semibold" :class="STUFEN[x.stufe].klasse">{{ STUFEN[x.stufe].label }}</span>
+                <span v-if="STUFEN[x.stufe].text" class="text-mute">{{ STUFEN[x.stufe].text }}</span>
+                <span v-if="x.stufe !== 'verschickt' && tageOffen(x) >= 2" class="tnum" :class="tageOffen(x) >= 4 ? 'font-medium text-warn' : 'text-mute'">· seit {{ tageOffen(x) }} Tagen</span>
+                <span v-if="x.stufe !== 'verschickt' && fristText(x)" class="rounded-full px-1.5 py-0.5 font-medium" :class="fristTage(x) <= 1 ? 'bg-accent-soft text-accent' : 'bg-surface2 text-mute'">{{ fristText(x) }}</span>
               </div>
               <div class="mt-0.5 truncate text-sm"><template v-for="(t, i) in hervor(x.betreff || '(ohne Betreff)')" :key="i"><mark v-if="t.m" class="rounded bg-warn/25 text-ink">{{ t.t }}</mark><template v-else>{{ t.t }}</template></template></div>
               <div v-if="x.vorschau" class="mt-0.5 line-clamp-1 text-xs text-mute"><template v-for="(t, i) in hervor(x.vorschau)" :key="i"><mark v-if="t.m" class="rounded bg-warn/25 text-ink">{{ t.t }}</mark><template v-else>{{ t.t }}</template></template></div>
@@ -343,7 +385,7 @@ const kurzZeit = (iso) => {
                 <span v-if="x.neueAntwort" class="text-accent">neue Antwort</span>
                 <span class="ml-auto flex shrink-0 items-center gap-1.5">
                   <span v-if="x.angebotId" class="tnum">{{ x.angebotId }}</span>
-                  <StatusBadge v-if="x.status !== 'Neu'" :status="x.status" />
+                  <StatusBadge v-if="x.status !== 'Neu' && !(istAnfrage(x) && x.stufe !== 'erledigt')" :status="x.status" />
                 </span>
               </div>
             </RouterLink>

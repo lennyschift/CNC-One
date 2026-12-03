@@ -178,6 +178,53 @@ class TestPosteingang(IntegrationTestCase):
 			self.assertIn(x, n["hinweis"])
 		self.assertIn("ausführbares Programm", n["hinweis"])
 
+	def test_anhaenge_nur_freigegeben_echt_und_ohne_aktive_inhalte(self):
+		from pypdf import PdfWriter
+		from pypdf.generic import DictionaryObject, NameObject, TextStringObject
+
+		def pdf_mit(js=False, datei=None):
+			w, puffer = PdfWriter(), io.BytesIO()
+			w.add_blank_page(100, 100)
+			if js:
+				w.add_js("app.alert('zz');")
+			if datei:
+				w.add_attachment(datei, b"zz")
+			w.write(puffer)
+			return puffer.getvalue()
+
+		def xlsx(*extra):
+			z = io.BytesIO()
+			with zipfile.ZipFile(z, "w") as zf:
+				for n in ("[Content_Types].xml", "xl/workbook.xml", *extra):
+					zf.writestr(n, b"<x/>")
+			return z.getvalue()
+
+		e, g = mail.gesperrte_endungen(), set(mail.ERLAUBT)
+		self.assertEqual(mail.gesperrt("zz.pdf", leeres_pdf("zz"), e, g), "")
+		self.assertEqual(mail.gesperrt("zz.STEP", b"ISO-10303-21;\nHEADER;", e, g), "")
+		self.assertEqual(mail.gesperrt("zz.xlsx", xlsx(), e, g), "")
+		self.assertEqual(mail.gesperrt("zz-rechnung.pdf", pdf_mit(datei="factur-x.xml"), e, g), "")  # E-Rechnung
+		self.assertIn("nicht freigegeben", mail.gesperrt("zz.rtf", b"{\\rtf1 zz}", e, g))
+		self.assertIn("nicht freigegeben", mail.gesperrt("zz", b"zz", e, g))
+		self.assertIn("passt nicht", mail.gesperrt("zz.pdf", b"<html>zz</html>", e, g))
+		self.assertIn("passt nicht", mail.gesperrt("zz.step", b"<html>zz</html>", e, g))
+		self.assertIn("passt nicht", mail.gesperrt("zz.png", b"GIF89a zz", e, g))
+		self.assertIn("ausführbares Programm", mail.gesperrt("zz.pdf", b"MZ zz", e, g))
+		self.assertIn("JavaScript", mail.gesperrt("zz.pdf", pdf_mit(js=True), e, g))
+		self.assertIn("eingebettete Datei", mail.gesperrt("zz.pdf", pdf_mit(datei="zz.exe"), e, g))
+		self.assertIn("beschädigt", mail.gesperrt("zz.pdf", b"%PDF-1.7\nzz kaputt", e, g))
+		self.assertIn("Makros", mail.gesperrt("zz.xlsx", xlsx("xl/vbaProject.bin"), e, g))
+		self.assertIn("Makros", mail.gesperrt("zz.docx", xlsx("word/embeddings/oleObject1.bin"), e, g))
+		# eigene Liste in den Einstellungen gilt statt der Standardliste
+		frappe.db.set_single_value("Mail Einstellungen", "erlaubte_endungen", "pdf step")
+		self.assertEqual(mail.erlaubte_endungen(), {"pdf", "step"})
+		# in der Mail: nur der echte Anhang kommt, die anderen stehen als Hinweis da
+		d = mail.verarbeiten(zz_mail(mid="<zz-s2@zz>", anhaenge=[("zz-gut.pdf", leeres_pdf("zz-gut")), ("zz-js.pdf", pdf_mit(js=True)), ("zz-bild.png", b"\x89PNG\r\n\x1a\nzz")]))
+		n = mail_api.anfrage_ui(frappe.get_doc("Mail Anfrage", d.name))["nachrichten"][0]
+		self.assertEqual([a["name"] for a in n["anhaenge"]], ["zz-gut.pdf"])
+		self.assertIn("zz-js.pdf nicht übernommen", n["hinweis"])
+		self.assertIn("zz-bild.png nicht übernommen: Dateityp .png ist nicht freigegeben", n["hinweis"])
+
 	def test_gefaelschter_absender_wird_nicht_zugeordnet(self):
 		roh = mail_mit_kopf(zz_mail(mid="<zz-f1@zz>"), Authentication_Results="mx.ionos.de; spf=fail smtp.mailfrom=zz-kunde.de; dkim=none; dmarc=fail header.from=zz-kunde.de")
 		d = mail.verarbeiten(roh)
@@ -193,7 +240,7 @@ class TestPosteingang(IntegrationTestCase):
 		r = frappe.get_doc("Eingangsrechnung", {"mail": d.name})
 		self.assertEqual((r.format, r.lieferant, r.rechnungsnr, str(r.rechnungsdatum), str(r.faellig_am)), ("ZUGFeRD", self.lieferant, "ZZ-RE-1", "2026-11-15", "2026-12-15"))
 		self.assertEqual((r.netto, r.steuer, r.brutto, r.iban, r.bestellreferenz), (100, 19, 119, "DE02120300000000202051", "LA-2026-0099"))
-		self.assertEqual([(p.bezeichnung, p.menge, p.einheit, p.einzelpreis, p.betrag) for p in r.positionen], [("Eloxieren schwarz", 40, "H87", 2.5, 100)])
+		self.assertEqual([(p.bezeichnung, p.menge, p.einheit, p.einzelpreis, p.betrag) for p in r.positionen], [("Eloxieren schwarz", 40, "Stk", 2.5, 100)])
 		self.assertTrue(r.pdf_datei)
 		self.assertTrue(frappe.db.exists("File", {"attached_to_doctype": "Eingangsrechnung", "attached_to_name": r.name}))  # DMS
 		self.assertIn(r.name, mail_api.anfrage_ui(frappe.get_doc("Mail Anfrage", d.name))["eingangsrechnungen"])
@@ -212,6 +259,31 @@ class TestPosteingang(IntegrationTestCase):
 		self.assertEqual(eingangsrechnung.erkennen("re.xml", UBL.encode())[0], "XRechnung")
 		self.assertEqual(eingangsrechnung.erkennen("plan.pdf", leeres_pdf("zz-plan"))[0], None)
 		self.assertEqual(eingangsrechnung.erkennen("daten.xml", b"<liste/>")[0], None)
+
+	def test_e_rechnung_faelligkeit_iban_einheit_rueckfall(self):
+		from cnc_one.logic.eingangsrechnung import einheit, faellig_aus_bedingung, zahlungsziel_tage
+
+		self.assertEqual([einheit(x) for x in ("H87", "KGM", "MTR", "C62", "XYZ", "")], ["Stk", "kg", "m", "Stk", "XYZ", ""])
+		self.assertEqual(zahlungsziel_tage("30 Tage netto"), 30)
+		self.assertEqual(zahlungsziel_tage("14 Tage 2 % Skonto, 30 Tage netto"), 30)
+		self.assertEqual(zahlungsziel_tage("Zahlbar innerhalb von 14 Tagen ohne Abzug"), 14)
+		self.assertEqual(zahlungsziel_tage("Lieferung in 5 Tagen"), None)
+		self.assertEqual(faellig_aus_bedingung("2026-11-30", "30 Tage netto"), "2026-12-30")
+		# CII ohne Fälligkeitsdatum, nur Bedingung als Text; IBAN im zweiten Zahlungsweg
+		xml = CII.format(nr="ZZ-RE-9").replace(
+			"<ram:SpecifiedTradePaymentTerms><ram:DueDateDateTime><udt:DateTimeString format=\"102\">20261215</udt:DateTimeString></ram:DueDateDateTime></ram:SpecifiedTradePaymentTerms>",
+			"<ram:SpecifiedTradePaymentTerms><ram:Description>30 Tage netto</ram:Description></ram:SpecifiedTradePaymentTerms>").replace(
+			"<ram:SpecifiedTradeSettlementPaymentMeans><ram:PayeePartyCreditorFinancialAccount>",
+			"<ram:SpecifiedTradeSettlementPaymentMeans><ram:TypeCode>1</ram:TypeCode></ram:SpecifiedTradeSettlementPaymentMeans><ram:SpecifiedTradeSettlementPaymentMeans><ram:PayeePartyCreditorFinancialAccount>")
+		x = eingangsrechnung.lesen(xml.encode())
+		self.assertEqual((x["faellig_am"], x["iban"], x["zahlungsbedingung"], x["positionen"][0]["einheit"]), ("2026-12-15", "DE02120300000000202051", "30 Tage netto", "Stk"))
+		# ohne IBAN und Fälligkeit in der XML: aus dem Text der PDF
+		ohne = xml.replace("<ram:IBANID>DE02120300000000202051</ram:IBANID>", "")
+		x = eingangsrechnung.lesen(ohne.encode())
+		x["faellig_am"] = None
+		with patch("cnc_one.logic.rechnungstext.pdf_text", return_value="ZZ Eloxal GmbH\nZahlungsbedingungen 14 Tage netto\nIBAN: DE02 5001 0517 0137 0750 30\nBIC: INGDDEFFXXX\n"):
+			self.assertEqual(eingangsrechnung.aus_pdf_ergaenzen(x, b"%PDF-zz"), ["IBAN", "Fälligkeit"])
+		self.assertEqual((x["iban"], x["faellig_am"]), ("DE02500105170137075030", "2026-11-29"))
 
 	def test_xml_mit_entitaet_wird_nicht_aufgeloest(self):
 		boese = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY e SYSTEM "file:///etc/passwd">]><Invoice xmlns="urn:oasis:names:specification:ubl:schema:xsd:Invoice-2"><ID>&e;</ID></Invoice>'

@@ -163,6 +163,9 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <label class="block"><span class="label mb-1 block">Gesperrte Dateiendungen</span>
             <textarea v-model="e.gesperrteEndungen" rows="4" class="field resize-y text-sm" :placeholder="e.standardGesperrt" />
             <span class="mt-1 block text-xs text-mute">Anhänge mit diesen Endungen (Programme, Office-Dateien mit Makros) und getarnte Programme werden nie übernommen. Leer = Standardliste.</span></label>
+          <label class="block"><span class="label mb-1 block">Erlaubte Dateiendungen</span>
+            <textarea v-model="e.erlaubteEndungen" rows="4" class="field resize-y text-sm" :placeholder="e.standardErlaubt" />
+            <span class="mt-1 block text-xs text-mute">Nur diese Dateitypen werden übernommen, alles andere bleibt im Postfach. Zusätzlich muss der Inhalt zur Endung passen (eine „.pdf“ muss wirklich ein PDF sein); PDFs mit JavaScript, Programmstart oder eingebetteten Dateien und Office-Dateien mit Makros werden immer gesperrt. Leer = Standardliste.</span></label>
         </div>
       </section>
 

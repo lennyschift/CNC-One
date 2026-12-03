@@ -41,13 +41,15 @@ import ArchivView from './views/ArchivView.vue';
 import CheckVorlageView from './views/CheckVorlageView.vue';
 import DruckvorlagenView from './views/DruckvorlagenView.vue';
 import FensterView from './views/FensterView.vue';
+import HomeView from './views/HomeView.vue';
 import { ladeStammdaten } from './data/repo.js';
 import './style.css';
 
 const router = createRouter({
   history: createWebHashHistory(),
   routes: [
-    { path: '/', redirect: '/workbench' },
+    { path: '/', redirect: '/home' },
+    { path: '/home', component: HomeView, meta: { titel: 'Home', bereich: 'home' } },
     // eigenes Fenster für Zeichnung bzw. 3D-Modell (zweiter Bildschirm), ohne Seitenleiste
     { path: '/fenster/:art', component: FensterView, meta: { titel: 'Fenster', fenster: true } },
     { path: '/posteingang/:id?', component: PosteingangView, meta: { titel: 'Posteingang', bereich: 'posteingang' } },

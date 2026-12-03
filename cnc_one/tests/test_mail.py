@@ -30,7 +30,7 @@ def zz_mail(betreff="Anfrage ZZ Flansch", von="Max Mustermann <einkauf@zz-kunde.
 		haupt, unter = ("application", "pdf") if name.endswith(".pdf") else ("application", "octet-stream")
 		m.add_attachment(inhalt, maintype=haupt, subtype=unter, filename=name)
 	if signatur:
-		m.add_attachment(b"\x89PNG zz-logo", maintype="image", subtype="png", filename="logo.png", disposition="inline", cid="<logo@zz>")
+		m.add_attachment(b"\x89PNG\r\n\x1a\n zz-logo", maintype="image", subtype="png", filename="logo.png", disposition="inline", cid="<logo@zz>")
 	return m.as_bytes()
 
 
@@ -204,7 +204,7 @@ class TestMailAnfragen(IntegrationTestCase):
 		ohne = mail.verarbeiten(zz_mail(von="fremd@zz-andere.de", mid="<zz-9@zz>"))
 		with self.assertRaises(frappe.ValidationError):
 			mail_api.angebot_anlegen(ohne.name)  # erst Kunde zuordnen
-		d = mail.verarbeiten(zz_mail(betreff="Anfrage Nr. 4711-B: ZZ Flansch", mid="<zz-10@zz>", anhaenge=[("zz-a.pdf", leeres_pdf("zz-a")), ("zz-a.step", b"ISO-10303-21; zz-a"), ("zz-mengen.xlsx", b"PK zz")]))
+		d = mail.verarbeiten(zz_mail(betreff="Anfrage Nr. 4711-B: ZZ Flansch", mid="<zz-10@zz>", anhaenge=[("zz-a.pdf", leeres_pdf("zz-a")), ("zz-a.step", b"ISO-10303-21; zz-a"), ("zz-mengen.xlsx", zz_zip([("[Content_Types].xml", b"<Types/>"), ("xl/workbook.xml", b"<workbook/>")]))]))
 		r = mail_api.angebot_anlegen(d.name)
 		a = r["angebot"]
 		self.assertTrue(r["neu"])
@@ -394,7 +394,7 @@ def zz_html_mail(mid="<zz-h1@zz-kunde.de>"):
 		'<img src="cid:zz-shot@zz"><img src="https://tracker.zz.invalid/pixel.gif"></body></html>'
 	)
 	m.add_alternative(html, subtype="html")
-	m.get_payload()[1].add_related(b"\x89PNG zz-shot", maintype="image", subtype="png", cid="<zz-shot@zz>")
+	m.get_payload()[1].add_related(b"\x89PNG\r\n\x1a\n zz-shot", maintype="image", subtype="png", cid="<zz-shot@zz>")
 	return m.as_bytes()
 
 
@@ -572,11 +572,11 @@ class TestZipAnhang(IntegrationTestCase):
 		r = mail_api.angebot_anlegen(d.name)
 		self.assertEqual([x["name"] for x in r["dateien"]], ["Zeichnung.pdf", "Modell.stp"])
 
-	def test_kaputte_oder_zu_grosse_zip_kommt_trotzdem_als_anhang(self):
+	def test_kaputte_zip_bleibt_im_postfach_zu_grosse_wird_nicht_ausgepackt(self):
 		d = mail.verarbeiten(zz_mail(von="einkauf@zz-zip.de", mid="<zz-zip-2@zz>", anhaenge=[("zz-kaputt.zip", b"PK kein zip")]))
 		n = mail_api.anfrage_ui(frappe.get_doc("Mail Anfrage", d.name))["nachrichten"][0]
-		self.assertEqual([a["name"] for a in n["anhaenge"]], ["zz-kaputt.zip"])
-		self.assertIn("kein gültiges ZIP-Archiv", n["hinweis"])
+		self.assertEqual(n["anhaenge"], [])  # zum Schutz nicht übernommen, bleibt nur im Postfach
+		self.assertIn("Inhalt passt nicht zur Endung .zip", n["hinweis"])
 		with patch.object(mail, "ZIP_MAX_DATEIEN", 1):
 			dateien, hinweise = mail.zip_auspacken("zz-gross.zip", zz_zip([("a.pdf", b"a"), ("b.pdf", b"b")]))
 		self.assertEqual(dateien, [])

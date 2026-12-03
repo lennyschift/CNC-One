@@ -18,7 +18,7 @@ let takt = null;
 onMounted(() => { mail.zaehlen(); takt = setInterval(() => mail.zaehlen(), 120000); });
 onBeforeUnmount(() => clearInterval(takt));
 const punkte = [
-  { id: 'posteingang', label: 'Posteingang: Anfragen', icon: Inbox, to: '/posteingang', zahl: () => mail.anzahl },
+  { id: 'posteingang', label: 'Posteingang: Anfragen', icon: Inbox, to: '/posteingang', posteingang: true },
   { id: 'workbench', label: 'Workbench', icon: Calculator, to: '/workbench' },
   { id: 'angebote', label: 'Angebote', icon: FileText, to: '/angebote' },
   { id: 'auftraege', label: 'Aufträge', icon: ClipboardList, to: '/auftraege' },
@@ -33,7 +33,11 @@ const punkte = [
 
 <template>
   <nav class="flex w-[68px] shrink-0 flex-col items-center gap-1 border-r border-line bg-surface py-3">
-    <div class="mb-3 grid h-10 w-10 place-items-center rounded-xl bg-accent text-sm font-semibold tracking-tight text-white shadow-sm">C1</div>
+    <!-- Logo = Startseite (Home, eigene Kommandozentrale) -->
+    <RouterLink to="/home" class="group relative mb-3 grid h-10 w-10 place-items-center rounded-xl bg-accent text-sm font-semibold tracking-tight text-white shadow-sm transition hover:scale-105" :class="route.meta.bereich === 'home' ? 'ring-2 ring-accent/40 ring-offset-2 ring-offset-surface' : ''" title="Home">
+      C1
+      <span class="pointer-events-none absolute left-full z-20 ml-3 whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs font-normal text-bg opacity-0 transition group-hover:opacity-100">Home</span>
+    </RouterLink>
     <template v-for="p in punkte" :key="p.id">
       <RouterLink
         v-if="p.to"
@@ -43,9 +47,17 @@ const punkte = [
         :title="p.label"
       >
         <component :is="p.icon" :size="20" :stroke-width="1.8" />
-        <span v-if="p.zahl && p.zahl()" class="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-accent px-1 text-[10px] font-semibold text-white tnum">{{ p.zahl() > 99 ? '99+' : p.zahl() }}</span>
+        <template v-if="p.posteingang">
+          <!-- neue Anfragen: rot und pulsierend; sonst andere ungelesene Mails grau -->
+          <span v-if="mail.stand.neu" class="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-white shadow tnum">
+            <span class="absolute inset-0 animate-ping rounded-full bg-accent opacity-40" />{{ mail.stand.neu > 99 ? '99+' : mail.stand.neu }}</span>
+          <span v-else-if="mail.stand.andere" class="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-mute px-1 text-[10px] font-semibold text-white tnum">{{ mail.stand.andere > 99 ? '99+' : mail.stand.andere }}</span>
+          <!-- Angebote in Arbeit (noch nicht verschickt) -->
+          <span v-if="mail.stand.inArbeit" class="absolute -bottom-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-warn px-1 text-[9px] font-bold text-white tnum">{{ mail.stand.inArbeit }}</span>
+        </template>
         <span v-if="route.meta.bereich === p.id" class="absolute -left-[13px] h-5 w-1 rounded-r-full bg-accent" />
-        <span class="pointer-events-none absolute left-full z-20 ml-3 whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs text-bg opacity-0 transition group-hover:opacity-100">{{ p.label }}</span>
+        <span class="pointer-events-none absolute left-full z-20 ml-3 whitespace-nowrap rounded-lg bg-ink px-2 py-1 text-xs text-bg opacity-0 transition group-hover:opacity-100">{{ p.label }}<template v-if="p.posteingang">
+          <span class="block">{{ mail.stand.neu }} neu · {{ mail.stand.inArbeit }} Angebot in Arbeit<template v-if="mail.stand.andere"> · {{ mail.stand.andere }} andere</template></span></template></span>
       </RouterLink>
       <div
         v-else

@@ -39,13 +39,13 @@ const weg = computed(() => props.fb.arbeitsgaenge.some((a) => a.typ === 'fremd' 
       <PartImage iso :teil="fb.teil" :groesse="52" />
       <div class="min-w-0 flex-1">
         <div class="flex items-start justify-between gap-2">
-          <div class="flex min-w-0 items-center gap-1.5 text-sm font-medium"><span class="truncate">{{ fb.teil.name }}</span><WiederholZeichen :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="14" /></div>
+          <div class="min-w-0 text-sm font-medium [overflow-wrap:anywhere]">{{ fb.teil.name }}<WiederholZeichen class="ml-1.5" :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="14" /></div>
           <span v-if="fb.prioritaet !== 'Normal'" class="inline-flex shrink-0 items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-semibold" :class="fb.prioritaet === 'Eilig' ? 'bg-accent-soft text-accent' : 'bg-surface2 text-warn'"><Flame :size="10" />{{ fb.prioritaet }}</span>
         </div>
-        <div class="truncate text-xs text-mute">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
-        <div class="mt-0.5 truncate text-[11px] text-mute tnum">{{ fb.auftragId }} · {{ fb.kundeName }}</div>
+        <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
+        <div class="mt-0.5 text-[11px] text-mute tnum [overflow-wrap:anywhere]">{{ fb.auftragId }} · {{ fb.kundeName }}</div>
         <ProjektMarke v-if="projekt" :projekt="projekt" class="mt-1" />
-        <div v-if="fb.serienVon" class="mt-0.5 truncate text-[11px] text-mute tnum"># {{ bereichText(fb.serienVon, fb.serienBis, fb.serienStellen) }}</div>
+        <div v-if="fb.serienVon" class="mt-0.5 [overflow-wrap:anywhere] text-[11px] text-mute tnum"># {{ bereichText(fb.serienVon, fb.serienBis, fb.serienStellen) }}</div>
       </div>
     </div>
 
@@ -57,7 +57,7 @@ const weg = computed(() => props.fb.arbeitsgaenge.some((a) => a.typ === 'fremd' 
     <div class="mt-3 flex items-center justify-between gap-2">
       <div class="flex min-w-0 flex-wrap gap-1">
         <span v-if="!fb.arbeitsgaenge.length" class="inline-flex items-center gap-1 rounded-md bg-accent-soft px-1.5 py-0.5 text-[10px] text-accent">Keine Arbeitsgänge</span>
-        <span v-for="a in fb.arbeitsgaenge" :key="a.id" class="inline-flex max-w-[120px] items-center gap-1 truncate rounded-md bg-surface2 px-1.5 py-0.5 text-[10px] text-mute" :class="a.status === 'Läuft' ? '!text-ink ring-1 ring-accent/50' : ''">
+        <span v-for="a in fb.arbeitsgaenge" :key="a.id" class="inline-flex items-center gap-1 rounded-md bg-surface2 [overflow-wrap:anywhere] px-1.5 py-0.5 text-[10px] text-mute" :class="a.status === 'Läuft' ? '!text-ink ring-1 ring-accent/50' : ''">
           <Truck v-if="a.typ === 'fremd'" :size="10" /><Cog v-else :size="10" />{{ a.typ === 'fremd' ? (a.lieferant || 'Fremd') : (a.maschine || 'Maschine?') }}
         </span>
       </div>

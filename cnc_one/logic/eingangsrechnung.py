@@ -110,6 +110,55 @@ def _datum(text):
 	return None
 
 
+# Mengeneinheiten der E-Rechnung (UN/ECE Rec. 20/21) → wie bei uns geschrieben; unbekannte Codes bleiben stehen
+EINHEITEN = {
+	"H87": "Stk", "C62": "Stk", "EA": "Stk", "PCE": "Stk", "XPP": "Stk", "XPC": "Stk", "PR": "Paar", "SET": "Satz", "LS": "pauschal",
+	"KGM": "kg", "GRM": "g", "TNE": "t", "MTR": "m", "MMT": "mm", "CMT": "cm", "KMT": "km", "MTK": "m²", "MTQ": "m³",
+	"LTR": "l", "HUR": "h", "MIN": "min", "DAY": "Tag", "XBX": "Karton", "XPK": "Paket", "XPA": "Paket",
+}
+
+
+def einheit(code):
+	c = (code or "").strip()
+	return EINHEITEN.get(c.upper(), c)
+
+
+# Zahlungsbedingung als Text („30 Tage netto“, „zahlbar innerhalb 14 Tagen“, „14 Tage 2 % Skonto, 30 Tage netto“):
+# das Nettoziel zählt, sonst die längste genannte Frist
+_TAGE_NETTO = re.compile(r"(\d{1,3})\s*(?:Tage[n]?|days?)\s*(?:netto|rein|net|ohne\s+(?:Abzug|Skonto))|netto\s*(?:innerhalb\s+)?(\d{1,3})\s*(?:Tage[n]?|days?)", re.I)
+_TAGE = re.compile(r"(\d{1,3})\s*(?:Tage[n]?|days?)\b", re.I)
+
+
+def zahlungsziel_tage(text):
+	"""Tage bis zur Fälligkeit aus einer Zahlungsbedingung oder None."""
+	t = text or ""
+	netto = [int(a or b) for a, b in _TAGE_NETTO.findall(t)]
+	if netto:
+		return max(netto)
+	tage = [int(x) for x in _TAGE.findall(t) if 0 < int(x) <= 365]
+	return max(tage) if tage and re.search(r"zahlbar|Zahlung|Zahlungsziel|payable|payment|innerhalb|netto", t, re.I) else None
+
+
+def faellig_aus_bedingung(rechnungsdatum, text):
+	"""Fälligkeit = Rechnungsdatum + Zahlungsziel aus dem Text (ISO-Datum) oder None."""
+	tage = zahlungsziel_tage(text)
+	if tage is None or not rechnungsdatum:
+		return None
+	from frappe.utils import add_days, getdate
+
+	return str(add_days(getdate(rechnungsdatum), tage))
+
+
+def _iban_aus(werte):
+	from cnc_one.logic.rechnungstext import iban_gueltig
+
+	for w in werte:
+		w = re.sub(r"\s", "", w or "").upper()
+		if w and iban_gueltig(w):
+			return w
+	return ""
+
+
 def _cii(b):
 	doc = _el(b, "ExchangedDocument")
 	tx = _el(b, "SupplyChainTradeTransaction")
@@ -128,16 +177,24 @@ def _cii(b):
 		positionen.append({
 			"bezeichnung": _x(z, "SpecifiedTradeProduct/Name"),
 			"menge": _zahl(menge_el.text if menge_el is not None else "0"),
-			"einheit": menge_el.get("unitCode", "") if menge_el is not None else "",
+			"einheit": einheit(menge_el.get("unitCode", "")) if menge_el is not None else "",
 			"einzelpreis": _zahl(_x(z, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")),
 			"betrag": _zahl(_x(z, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount")),
 			"steuersatz": _zahl(_x(z, "SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent")),
 		})
+	# Zahlungsangaben: es kann mehrere Zahlungswege und Bedingungen geben; IBAN auch als ProprietaryID
+	konten = [k for pm in _alle(sett, "SpecifiedTradeSettlementPaymentMeans") for k in _alle(pm, "PayeePartyCreditorFinancialAccount")]
+	iban = _iban_aus([_x(k, "IBANID") for k in konten] + [_x(k, "ProprietaryID") for k in konten])
+	bedingungen = _alle(sett, "SpecifiedTradePaymentTerms")
+	rechnungsdatum = _datum(_x(doc, "IssueDateTime/DateTimeString"))
+	bedingung = " ".join(_x(t, "Description") for t in bedingungen).strip()
+	faellig = next((d for d in (_datum(_x(t, "DueDateDateTime/DateTimeString")) for t in bedingungen) if d), None)
 	return {
 		"rechnungsnr": _x(doc, "ID"),
 		"art": "Gutschrift" if _x(doc, "TypeCode") == "381" else "Rechnung",
-		"rechnungsdatum": _datum(_x(doc, "IssueDateTime/DateTimeString")),
-		"faellig_am": _datum(_x(sett, "SpecifiedTradePaymentTerms/DueDateDateTime/DateTimeString")),
+		"rechnungsdatum": rechnungsdatum,
+		"faellig_am": faellig or faellig_aus_bedingung(rechnungsdatum, bedingung),
+		"zahlungsbedingung": bedingung,
 		"lieferant_name": _x(seller, "Name"),
 		"lieferant_ust_id": ust,
 		"email": _x(seller, "URIUniversalCommunication/URIID") or _x(seller, "DefinedTradeContact/EmailURIUniversalCommunication/URIID"),
@@ -146,15 +203,15 @@ def _cii(b):
 		"netto": _zahl(_x(summe, "TaxBasisTotalAmount")),
 		"steuer": round(steuer, 2),
 		"brutto": _zahl(_x(summe, "GrandTotalAmount")),
-		"iban": _x(sett, "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID"),
+		"iban": iban,
 		"positionen": positionen,
 		"lieferant_daten": {
 			"name": _x(seller, "Name"), "strasse": _x(seller, "PostalTradeAddress/LineOne"), "plz": _x(seller, "PostalTradeAddress/PostcodeCode"),
 			"ort": _x(seller, "PostalTradeAddress/CityName"), "land": _x(seller, "PostalTradeAddress/CountryID") or "DE", "ust_id": ust,
 			"email": _x(seller, "URIUniversalCommunication/URIID") or _x(seller, "DefinedTradeContact/EmailURIUniversalCommunication/URIID"),
 			"telefon": _x(seller, "DefinedTradeContact/TelephoneUniversalCommunication/CompleteNumber"), "web": "",
-			"iban": _x(sett, "SpecifiedTradeSettlementPaymentMeans/PayeePartyCreditorFinancialAccount/IBANID"),
-			"bic": _x(sett, "SpecifiedTradeSettlementPaymentMeans/PayeeSpecifiedCreditorFinancialInstitution/BICID"),
+			"iban": iban,
+			"bic": next((b for b in (_x(pm, "PayeeSpecifiedCreditorFinancialInstitution/BICID") for pm in _alle(sett, "SpecifiedTradeSettlementPaymentMeans")) if b), ""),
 		},
 	}
 
@@ -169,17 +226,22 @@ def _ubl(b):
 		positionen.append({
 			"bezeichnung": _x(z, "Item/Name"),
 			"menge": _zahl(menge_el.text if menge_el is not None else "0"),
-			"einheit": menge_el.get("unitCode", "") if menge_el is not None else "",
+			"einheit": einheit(menge_el.get("unitCode", "")) if menge_el is not None else "",
 			"einzelpreis": _zahl(_x(z, "Price/PriceAmount")),
 			"betrag": _zahl(_x(z, "LineExtensionAmount")),
 			"steuersatz": _zahl(_x(z, "Item/ClassifiedTaxCategory/Percent")),
 		})
 	steuer = sum(_zahl(t.text) for t in _alle(b, "TaxTotal/TaxAmount"))
+	iban = _iban_aus([_x(pm, "PayeeFinancialAccount/ID") for pm in _alle(b, "PaymentMeans")])
+	rechnungsdatum = _datum(_x(b, "IssueDate"))
+	bedingung = " ".join(_x(t, "Note") for t in _alle(b, "PaymentTerms")).strip()
+	faellig = _datum(_x(b, "DueDate")) or next((d for d in (_datum(_x(pm, "PaymentDueDate")) for pm in _alle(b, "PaymentMeans")) if d), None)
 	return {
 		"rechnungsnr": _x(b, "ID"),
 		"art": "Gutschrift" if gutschrift or _x(b, "InvoiceTypeCode") == "381" else "Rechnung",
-		"rechnungsdatum": _datum(_x(b, "IssueDate")),
-		"faellig_am": _datum(_x(b, "DueDate")) or _datum(_x(b, "PaymentMeans/PaymentDueDate")),
+		"rechnungsdatum": rechnungsdatum,
+		"faellig_am": faellig or faellig_aus_bedingung(rechnungsdatum, bedingung),
+		"zahlungsbedingung": bedingung,
 		"lieferant_name": _x(party, "PartyLegalEntity/RegistrationName") or _x(party, "PartyName/Name"),
 		"lieferant_ust_id": _x(party, "PartyTaxScheme/CompanyID"),
 		"email": _x(party, "Contact/ElectronicMail") or (_x(party, "EndpointID") if "@" in _x(party, "EndpointID") else ""),
@@ -188,7 +250,7 @@ def _ubl(b):
 		"netto": _zahl(_x(summe, "TaxExclusiveAmount")),
 		"steuer": round(steuer, 2),
 		"brutto": _zahl(_x(summe, "TaxInclusiveAmount")) or _zahl(_x(summe, "PayableAmount")),
-		"iban": _x(b, "PaymentMeans/PayeeFinancialAccount/ID"),
+		"iban": iban,
 		"positionen": positionen,
 		"lieferant_daten": {
 			"name": _x(party, "PartyLegalEntity/RegistrationName") or _x(party, "PartyName/Name"), "strasse": _x(party, "PostalAddress/StreetName"),
@@ -196,7 +258,7 @@ def _ubl(b):
 			"land": _x(party, "PostalAddress/Country/IdentificationCode") or "DE", "ust_id": _x(party, "PartyTaxScheme/CompanyID"),
 			"email": _x(party, "Contact/ElectronicMail") or (_x(party, "EndpointID") if "@" in _x(party, "EndpointID") else ""),
 			"telefon": _x(party, "Contact/Telephone"), "web": "",
-			"iban": _x(b, "PaymentMeans/PayeeFinancialAccount/ID"), "bic": _x(b, "PaymentMeans/PayeeFinancialAccount/FinancialInstitutionBranch/ID"),
+			"iban": iban, "bic": next((x for x in (_x(pm, "PayeeFinancialAccount/FinancialInstitutionBranch/ID") for pm in _alle(b, "PaymentMeans")) if x), ""),
 		},
 	}
 
@@ -271,6 +333,34 @@ def aus_pdf(pdf_daten):
 	return rechnungstext.lesen(text, eigene_angaben())
 
 
+def aus_pdf_ergaenzen(daten, pdf_daten):
+	"""Ergänzt IBAN und Fälligkeit einer E-Rechnung aus dem Text der PDF, wenn sie in der XML fehlen. Liefert die Namen der
+	ergänzten Angaben."""
+	from cnc_one.logic import rechnungstext
+
+	text = rechnungstext.pdf_text(pdf_daten) if pdf_daten else ""
+	if len(text.strip()) < 40:
+		return []
+	ergaenzt = []
+	if not daten.get("iban"):
+		iban = rechnungstext.rechnungssteller(text, eigene_angaben()).get("iban")
+		if iban:
+			daten["iban"] = iban
+			if isinstance(daten.get("lieferant_daten"), dict) and not daten["lieferant_daten"].get("iban"):
+				daten["lieferant_daten"]["iban"] = iban
+			ergaenzt.append(_("IBAN"))
+	if not daten.get("faellig_am"):
+		f = rechnungstext.FAELLIG.search(text)
+		faellig = rechnungstext._datum(f.group(1)) if f else None
+		if not faellig:
+			zeile = next((z for z in text.splitlines() if re.search(r"Zahlungs(?:bedingung|ziel|kondition)|zahlbar|Tage\s+netto|days\s+net", z, re.I)), "")
+			faellig = faellig_aus_bedingung(daten.get("rechnungsdatum"), zeile)
+		if faellig:
+			daten["faellig_am"] = faellig
+			ergaenzt.append(_("Fälligkeit"))
+	return ergaenzt
+
+
 def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", freemail=(), pdf_daten=None):
 	"""Legt eine Eingangsrechnung an (Status Neu). Mit `xml` werden die Angaben gelesen; eine PDF-Rechnung ohne XML wird aus
 	dem Text vorausgefüllt (`pdf_daten`) und von Hand geprüft. Liefert (doc, hinweis); eine schon vorhandene Rechnung wird
@@ -278,6 +368,10 @@ def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", fr
 	daten, hinweise = {}, []
 	if xml:
 		daten = lesen(xml)
+		if pdf_daten and not (daten.get("iban") and daten.get("faellig_am")):
+			ergaenzt = aus_pdf_ergaenzen(daten, pdf_daten)
+			if ergaenzt:
+				hinweise.append(_("Nicht in den E-Rechnungsdaten, aus dem Text der PDF ergänzt (bitte prüfen): {0}.").format(", ".join(ergaenzt)))
 	elif pdf_daten:
 		daten = aus_pdf(pdf_daten)
 		if daten:

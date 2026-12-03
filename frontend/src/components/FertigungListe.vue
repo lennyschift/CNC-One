@@ -38,12 +38,12 @@ const terminFarbe = (fb) => {
             <div class="flex items-center gap-3">
               <PartImage iso :teil="fb.teil" :groesse="36" />
               <div class="min-w-0">
-                <div class="flex items-center gap-1.5 truncate font-medium"><Flame v-if="fb.prioritaet !== 'Normal'" :size="12" class="shrink-0 text-accent" :title="fb.prioritaet" />{{ fb.teil.name }}<WiederholZeichen :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="13" /></div>
-                <div class="truncate text-xs text-mute">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
+                <div class="min-w-0 font-medium [overflow-wrap:anywhere]"><Flame v-if="fb.prioritaet !== 'Normal'" :size="12" class="mr-1.5 inline align-[-1px] text-accent" :title="fb.prioritaet" />{{ fb.teil.name }}<WiederholZeichen class="ml-1.5" :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="13" /></div>
+                <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div>
               </div>
             </div>
           </td>
-          <td class="px-2 py-2"><div class="tnum">{{ fb.auftragId }}</div><div class="truncate text-xs text-mute">{{ fb.kundeName }}</div></td>
+          <td class="px-2 py-2"><div class="tnum">{{ fb.auftragId }}</div><div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.kundeName }}</div></td>
           <td class="px-2 py-2 text-right tnum">{{ produziert(fb) }} / {{ fb.menge }}</td>
           <td class="px-2 py-2">
             <template v-if="aktuell(fb)">

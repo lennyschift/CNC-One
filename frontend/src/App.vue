@@ -3,7 +3,7 @@ import { computed, ref } from 'vue';
 import { onClickOutside } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
 import { useEventListener } from '@vueuse/core';
-import { Search, Moon, Sun, Database, Truck, Warehouse, Receipt, BellRing, Plus, Copy, Trash2, RotateCcw, Layers, Calculator, FileText, ClipboardList, Factory, Send, Settings, LogOut, UserCog } from '@lucide/vue';
+import { LayoutGrid, Search, Moon, Sun, Database, Truck, Warehouse, Receipt, BellRing, Plus, Copy, Trash2, RotateCcw, Layers, Calculator, FileText, ClipboardList, Factory, Send, Settings, LogOut, UserCog } from '@lucide/vue';
 import AppRail from './components/AppRail.vue';
 import CommandPalette from './components/CommandPalette.vue';
 import DropOverlay from './components/DropOverlay.vue';
@@ -39,6 +39,7 @@ function onDateien(files) {
 const untertitel = computed(() => (route.meta.bereich === 'workbench' ? (a.nurAnsicht ? `${a.angebotId} · ${a.nurAnsicht.status} · nur ansehen` : a.angebotId ? `${a.angebotId} · Entwurf` : 'Neues Angebot') : ''));
 
 const befehle = computed(() => [
+  { id: 'go-home', label: 'Zur Startseite (Home)', stichworte: 'home start übersicht kommandozentrale', gruppe: 'Gehe zu', icon: LayoutGrid, run: () => router.push('/home') },
   { id: 'go-wb', label: 'Zur Workbench', gruppe: 'Gehe zu', icon: Calculator, run: () => router.push('/workbench') },
   { id: 'go-ang', label: 'Zu den Angeboten', gruppe: 'Gehe zu', icon: FileText, run: () => router.push('/angebote') },
   { id: 'go-auf', label: 'Zu den Aufträgen', gruppe: 'Gehe zu', icon: ClipboardList, run: () => router.push('/auftraege') },

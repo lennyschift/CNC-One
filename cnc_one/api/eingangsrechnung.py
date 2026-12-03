@@ -145,7 +145,7 @@ def aus_datei(file_url, mail=""):
 		fmt = "PDF"
 	absender = frappe.db.get_value("Mail Anfrage", mail, "von_email") if mail else ""
 	doc, hinweis = logik.anlegen(fmt, xml, pdf_url=file_url if fmt in ("ZUGFeRD", "PDF") else "", xml_url=file_url if fmt == "XRechnung" else "", mail=mail or None, absender=absender or "",
-		pdf_daten=inhalt if fmt == "PDF" else None)
+		pdf_daten=inhalt if fmt in ("PDF", "ZUGFeRD") else None)
 	if not doc:
 		frappe.throw(hinweis)
 	if mail and frappe.db.exists("Mail Anfrage", mail):

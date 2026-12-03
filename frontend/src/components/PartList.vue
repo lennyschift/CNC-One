@@ -58,14 +58,21 @@ const anteil = (id) => (a.netto > 0 ? Math.max(0.03, (a.ergebnisse[id]?.gesamt ?
         @keydown.enter="a.auswahlId = t.id"
       >
         <div class="flex items-start gap-3">
-          <PartImage iso :teil="t" :groesse="44" />
-          <div class="min-w-0 flex-1">
-            <div class="truncate text-sm font-medium"><span class="mr-1.5 text-xs text-mute tnum">{{ i + 1 }}</span>{{ t.name || 'Ohne Namen' }}
-              <span v-if="a.zuordnung[t.id]" class="ml-1.5 rounded-full px-1.5 py-0.5 align-middle text-[10px] font-semibold" :class="a.zuordnung[t.id].herkunft === 'neu' ? 'bg-accent-soft text-accent' : 'bg-surface2 text-mute'" :title="a.zuordnung[t.id].herkunft === 'neu' ? 'Mit diesem Angebot neu angelegt, steht in den Stammdaten' : 'Bestandsbauteil aus den Stammdaten'">{{ a.zuordnung[t.id].herkunft === 'neu' ? 'Neu' : 'Bestand' }}</span>
-              <Hash v-if="t.seriennummern" :size="11" class="ml-1 inline text-mute" title="Seriennummern" />
-              <WiederholZeichen class="ml-1" :bauteil="a.zuordnung[t.id]?.bauteilId ?? ''" :angebot="a.angebotId ?? ''" :frueher="!!(t.frueher?.gefertigt || a.zuordnung[t.id]?.frueher?.gefertigt)" :groesse="13" />
+          <!-- links: Positionsnummer über dem Bild, darunter die Zeichen (werden nie von den Knöpfen verdeckt) -->
+          <div class="flex w-11 shrink-0 flex-col items-center gap-1">
+            <span class="self-start text-xs font-semibold text-mute tnum" title="Position im Angebot">{{ i + 1 }}</span>
+            <PartImage iso :teil="t" :groesse="44" />
+            <div class="flex items-center gap-1">
+              <WiederholZeichen :bauteil="a.zuordnung[t.id]?.bauteilId ?? ''" :angebot="a.angebotId ?? ''" :frueher="!!(t.frueher?.gefertigt || a.zuordnung[t.id]?.frueher?.gefertigt)" :groesse="14" />
+              <Hash v-if="t.seriennummern" :size="12" class="text-mute" title="Seriennummern" />
             </div>
-            <div class="mt-0.5 truncate text-xs text-mute">
+          </div>
+          <div class="min-w-0 flex-1">
+            <!-- nichts wird gekürzt: lange Namen brechen um, Schild und Wiederholteil-Zeichen laufen hinter dem Namen mit -->
+            <div class="text-sm font-medium [overflow-wrap:anywhere]"><span>{{ t.name || 'Ohne Namen' }}</span>
+              <span v-if="a.zuordnung[t.id]" class="ml-1.5 shrink-0 rounded-full px-1.5 py-0.5 align-middle text-[10px] font-semibold" :class="a.zuordnung[t.id].herkunft === 'neu' ? 'bg-accent-soft text-accent' : 'bg-surface2 text-mute'" :title="a.zuordnung[t.id].herkunft === 'neu' ? 'Mit diesem Angebot neu angelegt, steht in den Stammdaten' : 'Bestandsbauteil aus den Stammdaten'">{{ a.zuordnung[t.id].herkunft === 'neu' ? 'Neu' : 'Bestand' }}</span>
+            </div>
+            <div class="mt-0.5 text-xs text-mute [overflow-wrap:anywhere]">
               <span v-if="t.teilenummer" :class="t.nummerQuelle === 'Dateiname' ? 'text-warn' : ''" :title="t.nummerQuelle === 'Dateiname' ? 'Aus dem Dateinamen, bitte prüfen' : ''">{{ t.teilenummer }}</span><span v-else class="text-warn">ohne Teilenummer</span><template v-if="!t.staffel?.aktiv"> · {{ t.menge }} Stk</template><template v-if="t.material"> · {{ t.material }}</template>
             </div>
           </div>
@@ -73,7 +80,7 @@ const anteil = (id) => (a.netto > 0 ? Math.max(0.03, (a.ergebnisse[id]?.gesamt ?
             <div class="text-sm font-semibold"><AnimatedNumber :value="a.ergebnisse[t.id]?.gesamt ?? 0" :format="eur" /></div>
             <div class="mt-0.5 flex items-center justify-end gap-2 text-[11px] text-mute">
               <span v-if="anfrageStand(t)" class="inline-flex items-center gap-1" :class="anfrageStand(t).fertig ? 'text-ok' : 'text-warn'" :title="anfrageStand(t).fertig ? 'Lieferantenangebot liegt vor' : 'Lieferantenanfrage gesendet, Angebot fehlt noch'"><Send :size="11" />{{ anfrageStand(t).n }}</span>
-              <span v-if="t.dateien.length" class="inline-flex items-center gap-1"><FileBox :size="12" />{{ t.dateien.length }}</span>
+              <span v-if="t.dateien.length" class="inline-flex items-center gap-1" :title="`${t.dateien.length} Datei(en) am Bauteil (Zeichnung, 3D-Modell …)`"><FileBox :size="12" />{{ t.dateien.length }}</span>
             </div>
           </div>
         </div>
@@ -85,7 +92,7 @@ const anteil = (id) => (a.netto > 0 ? Math.max(0.03, (a.ergebnisse[id]?.gesamt ?
             </div>
           </template>
           <div v-else-if="preise(t).teil" class="flex justify-between gap-3 font-medium text-ink"><span>{{ preise(t).teil.menge }} × {{ eur(preise(t).teil.einzel) }}</span><span>{{ eur(preise(t).teil.betrag) }}</span></div>
-          <div v-for="z in preise(t).zusatz" :key="z.label" class="flex justify-between gap-3 text-mute"><span class="truncate">+ {{ z.label }}</span><span>{{ eur(z.betrag) }}</span></div>
+          <div v-for="z in preise(t).zusatz" :key="z.label" class="flex justify-between gap-3 text-mute"><span class="[overflow-wrap:anywhere]">+ {{ z.label }}</span><span>{{ eur(z.betrag) }}</span></div>
         </div>
         <!-- Zusammenführen: anderes Bauteil wählen -->
         <div v-if="zusammenZiel === t.id" class="relative z-20 mt-2 rounded-xl border border-line bg-surface p-2 shadow-lg" @click.stop @keydown.enter.stop>
@@ -93,21 +100,24 @@ const anteil = (id) => (a.netto > 0 ? Math.max(0.03, (a.ergebnisse[id]?.gesamt ?
             <span class="block text-mute">Die Dateien des gewählten Bauteils kommen zu „{{ t.name || 'Ohne Namen' }}“, das gewählte entfällt. Menge und Kalkulation bleiben von „{{ t.name || 'Ohne Namen' }}“.</span></div>
           <button v-for="(x, k) in a.teile" v-show="x.id !== t.id" :key="x.id" class="flex w-full items-center gap-2 rounded-lg px-1.5 py-1.5 text-left text-sm hover:bg-surface2" @click="zusammenfuehren(x)">
             <PartImage :teil="x" :groesse="28" />
-            <span class="min-w-0 flex-1 truncate"><span class="mr-1 text-xs text-mute tnum">{{ k + 1 }}</span>{{ x.name || 'Ohne Namen' }}</span>
+            <span class="min-w-0 flex-1 [overflow-wrap:anywhere]"><span class="mr-1 text-xs text-mute tnum">{{ k + 1 }}</span>{{ x.name || 'Ohne Namen' }}</span>
             <FileText v-if="hat(x, 'Zeichnung')" :size="13" class="shrink-0 text-mute" title="Zeichnung" />
             <Box v-if="hat(x, 'STEP')" :size="13" class="shrink-0 text-mute" title="3D-Modell" />
           </button>
           <button class="mt-1 w-full rounded-lg px-1.5 py-1 text-xs text-mute hover:bg-surface2" @click="zusammenZiel = null">Abbrechen</button>
         </div>
-        <div class="mt-2.5 h-1 overflow-hidden rounded-full bg-line/70">
-          <div class="h-full rounded-full bg-accent transition-all duration-500" :style="{ width: anteil(t.id) * 100 + '%' }" />
-        </div>
-        <div v-if="!a.nurAnsicht" class="absolute right-2 top-2 flex gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-sm transition group-hover:opacity-100" :class="zusammenZiel === t.id ? 'opacity-100' : 'opacity-0'">
+        <!-- Knöpfe liegen in einer eigenen Zeile neben dem Balken und verdecken nichts -->
+        <div class="mt-2 flex h-7 items-center gap-2">
+          <div class="h-1 flex-1 overflow-hidden rounded-full bg-line/70">
+            <div class="h-full rounded-full bg-accent transition-all duration-500" :style="{ width: anteil(t.id) * 100 + '%' }" />
+          </div>
+        <div v-if="!a.nurAnsicht" class="flex shrink-0 gap-0.5 rounded-lg border border-line bg-surface p-0.5 shadow-sm transition group-focus-within:opacity-100 group-hover:opacity-100" :class="zusammenZiel === t.id || a.auswahlId === t.id ? 'opacity-100' : 'opacity-0'">
           <button class="grid h-6 w-6 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Nach oben" @click.stop="a.verschieben(t.id, -1)"><ArrowUp :size="13" /></button>
           <button class="grid h-6 w-6 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Nach unten" @click.stop="a.verschieben(t.id, 1)"><ArrowDown :size="13" /></button>
           <button class="grid h-6 w-6 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Duplizieren" @click.stop="a.duplizieren(t.id)"><Copy :size="13" /></button>
           <button v-if="a.teile.length > 1" class="grid h-6 w-6 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" :class="zusammenZiel === t.id ? '!bg-accent-soft !text-accent' : ''" title="Mit einem anderen Bauteil zusammenführen" @click.stop="zusammenZiel = zusammenZiel === t.id ? null : t.id"><Merge :size="13" /></button>
           <button class="grid h-6 w-6 place-items-center rounded-md text-mute hover:bg-accent-soft hover:text-accent" title="Löschen" @click.stop="a.loeschen(t.id)"><Trash2 :size="13" /></button>
+        </div>
         </div>
       </div>
 

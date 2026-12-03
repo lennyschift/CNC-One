@@ -90,8 +90,8 @@ const kopfTag = (d) => d.toLocaleDateString('de-DE', { weekday: 'short', day: '2
         <div v-for="e in ungeplant" :key="e.ag.id" class="chip" draggable="true" @dragstart="ziehen($event, e)">
           <PartImage iso :teil="e.fb.teil" :groesse="30" />
           <div class="min-w-0 flex-1">
-            <div class="flex min-w-0 items-center gap-1 text-xs font-medium"><span class="truncate">{{ e.fb.teil.name }}</span><WiederholZeichen :bauteil="e.fb.teil.bauteilId" :fertigung="e.fb.id" :auftrag="e.fb.auftragId ?? ''" :groesse="12" /></div>
-            <div class="truncate text-[10px] text-mute">{{ e.ag.name }} · {{ e.ag.maschine || 'Maschine offen' }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h</div>
+            <div class="min-w-0 text-xs font-medium [overflow-wrap:anywhere]">{{ e.fb.teil.name }}<WiederholZeichen class="ml-1" :bauteil="e.fb.teil.bauteilId" :fertigung="e.fb.id" :auftrag="e.fb.auftragId ?? ''" :groesse="12" /></div>
+            <div class="text-[10px] text-mute [overflow-wrap:anywhere]">{{ e.ag.name }} · {{ e.ag.maschine || 'Maschine offen' }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h</div>
             <MaterialChip :fb="e.fb" klein />
           </div>
           <span v-if="zielTermin(e.fb)" class="text-[10px] text-mute tnum" title="Fertig bis">{{ new Date(zielTermin(e.fb)).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) }}</span>
@@ -125,8 +125,8 @@ const kopfTag = (d) => d.toLocaleDateString('de-DE', { weekday: 'short', day: '2
                 <div class="h-full rounded-full" :class="last(m, tagIso(d)) > 1 ? 'bg-accent' : last(m, tagIso(d)) > 0.85 ? 'bg-warn' : 'bg-ok'" :style="{ width: Math.min(100, last(m, tagIso(d)) * 100) + '%' }" />
               </div>
               <RouterLink v-for="e in zelle(m.name, tagIso(d))" :key="e.ag.id" :to="`/fertigung/${e.fb.id}`" class="eintrag" :class="spaet(e) ? 'spaet' : ''" draggable="true" :title="`${e.fb.teil.name} · ${e.ag.name} · ${stunden(restMinuten(e.ag, e.fb.menge))} h${spaet(e) ? ' · nach „Fertig bis“!' : ''}`" @dragstart="ziehen($event, e)">
-                <span class="flex items-center gap-1 truncate font-medium"><Flame v-if="e.fb.prioritaet !== 'Normal'" :size="10" class="shrink-0 text-accent" />{{ e.fb.teil.name }}</span>
-                <span class="block truncate text-[10px] opacity-70">{{ e.ag.name }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h · {{ e.fb.menge - e.ag.gebucht }} Stk</span>
+                <span class="block font-medium [overflow-wrap:anywhere]"><Flame v-if="e.fb.prioritaet !== 'Normal'" :size="10" class="mr-1 inline align-[-1px] text-accent" />{{ e.fb.teil.name }}</span>
+                <span class="block text-[10px] opacity-70 [overflow-wrap:anywhere]">{{ e.ag.name }} · {{ stunden(restMinuten(e.ag, e.fb.menge)) }} h · {{ e.fb.menge - e.ag.gebucht }} Stk</span>
                 <MaterialChip v-if="e.fb.roh && !['lager', 'reserviert', 'entnommen'].includes(e.fb.roh.status)" :fb="e.fb" klein />
               </RouterLink>
               <div v-if="m.stundenTag && minuten(m.name, tagIso(d))" class="mt-0.5 text-right text-[10px] text-mute tnum">{{ stunden(minuten(m.name, tagIso(d))) }}/{{ zahl(m.stundenTag, 0) }} h</div>

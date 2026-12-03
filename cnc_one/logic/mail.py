@@ -6,9 +6,14 @@ nur die Kopfzeilen (Absender, Message-ID) gelesen. Das Postfach bleibt unveränd
 geöffnet, Mails bleiben ungelesen. Antwortet ein Kunde im Verlauf, kommt seine Mail zur bestehenden Anfrage.
 
 Eingeordnet wird nach Anfrage, Bestellung, Rechnung, Lieferant und Sonstiges (Stichwörter einstellbar); E-Rechnungen
-werden immer erkannt und als Eingangsrechnung angelegt. Anhänge mit gesperrten Endungen (Programme, Office mit Makros)
-und ausführbare Dateien werden nicht übernommen; die Prüfung des Absenders durch das Postfach (SPF/DKIM/DMARC) wird
+werden immer erkannt und als Eingangsrechnung angelegt. Die Prüfung des Absenders durch das Postfach (SPF/DKIM/DMARC) wird
 mitgelesen, ein fehlgeschlagener Absender nie automatisch zugeordnet.
+
+Schutz vor Schadsoftware (`anhang_pruefen`): Übernommen werden nur freigegebene Dateitypen (Zeichnungen, CAD, Bilder,
+Office ohne Makros …, einstellbar); der Inhalt muss zur Endung passen (eine „.pdf“ muss wirklich ein PDF sein), PDFs mit
+aktiven Inhalten (JavaScript, Programmstart, eingebettete Dateien außer E-Rechnungs-XML) und Office-Dateien mit Makros
+werden gesperrt. Gesperrte Anhänge bleiben nur im Postfach. Nichts wird ausgeführt oder geöffnet: Der Server liest
+Dateien nur als Daten (XML ohne externe Verweise, ZIP im Speicher ohne Pfade), angezeigt wird im Browser (pdf.js).
 """
 
 import base64
@@ -41,6 +46,12 @@ GESPERRT = (
 	"exe", "com", "bat", "cmd", "scr", "pif", "msi", "msp", "msc", "cpl", "dll", "sys", "js", "jse", "vbs", "vbe", "wsf", "wsh",
 	"ps1", "psm1", "hta", "jar", "lnk", "reg", "inf", "scf", "url", "iso", "img", "vhd", "vhdx", "appx", "msix",
 	"docm", "dotm", "xlsm", "xltm", "xlam", "pptm", "potm", "ppam", "sldm",
+)
+# Nur diese Dateitypen werden übernommen (alles andere bleibt im Postfach); einstellbar unter „Erlaubte Dateiendungen“
+ERLAUBT = (
+	"pdf", "stp", "step", "igs", "iges", "dxf", "dwg", "x_t", "x_b", "sldprt", "sldasm", "slddrw", "stl", "3mf",
+	"png", "jpg", "jpeg", "gif", "tif", "tiff", "bmp", "webp", "heic",
+	"xml", "zip", "txt", "csv", "xlsx", "docx", "pptx", "odt", "ods", "msg", "eml",
 )
 KATEGORIEN = ("Anfrage", "Bestellung", "Liefertermine", "Rechnung", "Lieferant", "Sonstiges")
 CAD = (".stp", ".step", ".igs", ".iges", ".dxf", ".dwg", ".x_t", ".sldprt")
@@ -97,16 +108,158 @@ def gesperrte_endungen(s=None):
 	return eigene or set(GESPERRT)
 
 
-def gesperrt(name, daten, endungen):
-	"""Grund, warum ein Anhang nicht übernommen wird, oder "". Prüft Endung und Inhalt (ausführbare Dateien mit
-	falscher Endung, ZIPs mit Programmen darin)."""
-	n = (name or "").lower().strip().rstrip(".")
-	endung = n.rsplit(".", 1)[-1] if "." in n else ""
+def erlaubte_endungen(s=None):
+	s = s or einstellungen()
+	eigene = {z.lower().lstrip(".") for z in re.split(r"[\s,;]+", s.get("erlaubte_endungen") or "") if z.strip()}
+	return eigene or set(ERLAUBT)
+
+
+def _endung(name):
+	n = (name or "").lower().strip().rstrip(". ")
+	return n.rsplit(".", 1)[-1] if "." in n else ""
+
+
+def _ist_text(daten):
+	"""Reiner Text (z. B. STEP, IGES, DXF, CSV): keine Nullbytes am Anfang."""
+	return b"\x00" not in daten[:8192]
+
+
+# Woran der Inhalt eines Dateityps zu erkennen ist (Anfang der Datei); fehlt ein Typ, wird nur auf Programme geprüft
+def _passt(endung, d):
+	kopf = d[:16]
+	ole = kopf[:8] == b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1"
+	pruef = {
+		"pdf": lambda: b"%PDF-" in d[:1024],
+		"png": lambda: kopf[:8] == b"\x89PNG\r\n\x1a\n",
+		"jpg": lambda: kopf[:3] == b"\xff\xd8\xff",
+		"gif": lambda: kopf[:6] in (b"GIF87a", b"GIF89a"),
+		"tif": lambda: kopf[:4] in (b"II*\x00", b"MM\x00*"),
+		"bmp": lambda: kopf[:2] == b"BM",
+		"webp": lambda: kopf[:4] == b"RIFF" and d[8:12] == b"WEBP",
+		"zip": lambda: kopf[:4] in (b"PK\x03\x04", b"PK\x05\x06"),
+		"step": lambda: b"ISO-10303-21" in d[:2048].upper(),
+		"igs": lambda: _ist_text(d),
+		"dxf": lambda: _ist_text(d) or d[:22] == b"AutoCAD Binary DXF\r\n\x1a\x00",
+		"dwg": lambda: kopf[:4] == b"AC10",
+		"x_t": lambda: _ist_text(d),
+		"xml": lambda: d[:1024].lstrip(b"\xef\xbb\xbf \t\r\n").startswith(b"<"),
+		"txt": lambda: _ist_text(d) or kopf[:2] in (b"\xff\xfe", b"\xfe\xff"),
+		"msg": lambda: ole,
+	}
+	gleich = {"jpeg": "jpg", "tiff": "tif", "stp": "step", "iges": "igs", "csv": "txt", "eml": "txt",
+		"xlsx": "zip", "docx": "zip", "pptx": "zip", "odt": "zip", "ods": "zip", "3mf": "zip"}
+	f = pruef.get(gleich.get(endung, endung))
+	return f() if f else True
+
+
+_PDF_AKTIV = re.compile(rb"/(JavaScript|JS|Launch|RichMedia|ImportData|SubmitForm|GoToE)\b")
+_AKTIONEN = {"/JavaScript", "/Launch", "/RichMedia", "/ImportData", "/SubmitForm", "/GoToE", "/Rendition"}
+
+
+def pdf_aktiv(daten):
+	"""Grund, wenn ein PDF aktive Inhalte hat (JavaScript, Programmstart, Formular senden, eingebettete Dateien außer
+	der XML einer E-Rechnung), sonst "". Geprüft wird der Rohinhalt und — für gepackte Objekte — der Aufbau mit pypdf;
+	ein PDF, das sich nicht lesen lässt, gilt als beschädigt."""
+	m = _PDF_AKTIV.search(daten)
+	if m:
+		return _("PDF enthält aktive Inhalte ({0})").format(m.group(1).decode())
+	try:
+		from pypdf import PdfReader
+		from pypdf.generic import DictionaryObject
+
+		r = PdfReader(io.BytesIO(daten), strict=False)
+		if r.is_encrypted:
+			try:
+				r.decrypt("")
+			except Exception:
+				return _("PDF ist mit Passwort geschützt")
+		wurzel = r.trailer["/Root"].get_object()
+
+		def aktion(a, tiefe=0):
+			a = a.get_object() if a is not None else None
+			if not isinstance(a, DictionaryObject) or tiefe > 5:
+				return ""
+			if str(a.get("/S", "")) in _AKTIONEN:
+				return str(a.get("/S"))[1:]
+			nxt = a.get("/Next")
+			for x in (nxt if isinstance(nxt, list) else [nxt] if nxt is not None else []):
+				g = aktion(x, tiefe + 1)
+				if g:
+					return g
+			return ""
+
+		namen = wurzel.get("/Names")
+		namen = namen.get_object() if namen is not None else {}
+		if "/JavaScript" in namen:
+			return _("PDF enthält aktive Inhalte (JavaScript)")
+		if "/EmbeddedFiles" in namen:
+			for dateiname in _eingebettete(namen["/EmbeddedFiles"].get_object()):
+				if not dateiname.lower().endswith(".xml"):
+					return _("PDF enthält eine eingebettete Datei ({0})").format(dateiname[:60])
+		g = aktion(wurzel.get("/OpenAction"))
+		for a in (wurzel.get("/AA") or {}).values() if "/AA" in wurzel else []:
+			g = g or aktion(a)
+		if not g:
+			for seite in r.pages:
+				for a in (seite.get("/AA") or {}).values() if "/AA" in seite else []:
+					g = g or aktion(a)
+				for an in seite.get("/Annots") or []:
+					an = an.get_object()
+					g = g or aktion(an.get("/A"))
+					if str(an.get("/Subtype", "")) in ("/FileAttachment", "/RichMedia", "/Screen", "/Movie", "/Sound"):
+						g = g or str(an.get("/Subtype"))[1:]
+				if g:
+					break
+		if g:
+			return _("PDF enthält aktive Inhalte ({0})").format(g)
+	except Exception as e:
+		return _("PDF ist beschädigt oder nicht lesbar ({0})").format(str(e)[:80])
+	return ""
+
+
+def _eingebettete(baum, tiefe=0):
+	"""Dateinamen im Namensbaum /EmbeddedFiles."""
+	out = []
+	if tiefe > 6:
+		return out
+	feld = baum.get("/Names") or []
+	for k in range(0, len(feld) - 1, 2):
+		spec = feld[k + 1].get_object()
+		out.append(str(spec.get("/UF") or spec.get("/F") or feld[k]))
+	for kind in baum.get("/Kids") or []:
+		out += _eingebettete(kind.get_object(), tiefe + 1)
+	return out
+
+
+def _office_makros(daten):
+	"""Office-Datei (OOXML) mit Makros oder ActiveX-Steuerelementen?"""
+	try:
+		namen = [i.filename.lower() for i in zipfile.ZipFile(io.BytesIO(daten)).infolist()]
+	except (zipfile.BadZipFile, ValueError):
+		return True
+	# Makros, ActiveX und eingebettete OLE-Objekte (darin kann ein Programm stecken)
+	return any(n.endswith("vbaproject.bin") or "activex" in n or ("/embeddings/" in n and n.endswith(".bin")) for n in namen)
+
+
+def gesperrt(name, daten, endungen, erlaubt=None):
+	"""Grund, warum ein Anhang nicht übernommen wird, oder "": gesperrte oder nicht freigegebene Endung, Inhalt passt
+	nicht zur Endung, ausführbares Programm, PDF mit aktiven Inhalten, Office mit Makros, ZIP mit Programmen darin.
+	`erlaubt` None = keine Freigabeliste (nur Sperrliste)."""
+	endung = _endung(name)
+	daten = daten or b""
 	if endung in endungen:
 		return _("Dateityp .{0} ist gesperrt").format(endung)
-	kopf = (daten or b"")[:4]
-	if kopf[:2] == b"MZ" or kopf == b"\x7fELF":
+	if erlaubt is not None and endung not in erlaubt:
+		return _("Dateityp {0} ist nicht freigegeben").format(f".{endung}" if endung else _("ohne Endung"))
+	kopf = daten[:4]
+	if kopf[:2] == b"MZ" or kopf == b"\x7fELF" or kopf in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe") or kopf[:2] == b"#!":
 		return _("ausführbares Programm")
+	if not _passt(endung, daten):
+		return _("Inhalt passt nicht zur Endung .{0} (getarnte Datei?)").format(endung)
+	if endung == "pdf":
+		return pdf_aktiv(daten)
+	if endung in ("docx", "xlsx", "pptx") and _office_makros(daten):
+		return _("Office-Datei mit Makros oder Steuerelementen")
 	if endung == "zip":
 		try:
 			for i in zipfile.ZipFile(io.BytesIO(daten)).infolist():
@@ -114,7 +267,7 @@ def gesperrt(name, daten, endungen):
 				if "." in innen and innen.rsplit(".", 1)[-1] in endungen:
 					return _("enthält {0}").format(innen.rsplit("/", 1)[-1])
 		except (zipfile.BadZipFile, ValueError):
-			pass
+			return _("kein gültiges ZIP-Archiv")
 	return ""
 
 
@@ -830,7 +983,8 @@ def _eingangsrechnungen(msg, doc, anhaenge, alle_pdf=False):
 			if not fmt:
 				continue
 			pdf_url = urls[name] if fmt == "ZUGFeRD" else (pdf_urls[0] if len(pdf_urls) == 1 else "")
-			r, hinweis = eingangsrechnung.anlegen(fmt, xml, pdf_url=pdf_url, xml_url=urls[name] if fmt == "XRechnung" else "", mail=doc.name, absender=doc.von_email, freemail=freemail())
+			r, hinweis = eingangsrechnung.anlegen(fmt, xml, pdf_url=pdf_url, xml_url=urls[name] if fmt == "XRechnung" else "", mail=doc.name, absender=doc.von_email, freemail=freemail(),
+				pdf_daten=daten if fmt == "ZUGFeRD" else None)
 			if r:
 				angelegt = True
 				benutzt.add(urls[name])
@@ -901,12 +1055,13 @@ def _dateien_ablegen(msg, doc, mid):
 	(Mail Anfrage oder Lieferantenanfrage); vermerkt an der Nachricht `mid`."""
 	anhaenge, hinweise = [], []
 	endungen = gesperrte_endungen()
+	erlaubt = erlaubte_endungen()
 	# Gleicher Inhalt kommt nur einmal (z. B. zwei ZIPs mit denselben Dateien): sonst entstehen doppelte Bauteile
 	gesehen = {}
 	for name, inhalt in _anhaenge(msg):
-		grund = gesperrt(name, inhalt, endungen)
+		grund = gesperrt(name, inhalt, endungen, erlaubt)
 		if grund:
-			hinweise.append(_("{0} nicht übernommen: {1} (zum Schutz vor Schadsoftware)").format(name, grund))
+			hinweise.append(_("{0} nicht übernommen: {1} (zum Schutz vor Schadsoftware, bleibt nur im Postfach)").format(name, grund))
 			continue
 		# Die ZIP bleibt als Original erhalten, ihre Zeichnungen und Modelle kommen als eigene Anhänge dazu (mit Herkunft)
 		dateien = [(name, inhalt, {})]
@@ -916,6 +1071,11 @@ def _dateien_ablegen(msg, doc, mid):
 			dateien += [(n, x, {"aus": name, "ordner": o}) for n, o, x in ausgepackt]
 		namen = [n.lower() for n, _x, _h in dateien]
 		for dateiname, daten, herkunft in dateien:
+			if herkunft.get("aus"):
+				grund = gesperrt(dateiname, daten, endungen, erlaubt)
+				if grund:
+					hinweise.append(_("{0}: {1} nicht übernommen: {2} (zum Schutz vor Schadsoftware)").format(herkunft["aus"], dateiname, grund))
+					continue
 			pruefwert = hashlib.sha256(daten).hexdigest()
 			if pruefwert in gesehen:
 				hinweise.append(_("{0} ist doppelt (gleicher Inhalt wie {1}), nur einmal übernommen").format(
@@ -937,7 +1097,7 @@ def _dateien_ablegen(msg, doc, mid):
 	bilder = {}
 	if roh:
 		for cid, name, inhalt in _inline_bilder(msg):
-			if f"cid:{cid}" not in roh:
+			if f"cid:{cid}" not in roh or _endung(name) not in ("png", "jpg", "jpeg", "gif", "webp", "bmp") or not _passt(_endung(name), inhalt):
 				continue
 			try:
 				f = frappe.get_doc({"doctype": "File", "file_name": name, "attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_private": 1, "content": inhalt})

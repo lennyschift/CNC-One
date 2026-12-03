@@ -40,6 +40,18 @@ def _anhaenge(n):
 	return (json.loads(a) if isinstance(a, str) and a else a) or []
 
 
+def stufe(status, angebot_status=None):
+	"""Bearbeitungsstand einer Anfrage: neu (noch kein Angebot), inArbeit (Angebot angelegt, noch nicht verschickt),
+	verschickt (Angebot gesendet oder per Mail beantwortet), erledigt."""
+	if status in ("Erledigt", "Keine Anfrage"):
+		return "erledigt"
+	if status == "Beantwortet" or (angebot_status and angebot_status != "Entwurf"):
+		return "verschickt"
+	if status == "In Bearbeitung" or angebot_status == "Entwurf":
+		return "inArbeit"
+	return "neu"
+
+
 def anfrage_kurz(d):
 	"""Kurzform für die Liste im Posteingang: mit Textanfang und Anhängen je Art (für Suche und Filter)."""
 	eingang = [n for n in sorted(d.nachrichten, key=lambda x: (x.datum or d.datum, x.idx)) if n.richtung == "Eingang"]
@@ -51,7 +63,10 @@ def anfrage_kurz(d):
 	# Textanfang; kommt die Mail nur als HTML, der Text daraus
 	letzte = eingang[-1] if eingang else None
 	text = " ".join((letzte.text or frappe.utils.strip_html(letzte.html or "")).split()) if letzte else ""
+	ang = frappe.db.get_value("Angebot", d.angebot, ["status", "angebotsfrist"], as_dict=True) if d.angebot else None
 	return {
+		"stufe": stufe(d.status, ang.status if ang else None), "angebotStatus": ang.status if ang else "",
+		"angebotsfrist": str(ang.angebotsfrist) if ang and ang.angebotsfrist else "",
 		"id": d.name, "status": d.status, "betreff": d.betreff or "", "vonEmail": d.von_email or "", "vonName": d.von_name or "",
 		"datum": _iso(d.datum), "letzteNachricht": _iso(d.letzte_nachricht or d.datum), "neueAntwort": bool(d.neue_antwort),
 		"kundeId": d.kunde or "", "kundeName": d.kunde_name or "", "angebotId": d.angebot or "",
@@ -103,6 +118,39 @@ def anzahl():
 		+ frappe.db.count("Mail Anfrage", {"status": ["!=", "Neu"], "neue_antwort": 1})
 		+ frappe.db.count("Lieferantenanfrage", {"neue_antwort": 1})
 	)
+
+
+def offene_anfragen(limit=None):
+	"""Anfragen (Art Anfrage), deren Angebot noch nicht verschickt ist: neu oder in Arbeit, älteste zuerst."""
+	zeilen = frappe.db.sql(
+		"""select m.name, m.status, m.betreff, m.von_name, m.von_email, m.kunde, m.datum, m.angebot, m.wichtig,
+			a.status as angebot_status, a.angebotsfrist
+		from `tabMail Anfrage` m left join `tabAngebot` a on a.name = m.angebot
+		where ifnull(m.kategorie, 'Anfrage') = 'Anfrage' and m.status in ('Neu', 'In Bearbeitung')
+			and ifnull(a.status, 'Entwurf') = 'Entwurf'
+		order by m.datum asc""" + (f" limit {int(limit)}" if limit else ""),
+		as_dict=True,
+	)
+	kunden = {k.name: k.kundenname for k in frappe.get_all("Kunde", filters={"name": ["in", list({z.kunde for z in zeilen if z.kunde})]}, fields=["name", "kundenname"])} if zeilen else {}
+	return [
+		{
+			"id": z.name, "stufe": stufe(z.status, z.angebot_status), "betreff": z.betreff or "", "vonName": z.von_name or "",
+			"vonEmail": z.von_email or "", "kundeId": z.kunde or "", "kundeName": kunden.get(z.kunde, ""), "datum": _iso(z.datum),
+			"angebotId": z.angebot or "", "angebotsfrist": str(z.angebotsfrist or ""), "wichtig": bool(z.wichtig),
+		}
+		for z in zeilen
+	]
+
+
+@frappe.whitelist(methods=["POST"])
+def stand():
+	"""Für Navigation und Startseite: neue Anfragen (noch kein Angebot), Angebote in Arbeit (noch nicht verschickt) und
+	alles andere, was gelesen werden will (andere neue Mails, neue Antworten, Antworten der Lieferanten)."""
+	nur_cnc()
+	offen = offene_anfragen()
+	neu = sum(1 for x in offen if x["stufe"] == "neu")
+	gesamt = anzahl()
+	return {"neu": neu, "inArbeit": len(offen) - neu, "gesamt": gesamt, "andere": max(0, gesamt - neu), "neueste": [x for x in offen if x["stufe"] == "neu"][-3:]}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -362,7 +410,7 @@ FELDER = {
 	"stichwoerter": "stichwoerter", "abholenAb": "abholen_ab", "postfachOrdner": "postfach_ordner", "gesendetOrdner": "gesendet_ordner",
 	"antwortVorlage": "antwort_vorlage", "bekannteAbsender": "bekannte_absender", "freemailDomains": "freemail_domains",
 	"woerterBestellung": "woerter_bestellung", "woerterRechnung": "woerter_rechnung", "gesperrteEndungen": "gesperrte_endungen",
-	"ignorierteAbsender": "ignorierte_absender", "rechnungVorlage": "rechnung_vorlage",
+	"ignorierteAbsender": "ignorierte_absender", "rechnungVorlage": "rechnung_vorlage", "erlaubteEndungen": "erlaubte_endungen",
 }
 
 
@@ -374,7 +422,7 @@ def einstellungen_ui(s=None):
 		letzterAbruf=_iso(s.letzter_abruf), letzterFehler=s.letzter_fehler or "", antwortVorlage=s.antwort_vorlage or STANDARD_VORLAGE,
 		rechnungVorlage=s.get("rechnung_vorlage") or RECHNUNG_VORLAGE,
 		bekannteAbsender=bool(s.bekannte_absender),
-		standardFreemail="\n".join(sorted(mail.FREEMAIL)), standardGesperrt=" ".join(mail.GESPERRT),
+		standardFreemail="\n".join(sorted(mail.FREEMAIL)), standardGesperrt=" ".join(mail.GESPERRT), standardErlaubt=" ".join(mail.ERLAUBT),
 	)
 	return out
 

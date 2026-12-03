@@ -92,7 +92,7 @@ function schwaerzenOeffnen() {
 
     <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="bauteile" :beschriftungen="beschriftungen" :standard-angeheftet="['material']" />
     <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" min-breite="1000px" @oeffnen="oeffnen">
-      <template #name="{ x }"><div class="flex items-center gap-3"><PartImage :teil="x" :groesse="36" /><div class="min-w-0"><div class="flex flex-wrap items-center gap-1.5"><span class="truncate font-medium">{{ x.name || 'Ohne Bezeichnung' }}</span><span v-if="x.status === 'Gesperrt'" class="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent">gesperrt</span></div></div></div></template>
+      <template #name="{ x }"><div class="flex items-center gap-3"><PartImage :teil="x" :groesse="36" /><div class="min-w-0"><div class="flex flex-wrap items-center gap-1.5"><span class="font-medium [overflow-wrap:anywhere]">{{ x.name || 'Ohne Bezeichnung' }}</span><span v-if="x.status === 'Gesperrt'" class="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent">gesperrt</span></div></div></div></template>
       <template #teilenummer="{ x }"><span class="tnum">{{ x.teilenummer || '–' }}</span></template>
       <template #zeichnungsnr="{ x }"><span class="tnum">{{ x.zeichnungsnr || '–' }}</span><span v-if="x.revision" class="ml-1 text-xs text-mute">Rev. {{ x.revision }}</span></template>
       <template #material="{ x }">{{ x.material || '–' }}</template>

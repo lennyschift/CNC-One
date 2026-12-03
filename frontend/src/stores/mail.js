@@ -9,6 +9,9 @@ export const useMail = defineStore('mail', () => {
   const ui = useUi();
   const liste = ref([]);
   const anzahl = ref(0);
+  // Stand der Anfragen: neu (noch kein Angebot), inArbeit (Angebot noch nicht verschickt), andere (sonstige neue Mails)
+  const stand = ref({ neu: 0, inArbeit: 0, andere: 0, gesamt: 0, neueste: [] });
+  let bekannt = null;
   const geladen = ref(false);
   const ruft = ref(false);
   const details = ref({});
@@ -24,7 +27,23 @@ export const useMail = defineStore('mail', () => {
   }
 
   async function zaehlen() {
-    try { anzahl.value = await call('cnc_one.api.mail.anzahl'); } catch { /* Abzeichen ist nicht wichtig */ }
+    try {
+      const s = await call('cnc_one.api.mail.stand');
+      // neue Anfrage seit dem letzten Blick: deutlich melden (Hinweis + Zahl im Browser-Reiter)
+      if (bekannt !== null && s.neu > bekannt) {
+        const x = s.neueste.at(-1);
+        ui.toast(`Neue Anfrage${x ? `: ${x.kundeName || x.vonName || x.vonEmail} – ${x.betreff}` : ''}`, 'info');
+      }
+      bekannt = s.neu;
+      stand.value = s;
+      anzahl.value = s.gesamt;
+      reiterTitel();
+    } catch { /* Abzeichen ist nicht wichtig */ }
+  }
+
+  function reiterTitel() {
+    const ohne = document.title.replace(/^\(\d+\+?\)\s*/, '');
+    document.title = stand.value.neu ? `(${stand.value.neu}) ${ohne}` : ohne;
   }
 
   async function abrufen() {
@@ -134,5 +153,5 @@ export const useMail = defineStore('mail', () => {
     }
   }
 
-  return { liste, anzahl, geladen, ruft, details, laden, zaehlen, abrufen, detail, kundeZuordnen, keineAnfrage, angebotAnlegen, tabellenvorlageLernen, kategorieSetzen, erledigt, lieferantZuordnen, eingangsrechnung, wichtigSetzen };
+  return { stand, liste, anzahl, geladen, ruft, details, laden, zaehlen, abrufen, detail, kundeZuordnen, keineAnfrage, angebotAnlegen, tabellenvorlageLernen, kategorieSetzen, erledigt, lieferantZuordnen, eingangsrechnung, wichtigSetzen };
 });

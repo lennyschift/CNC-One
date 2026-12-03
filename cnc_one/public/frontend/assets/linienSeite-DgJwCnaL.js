@@ -1,1 +1,0 @@
-import{f as e,nt as t}from"./index-ClKZwYTX.js";var n=t({linienDerSeite:()=>i}),r=9e6;async function i(t,n){let i=t.getViewport({scale:1}),a=Math.min(2,Math.sqrt(r/Math.max(1,i.width*i.height))),o=await n.render(t,a);try{return e(o,o.width/i.width)}finally{o.dispose()}}export{n,i as t};

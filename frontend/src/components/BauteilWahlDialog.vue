@@ -61,8 +61,8 @@ function waehlen(b) {
             <button v-for="b in treffer" :key="b.id" class="flex w-full items-center gap-3 rounded-xl border border-line p-3 text-left transition" :class="imAngebot.has(b.id) ? 'cursor-not-allowed opacity-50' : 'hover:border-accent/50 hover:bg-surface2'" @click="waehlen(b)">
               <PartImage :teil="b" :groesse="44" />
               <div class="min-w-0 flex-1">
-                <div class="truncate font-medium">{{ b.name || 'Ohne Bezeichnung' }}</div>
-                <div class="truncate text-xs text-mute">{{ b.teilenummer }}<template v-if="b.zeichnungsnr"> · Zeichnung {{ b.zeichnungsnr }}</template><template v-if="b.material"> · {{ b.material }}</template></div>
+                <div class="font-medium [overflow-wrap:anywhere]">{{ b.name || 'Ohne Bezeichnung' }}</div>
+                <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ b.teilenummer }}<template v-if="b.zeichnungsnr"> · Zeichnung {{ b.zeichnungsnr }}</template><template v-if="b.material"> · {{ b.material }}</template></div>
               </div>
               <span v-if="b.seriennummern" class="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-[11px] text-mute"><Hash :size="11" /> Serie</span>
               <span class="inline-flex shrink-0 items-center gap-1 rounded-full bg-surface2 px-2.5 py-1 text-xs text-mute"><Workflow :size="12" /> {{ b.arbeitsgaenge.length ? `${b.arbeitsgaenge.length} Arbeitsgänge` : 'kein Plan' }}</span>

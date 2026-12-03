@@ -82,7 +82,7 @@ function gespeichert() { familieDialog.value = null; laden(); emit('familie'); }
       <div v-for="x in liste" :key="x.id" class="flex flex-wrap items-center gap-x-4 gap-y-1.5 py-2.5">
         <PartImage :teil="x" :groesse="44" />
         <div class="min-w-[180px] flex-1">
-          <div class="flex flex-wrap items-center gap-2"><span class="font-medium tnum">{{ x.teilenummer }}</span><span class="truncate text-sm">{{ x.name }}</span><span class="rounded-full bg-surface2 px-2 py-0.5 text-[11px] tnum text-mute" title="Ähnlichkeit">{{ prozent(x.punkte) }}</span></div>
+          <div class="flex flex-wrap items-center gap-2"><span class="font-medium tnum">{{ x.teilenummer }}</span><span class="text-sm [overflow-wrap:anywhere]">{{ x.name }}</span><span class="rounded-full bg-surface2 px-2 py-0.5 text-[11px] tnum text-mute" title="Ähnlichkeit">{{ prozent(x.punkte) }}</span></div>
           <div class="text-xs text-mute">{{ x.kundeName }}<template v-if="x.material"> · {{ x.material }}</template><template v-if="x.zeichnungsnr"> · Zeichnung {{ x.zeichnungsnr }}</template></div>
           <div class="mt-1 flex flex-wrap gap-1">
             <span v-for="g in x.gruende" :key="g" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px]" :class="farbe(g)"><Box v-if="/geometrie|form/i.test(g)" :size="10" />{{ g }}</span>

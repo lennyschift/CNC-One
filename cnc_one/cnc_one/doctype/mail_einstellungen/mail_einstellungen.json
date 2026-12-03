@@ -23,6 +23,7 @@
   "woerter_bestellung",
   "woerter_rechnung",
   "gesperrte_endungen",
+  "erlaubte_endungen",
   "abholen_ab",
   "postfach_ordner",
   "gesendet_ordner",
@@ -150,6 +151,12 @@
    "description": "Anhänge mit diesen Endungen werden nicht übernommen (Programme, Office mit Makros). Leer = Standardliste"
   },
   {
+   "fieldname": "erlaubte_endungen",
+   "fieldtype": "Small Text",
+   "label": "Erlaubte Dateiendungen",
+   "description": "Nur Anhänge mit diesen Endungen werden übernommen, alles andere bleibt im Postfach. Leer = Standardliste"
+  },
+  {
    "fieldname": "abholen_ab",
    "fieldtype": "Date",
    "label": "Mails ab",
@@ -203,7 +210,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-03 10:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Mail Einstellungen",
