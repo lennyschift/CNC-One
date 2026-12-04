@@ -5,6 +5,7 @@ import { useRoute, useRouter } from 'vue-router';
 import { useEventListener } from '@vueuse/core';
 import { LayoutGrid, Search, Moon, Sun, Database, Truck, Warehouse, Receipt, BellRing, Plus, Copy, Trash2, RotateCcw, Layers, Calculator, FileText, ClipboardList, Factory, Send, Settings, LogOut, UserCog } from '@lucide/vue';
 import AppRail from './components/AppRail.vue';
+import MeldungenGlocke from './components/MeldungenGlocke.vue';
 import CommandPalette from './components/CommandPalette.vue';
 import DropOverlay from './components/DropOverlay.vue';
 import Toasts from './components/Toasts.vue';
@@ -91,6 +92,7 @@ useEventListener(window, 'keydown', (e) => {
         <button class="btn ml-auto !gap-3 !py-1.5 !text-mute" @click="ui.paletteOffen = true">
           <Search :size="15" /> Befehl suchen <span class="flex gap-1"><span class="kbd">Strg</span><span class="kbd">K</span></span>
         </button>
+        <MeldungenGlocke />
         <button class="btn !px-2.5 !py-2" :title="ui.dark ? 'Helles Design' : 'Dunkles Design'" @click="ui.toggleDark">
           <Transition name="fade" mode="out-in"><Sun v-if="ui.dark" :size="17" /><Moon v-else :size="17" /></Transition>
         </button>

@@ -2,7 +2,7 @@
 import FilterLeiste from '../components/FilterLeiste.vue';
 import { ref, computed, onMounted } from 'vue';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark } from '@lucide/vue';
+import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark, ClipboardCheck } from '@lucide/vue';
 import KundeSchwaerzen from '../components/KundeSchwaerzen.vue';
 import { ZEUGNISSE, zeugnisKurz } from '../lib/werkstoffbaum.js';
 import { useWerkstoff } from '../stores/werkstoff.js';
@@ -36,7 +36,7 @@ const vorgefiltert = computed(() => {
 const leerAdresse = () => ({ typ: 'Rechnung und Lieferung', strasse: '', plz: '', ort: '', land: '', standard: false });
 const TELEFON_ARTEN = ['Arbeit', 'Mobil', 'Zentrale', 'Fax', 'Privat', 'Sonstige'];
 const leerKontakt = () => ({ anrede: '', vorname: '', nachname: '', email: '', telefon: '', telefonnummern: [{ art: 'Arbeit', nummer: '' }], rechnungskontakt: false });
-const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', rechnungEmail: '', materialZeugnis: '', materialPruefungen: [], telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
+const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', rechnungEmail: '', materialZeugnis: '', materialPruefungen: [], pruefbericht: '', pruefumfang: '', pruefberichtHinweis: '', telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
 
 const k = ref(null);
 const schwaerzen = ref(null); // Reiter „Zeichnungen“: speichert beim Speichern des Kunden mit
@@ -50,6 +50,7 @@ const TABS = [
   { id: 'adressen', label: 'Adressen', icon: MapPin, anzahl: () => k.value?.adressen.length },
   { id: 'kontakte', label: 'Ansprechpartner', icon: UserRound, anzahl: () => k.value?.kontakte.length },
   { id: 'material', label: 'Material-Vorgaben', icon: ShieldCheck },
+  { id: 'qualitaet', label: 'Qualität / Prüfberichte', icon: ClipboardCheck },
   { id: 'zeichnungen', label: 'Zeichnungen: Schwärzen & Erkennung', icon: FileScan, nurGespeichert: true },
 ];
 function oeffnen(x) {
@@ -165,6 +166,23 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
       </section>
 
 
+
+      <section v-if="tab === 'qualitaet'">
+        <h3 class="mb-1 flex items-center gap-2 text-sm font-semibold"><ClipboardCheck :size="15" class="text-accent" /> Prüfberichte</h3>
+        <p class="mb-3 text-xs text-mute">Braucht dieser Kunde einen Prüfbericht (Ballons in der Zeichnung, Messwerte)? „Für jedes Fertigungsbauteil“ kennzeichnet jedes neue Fertigungsbauteil automatisch; „bei Bedarf“ schaltest du es in der Fertigung je Bauteil ein. Die offenen stehen im QS-Modul.</p>
+        <div class="space-y-3">
+          <div class="flex flex-wrap gap-1 rounded-xl border border-line bg-surface2 p-1 text-xs" role="radiogroup" aria-label="Prüfbericht">
+            <button v-for="o in [['', 'nicht nötig'], ['Bei Bedarf', 'bei Bedarf'], ['Jedes Fertigungsbauteil', 'für jedes Fertigungsbauteil']]" :key="o[0]" type="button" class="rounded-lg px-3 py-1" :class="(k.pruefbericht || '') === o[0] ? 'bg-surface font-medium shadow-sm' : 'text-mute hover:text-ink'" @click="k.pruefbericht = o[0]">{{ o[1] }}</button>
+          </div>
+          <div v-if="k.pruefbericht">
+            <div class="label mb-1">Wie viele Teile messen?</div>
+            <div class="flex flex-wrap gap-1 rounded-xl border border-line bg-surface2 p-1 text-xs" role="radiogroup" aria-label="Prüfumfang">
+              <button v-for="o in [['Jedes Stück', 'jedes Stück'], ['Erstes Stück je Los', '1 Stück je Los/Charge'], ['Stichprobe', 'Stichprobe']]" :key="o[0]" type="button" class="rounded-lg px-3 py-1" :class="k.pruefumfang === o[0] ? 'bg-surface font-medium shadow-sm' : 'text-mute hover:text-ink'" @click="k.pruefumfang = o[0]">{{ o[1] }}</button>
+            </div>
+          </div>
+          <label v-if="k.pruefbericht" class="block"><span class="label mb-1 block">Hinweis zum Prüfbericht</span><textarea v-model="k.pruefberichtHinweis" rows="2" class="field resize-y" placeholder="z. B. Formular des Kunden, Stichprobe 5 Stück, Erstmusterprüfbericht" /></label>
+        </div>
+      </section>
 
       <section v-if="tab === 'adressen'">
         <div class="mb-2 flex items-center justify-between"><h3 class="flex items-center gap-2 text-sm font-semibold"><MapPin :size="15" class="text-accent" /> Adressen</h3><button type="button" class="btn !py-1 !text-xs" @click="k.adressen.push(leerAdresse())"><Plus :size="13" /> Adresse</button></div>

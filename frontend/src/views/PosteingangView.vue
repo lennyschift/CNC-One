@@ -5,7 +5,8 @@
 import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock } from '@lucide/vue';
+import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward } from '@lucide/vue';
+import MailAntwortDialog from '../components/MailAntwortDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import { repo } from '../data/repo.js';
 import FilterLeiste from '../components/FilterLeiste.vue';
@@ -137,6 +138,8 @@ const hervor = (text) => {
 
 const id = computed(() => route.params.id || '');
 const d = computed(() => (id.value ? mail.details[id.value] : null));
+// Normale Antwort wie in Outlook (Rückfragen usw.): { nachricht, modus }
+const antwort = ref(null);
 
 // ---- Angebote der Lieferanten: Antworten auf unsere Anfragen liegen bei der Lieferantenanfrage, hier als Hinweis oben
 const anfragen = useAnfragen();
@@ -270,8 +273,7 @@ const kurzZeit = (iso) => {
     <!-- Stand der Anfragen: was neu ist und welches Angebot noch nicht verschickt ist (Klick filtert) -->
     <div class="mb-4 grid gap-3 sm:grid-cols-3">
       <button class="card flex items-center gap-3 p-4 text-left transition hover:shadow-md" :class="[stufeFilter === 'neu' ? 'ring-2 ring-accent' : '', stufeZahl('neu') ? 'border-accent/50 bg-accent-soft' : '']" @click="stufeWaehlen('neu')">
-        <span class="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl" :class="stufeZahl('neu') ? 'bg-accent text-white' : 'bg-surface2 text-mute'">
-          <span v-if="stufeZahl('neu')" class="absolute inset-0 animate-ping rounded-xl bg-accent opacity-25" /><Inbox :size="20" /></span>
+        <span class="relative grid h-11 w-11 shrink-0 place-items-center rounded-xl" :class="stufeZahl('neu') ? 'bg-accent text-white' : 'bg-surface2 text-mute'"><Inbox :size="20" /></span>
         <span class="min-w-0"><span class="block text-2xl font-semibold tnum" :class="stufeZahl('neu') ? 'text-accent' : ''">{{ stufeZahl('neu') }}</span><span class="block text-xs text-mute">Neue Anfragen · noch kein Angebot</span></span>
       </button>
       <button class="card flex items-center gap-3 p-4 text-left transition hover:shadow-md" :class="stufeFilter === 'inArbeit' ? 'ring-2 ring-warn' : ''" @click="stufeWaehlen('inArbeit')">
@@ -417,6 +419,7 @@ const kurzZeit = (iso) => {
               <template v-if="d.angebotId"><ArrowRight :size="15" /> Angebot {{ d.angebotId }} öffnen</template>
               <template v-else><Calculator :size="15" /> {{ uebernimmt ? 'Wird übernommen …' : 'In Workbench übernehmen' }}</template>
             </button>
+            <button class="btn !py-1.5 text-sm" title="Normale Mail im Verlauf schreiben (Rückfrage usw.)" @click="antwort = { nachricht: '', modus: 'antworten' }"><Reply :size="15" /> Antworten</button>
             <RouterLink v-if="d.kategorie === 'Liefertermine'" :to="`/liefertermine/${d.id}`" class="btn btn-primary !py-1.5 text-sm" title="Liste mit unseren Aufträgen abgleichen, Liefermengen und Termine eintragen und als Antwort schicken"><CalendarClock :size="15" /> {{ d.status === 'Beantwortet' ? 'Liefertermine ansehen' : 'Liefertermine beantworten' }}</RouterLink>
             <RouterLink v-if="d.auftragId" :to="`/auftraege/${d.auftragId}`" class="btn !py-1.5 text-sm"><ArrowRight :size="15" /> Auftrag {{ d.auftragId }}</RouterLink>
             <button v-if="d.kategorie !== 'Anfrage' && d.status !== 'Erledigt'" class="btn !py-1.5 text-sm" title="Erledigt: verschwindet aus „Offen“, der Inhalt bleibt" @click="naechsteNachErledigt"><CheckCircle2 :size="15" /> Erledigt</button>
@@ -500,6 +503,11 @@ const kurzZeit = (iso) => {
             <span class="font-medium">{{ n.vonName || n.vonEmail }}</span>
             <span class="text-xs text-mute">an {{ n.an }}<template v-if="n.cc"> · CC {{ n.cc }}</template></span>
             <span class="ml-auto text-xs text-mute tnum">{{ zeit(n.datum) }}</span>
+            <span class="flex items-center gap-0.5 self-center">
+              <button class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Antworten" @click="antwort = { nachricht: n.id, modus: 'antworten' }"><Reply :size="15" /></button>
+              <button v-if="n.richtung === 'Eingang' && n.cc" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Allen antworten" @click="antwort = { nachricht: n.id, modus: 'allen' }"><ReplyAll :size="15" /></button>
+              <button class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Weiterleiten" @click="antwort = { nachricht: n.id, modus: 'weiterleiten' }"><Forward :size="15" /></button>
+            </span>
           </div>
           <p v-if="i > 0 && n.betreff !== d.betreff" class="mb-2 text-xs text-mute">Betreff: {{ n.betreff }}</p>
           <!-- Text links, Anhänge rechts: je Bauteil Zeichnung und 3D-Modell nebeneinander, darunter die übrigen Dateien -->
@@ -567,6 +575,7 @@ const kurzZeit = (iso) => {
       </div>
       <div v-else class="card hidden flex-col items-center justify-center p-14 text-sm text-mute lg:flex"><Inbox :size="30" :stroke-width="1.4" class="mb-2" /> Mail links auswählen</div>
     </div>
+    <MailAntwortDialog v-if="antwort && d" :anfrage="d" :nachricht="antwort.nachricht" :modus="antwort.modus" @schliessen="antwort = null" @gesendet="antwort = null" />
   </div>
 </template>
 

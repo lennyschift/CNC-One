@@ -153,5 +153,5 @@ export const useMail = defineStore('mail', () => {
     }
   }
 
-  return { stand, liste, anzahl, geladen, ruft, details, laden, zaehlen, abrufen, detail, kundeZuordnen, keineAnfrage, angebotAnlegen, tabellenvorlageLernen, kategorieSetzen, erledigt, lieferantZuordnen, eingangsrechnung, wichtigSetzen };
+  return { stand, liste, anzahl, geladen, ruft, details, laden, zaehlen, abrufen, detail, kundeZuordnen, keineAnfrage, angebotAnlegen, tabellenvorlageLernen, kategorieSetzen, erledigt, lieferantZuordnen, eingangsrechnung, wichtigSetzen, eintragen };
 });

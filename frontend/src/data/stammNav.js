@@ -1,5 +1,5 @@
 // Die Bereiche unter "Stammdaten". Menü im Seitenstreifen, Übersicht und Reiter nutzen dieselbe Liste.
-import { Users, Package, Truck, Cog, Layers, ListTree, Building2, Mail, Archive, ListChecks, FileCode2, Network, ShieldCheck, ClipboardCheck } from '@lucide/vue';
+import { Users, Package, Truck, Cog, Layers, ListTree, Building2, Mail, Archive, ListChecks, FileCode2, Network, ShieldCheck, ClipboardCheck, UserCog } from '@lucide/vue';
 
 export const STAMM_PUNKTE = [
   { id: 'kunden', label: 'Kunden', icon: Users, to: '/stammdaten/kunden', text: 'Firmen mit Adressen, Ansprechpartnern und Steuerdaten', zaehler: 'kunden' },
@@ -9,6 +9,7 @@ export const STAMM_PUNKTE = [
   { id: 'anfragevorlagen', label: 'Anfragevorlagen', icon: ListChecks, to: '/stammdaten/anfragevorlagen', text: 'Welche Lieferanten bei welchem Werkstoff angefragt werden', zaehler: null },
   { id: 'maschinen', label: 'Maschinen', icon: Cog, to: '/stammdaten/maschinen', text: 'Maschinen mit Stundensatz für die Kalkulation', zaehler: 'maschinen' },
   { id: 'materialien', label: 'Rohmaterial', icon: Layers, to: '/stammdaten/materialien', text: 'Werkstoffe nach ISO-Gruppe mit Zuständen, Formen, Ausführungen, Abmessungen und Anforderungen', zaehler: 'materialien' },
+  { id: 'benutzer', label: 'Benutzer', icon: UserCog, to: '/stammdaten/benutzer', text: 'Wer CNC One nutzt: anlegen, Rollen, sperren, löschen (nur Chef)', zaehler: null },
   { id: 'firma', label: 'Firma', icon: Building2, to: '/stammdaten/firma', text: 'Anschrift, Steuer und Bankverbindungen für Belege', zaehler: null },
   { id: 'schwaerzen', label: 'Schwärzen', icon: ShieldCheck, to: '/stammdaten/schwaerzen', text: 'Regeln, welche Kundendaten auf Zeichnungen für Partner entfernt werden', zaehler: null },
   { id: 'druckvorlagen', label: 'Druckvorlagen', icon: FileCode2, to: '/stammdaten/druckvorlagen', text: 'PDF-Vorlagen der Belege ändern, mit Vorschau', zaehler: null },

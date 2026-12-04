@@ -27,6 +27,7 @@
   "serien_bis",
   "serien_stellen",
   "kunden_serialnr",
+  "pruefbericht",
   "sb_roh",
   "roh_werkstoff",
   "roh_charge",
@@ -196,6 +197,12 @@
    "description": "Nummer des Kunden für alle Teile dieser Position (aus dem Auftrag)"
   },
   {
+   "fieldname": "pruefbericht",
+   "fieldtype": "Check",
+   "label": "Prüfbericht erforderlich",
+   "description": "Aus der Einstellung des Kunden, in der Fertigung änderbar"
+  },
+  {
    "fieldname": "sb_roh",
    "fieldtype": "Section Break",
    "label": "Rohmaterial"
@@ -302,7 +309,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-03 20:00:00.000000",
+ "modified": "2026-12-04 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Fertigungsbauteil",

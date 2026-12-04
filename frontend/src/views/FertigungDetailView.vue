@@ -2,7 +2,7 @@
 import { ref, computed, onMounted, watch, nextTick } from 'vue';
 import { useRoute } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check, RotateCcw, CalendarClock } from '@lucide/vue';
+import { ClipboardCheck, ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check, RotateCcw, CalendarClock } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
 import WiederholZeichen from '../components/WiederholZeichen.vue';
 import BauteilDateienAnsicht from '../components/BauteilDateienAnsicht.vue';
@@ -20,11 +20,17 @@ import { zahl } from '../lib/format.js';
 import { bereichText, erledigt, offen as serieOffen } from '../lib/serien.js';
 import DatumFeld from '../components/DatumFeld.vue';
 import { datumMitKw } from '../lib/kw.js';
+import { useQs } from '../stores/qs.js';
 
 const route = useRoute();
 const f = useFertigung();
 const stamm = useStamm();
 const fb = computed(() => f.bauteil(route.params.id));
+const qs = useQs();
+async function pruefberichtUm() {
+  const neu = !fb.value.pruefbericht;
+  if (await qs.pruefberichtSetzen(fb.value.id, neu)) fb.value.pruefbericht = neu;
+}
 
 // Änderungen an Feldern (Namen, Zeiten, Material, Notizen ...) werden automatisch gespeichert.
 const feldStand = (x) => (x ? JSON.stringify([x.id, felderVon(x)]) : '');
@@ -119,6 +125,10 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
           <p v-if="fb.kundenSerialnr" class="mr-2 mt-1 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-sm text-accent" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück.">Kunden-Serialnr. <span class="font-semibold tnum">{{ fb.kundenSerialnr }}</span></p>
           <p v-if="fb.serienVon" class="mt-1 inline-flex items-center gap-1.5 rounded-full bg-surface2 px-3 py-1 text-sm"><Hash :size="14" class="text-accent" /> Seriennummern <span class="font-semibold tnum">{{ bereichText(fb.serienVon, fb.serienBis, fb.serienStellen) }}</span></p>
           <p class="mt-1 text-sm">Auftrag <RouterLink :to="`/auftraege/${fb.auftragId}`" class="text-accent hover:underline tnum">{{ fb.auftragId }}</RouterLink> · {{ fb.kundeName }}</p>
+          <!-- Prüfbericht: aus der Einstellung des Kunden, hier je Bauteil änderbar -->
+          <button type="button" class="mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition" :class="fb.pruefbericht ? 'border-warn/50 bg-warn/15 font-medium text-warn' : 'border-line text-mute hover:text-ink'" :title="fb.pruefberichtKunde?.pruefbericht ? `Kunde: Prüfbericht ${fb.pruefberichtKunde.pruefbericht === 'Jedes Fertigungsbauteil' ? 'für jedes Fertigungsbauteil' : 'bei Bedarf'}${fb.pruefberichtKunde.pruefumfang ? ` · ${fb.pruefberichtKunde.pruefumfang}` : ''}` : 'Kunde braucht normalerweise keinen Prüfbericht'" @click="pruefberichtUm">
+            <ClipboardCheck :size="14" /> {{ fb.pruefbericht ? 'Prüfbericht erforderlich' : 'Prüfbericht anfordern' }}<span v-if="fb.pruefbericht && fb.pruefberichtKunde?.pruefumfang" class="font-normal">· {{ fb.pruefberichtKunde.pruefumfang }}</span>
+          </button>
 
           <div class="mt-4 flex flex-wrap items-end gap-3">
             <div>

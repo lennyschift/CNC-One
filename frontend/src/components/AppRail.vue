@@ -1,6 +1,6 @@
 <script setup>
 import { ref, watch, onMounted, onBeforeUnmount } from 'vue';
-import { House, Calculator, FileText, ClipboardList, Factory, Truck, Receipt, Database, Send, Warehouse, Inbox, FolderOpen } from '@lucide/vue';
+import { House, Ruler, Calculator, FileText, ClipboardList, Factory, Truck, Receipt, Database, Send, Warehouse, Inbox, FolderOpen } from '@lucide/vue';
 import { useMail } from '../stores/mail.js';
 import { onClickOutside } from '@vueuse/core';
 import { useRoute } from 'vue-router';
@@ -26,6 +26,7 @@ const punkte = [
   { id: 'anfragen', label: 'Lieferantenanfragen', icon: Send, to: '/anfragen' },
   { id: 'lieferscheine', label: 'Lieferscheine', icon: Truck, to: '/lieferscheine' },
   { id: 'lager', label: 'Lager', icon: Warehouse, to: '/lager' },
+  { id: 'qs', label: 'QS – Qualitätsmanagement', icon: Ruler, to: '/qs' },
   { id: 'rechnungen', label: 'Rechnungen', icon: Receipt, to: '/rechnungen' },
   { id: 'dokumente', label: 'Dokumente', icon: FolderOpen, to: '/dokumente' },
 ];
@@ -48,9 +49,8 @@ const punkte = [
       >
         <component :is="p.icon" :size="20" :stroke-width="1.8" />
         <template v-if="p.posteingang">
-          <!-- neue Anfragen: rot und pulsierend; sonst andere ungelesene Mails grau -->
-          <span v-if="mail.stand.neu" class="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-white shadow tnum">
-            <span class="absolute inset-0 animate-ping rounded-full bg-accent opacity-40" />{{ mail.stand.neu > 99 ? '99+' : mail.stand.neu }}</span>
+          <!-- neue Anfragen: rot (ohne Blinken); sonst andere ungelesene Mails grau -->
+          <span v-if="mail.stand.neu" class="absolute -right-1 -top-1 grid h-5 min-w-5 place-items-center rounded-full bg-accent px-1 text-[11px] font-bold text-white shadow tnum">{{ mail.stand.neu > 99 ? '99+' : mail.stand.neu }}</span>
           <span v-else-if="mail.stand.andere" class="absolute -right-0.5 -top-0.5 grid h-[18px] min-w-[18px] place-items-center rounded-full bg-mute px-1 text-[10px] font-semibold text-white tnum">{{ mail.stand.andere > 99 ? '99+' : mail.stand.andere }}</span>
           <!-- Angebote in Arbeit (noch nicht verschickt) -->
           <span v-if="mail.stand.inArbeit" class="absolute -bottom-1 -right-1 grid h-4 min-w-4 place-items-center rounded-full bg-warn px-1 text-[9px] font-bold text-white tnum">{{ mail.stand.inArbeit }}</span>

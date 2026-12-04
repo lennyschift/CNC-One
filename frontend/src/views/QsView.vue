@@ -1,0 +1,221 @@
+<script setup>
+// QS – Qualitätsmanagement. Reiter: Prüfmittel (gegliedert nach Art → Maß → Exemplare, Import aus Excel),
+// Prüfberichte (welche Fertigungsbauteile einen brauchen; Ballons und Messwerte folgen) und die Gliederung (Arten).
+import { ref, computed, onMounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { Ruler, ClipboardCheck, ListTree, Plus, FileSpreadsheet, Search, X, Pencil, Copy, Trash2, ChevronDown, ChevronRight, AlertTriangle, Check } from '@lucide/vue';
+import { useQs } from '../stores/qs.js';
+import { datumText, kwText } from '../lib/kw.js';
+import { tageBis } from '../lib/frist.js';
+import PruefmittelDialog from '../components/qs/PruefmittelDialog.vue';
+import PruefmittelImport from '../components/qs/PruefmittelImport.vue';
+import PartImage from '../components/PartImage.vue';
+import StatusBadge from '../components/StatusBadge.vue';
+
+const route = useRoute();
+const router = useRouter();
+const qs = useQs();
+const REITER = [
+  { id: 'pruefmittel', label: 'Prüfmittel', icon: Ruler },
+  { id: 'berichte', label: 'Prüfberichte', icon: ClipboardCheck },
+  { id: 'gliederung', label: 'Gliederung', icon: ListTree },
+];
+const reiter = computed(() => (REITER.some((r) => r.id === route.params.reiter) ? route.params.reiter : 'pruefmittel'));
+onMounted(() => { qs.laden(); });
+watch(reiter, (r) => { if (r === 'berichte') qs.berichteLaden(); }, { immediate: true });
+
+// ---- Prüfmittel
+const suche = ref('');
+const artFilter = ref('');
+const mitAusgemustert = ref(false);
+const zu = ref(new Set()); // zugeklappte Arten
+const norm = (t) => String(t ?? '').toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+const passt = (p) => {
+  if (!mitAusgemustert.value && p.status === 'Ausgemustert') return false;
+  const w = norm(suche.value).split(/\s+/).filter(Boolean);
+  return !w.length || w.every((x) => norm([p.art, p.mass, qs.lieferantName(p.lieferant), p.inventarnr, p.info, p.id].join(' ')).includes(x));
+};
+const gefiltert = computed(() => qs.gliederung
+  .filter((g) => !artFilter.value || g.art === artFilter.value)
+  .map((g) => ({ ...g, masse: g.masse.map((m) => ({ ...m, exemplare: m.exemplare.filter(passt) })).filter((m) => m.exemplare.length) }))
+  .filter((g) => g.masse.length || (!suche.value && artFilter.value === g.art)));
+const anzahlJe = (art) => qs.pruefmittel.filter((p) => p.art === art && p.status !== 'Ausgemustert').length;
+const faellig = computed(() => qs.pruefmittel.filter((p) => p.status === 'Aktiv' && p.naechstePruefung && tageBis(p.naechstePruefung) < 0).length);
+function umklappen(art) { const s = new Set(zu.value); if (s.has(art)) s.delete(art); else s.add(art); zu.value = s; }
+
+const dialog = ref(null); // { vorlage } oder null
+const importOffen = ref(false);
+const neu = (art = '', mass = '') => { dialog.value = { vorlage: { art: art || artFilter.value || qs.arten[0]?.id || '', mass } }; };
+const bearbeiten = (p) => { dialog.value = { vorlage: p }; };
+const gleiches = (p) => { const { id, inventarnr, datum, ...rest } = p; dialog.value = { vorlage: { ...rest, inventarnr: '', datum: '' } }; };
+function loeschen(p) { if (confirm(`${p.art} ${p.mass} (${p.id}) wirklich löschen? Lieber „Ausgemustert“ setzen, wenn es nur nicht mehr benutzt wird.`)) qs.loeschen(p.id); }
+const pruefKlasse = (p) => { if (!p.naechstePruefung) return 'text-mute'; const t = tageBis(p.naechstePruefung); return t < 0 ? 'font-semibold text-accent' : t <= 30 ? 'text-warn' : 'text-mute'; };
+const STATUS_KLASSE = { Aktiv: 'bg-ok/15 text-ok', Gesperrt: 'bg-accent-soft text-accent', Ausgemustert: 'bg-surface2 text-mute' };
+
+// ---- Gliederung (Arten)
+const NL = String.fromCharCode(10);
+const artNeu = ref({ bezeichnung: '', massHinweis: '', masstyp: 'Bohrung' });
+const artBearb = ref(null);
+async function artAnlegen() {
+  if (!artNeu.value.bezeichnung.trim()) return;
+  const letzte = Math.max(0, ...qs.arten.map((a) => a.reihenfolge));
+  if (await qs.artSpeichern({ ...artNeu.value, reihenfolge: letzte + 10, aktiv: true })) artNeu.value = { bezeichnung: '', massHinweis: '', masstyp: 'Bohrung' };
+}
+async function artFertig() {
+  const b = { ...artBearb.value };
+  const alt = qs.artVon(b.id);
+  // Maßtyp gewechselt und Toleranzen unverändert: Standard des neuen Typs nehmen
+  if (alt && alt.masstyp !== b.masstyp && (b.toleranzenEigen || '').trim() === alt.toleranzen.join(NL)) b.toleranzenEigen = '';
+  if (await qs.artSpeichern(b)) artBearb.value = null;
+}
+async function artVerschieben(a, schritt) {
+  const l = [...qs.arten];
+  const i = l.findIndex((x) => x.id === a.id);
+  const j = i + schritt;
+  if (j < 0 || j >= l.length) return;
+  [l[i], l[j]] = [l[j], l[i]];
+  for (const [k, x] of l.entries()) if (x.reihenfolge !== (k + 1) * 10) await qs.artSpeichern({ ...x, reihenfolge: (k + 1) * 10 });
+}
+
+// ---- Prüfberichte
+const UMFANG = { 'Jedes Stück': 'jedes Stück messen', 'Erstes Stück je Los': '1 Stück je Los/Charge', Stichprobe: 'Stichprobe' };
+async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.berichte = qs.berichte.filter((y) => y.id !== x.id); }
+</script>
+
+<template>
+  <div class="mx-auto max-w-[1400px]">
+    <div class="mb-4 flex flex-wrap items-center gap-2">
+      <RouterLink v-for="r in REITER" :key="r.id" :to="`/qs/${r.id}`" class="inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm transition" :class="reiter === r.id ? 'border-accent/50 bg-accent-soft font-medium text-accent' : 'border-line bg-surface text-mute hover:text-ink'">
+        <component :is="r.icon" :size="15" /> {{ r.label }}
+        <span v-if="r.id === 'pruefmittel' && qs.geladen" class="text-xs tnum opacity-70">{{ qs.pruefmittel.filter((p) => p.status !== 'Ausgemustert').length }}</span>
+        <span v-if="r.id === 'berichte' && qs.berichte.length" class="text-xs tnum opacity-70">{{ qs.berichte.length }}</span>
+      </RouterLink>
+    </div>
+
+    <!-- ===== Prüfmittel ===== -->
+    <template v-if="reiter === 'pruefmittel'">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <label class="relative min-w-[220px] flex-1 sm:max-w-sm">
+          <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
+          <input v-model="suche" class="field !pl-9 !pr-8" placeholder="Art, Maß, Lieferant, Inventar-Nr. …" />
+          <button v-if="suche" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-mute hover:text-ink" title="Suche leeren" @click="suche = ''"><X :size="14" /></button>
+        </label>
+        <select v-model="artFilter" class="field !w-56"><option value="">alle Arten</option><option v-for="a in qs.arten" :key="a.id" :value="a.id">{{ a.bezeichnung }} ({{ anzahlJe(a.id) }})</option></select>
+        <label class="inline-flex items-center gap-2 text-xs text-mute"><input v-model="mitAusgemustert" type="checkbox" class="accent-[var(--accent)]" /> Ausgemusterte zeigen</label>
+        <span v-if="faellig" class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2.5 py-1 text-xs font-medium text-accent"><AlertTriangle :size="13" /> {{ faellig }} Prüfung überfällig</span>
+        <button class="btn ml-auto" @click="importOffen = true"><FileSpreadsheet :size="15" /> Excel importieren</button>
+        <button class="btn btn-primary" @click="neu()"><Plus :size="15" /> Prüfmittel</button>
+      </div>
+
+      <div v-if="!qs.geladen" class="card p-6 text-sm text-mute">Wird geladen …</div>
+      <div v-else-if="!gefiltert.length" class="card grid place-items-center px-6 py-14 text-center">
+        <Ruler :size="34" :stroke-width="1.4" class="text-mute" />
+        <p class="mt-3 text-sm font-medium">{{ qs.pruefmittel.length ? 'Nichts gefunden' : 'Noch keine Prüfmittel' }}</p>
+        <p class="mt-1 text-xs text-mute">Einzeln anlegen oder die vorhandene Liste aus Excel übernehmen.</p>
+      </div>
+      <div class="space-y-3">
+        <section v-for="g in gefiltert" :key="g.art" class="card overflow-hidden">
+          <header class="flex items-center gap-2 border-b border-line px-4 py-2.5">
+            <button class="flex flex-1 items-center gap-2 text-left" @click="umklappen(g.art)">
+              <component :is="zu.has(g.art) ? ChevronRight : ChevronDown" :size="16" class="text-mute" />
+              <span class="text-sm font-semibold">{{ g.art }}</span>
+              <span class="rounded-full bg-surface2 px-2 py-0.5 text-xs text-mute tnum">{{ g.masse.reduce((s, m) => s + m.exemplare.length, 0) }} Stk · {{ g.masse.length }} Maße</span>
+            </button>
+            <button class="btn !py-1 !text-xs" @click="neu(g.art)"><Plus :size="13" /> {{ g.art }}</button>
+          </header>
+          <div v-if="!zu.has(g.art)" class="divide-y divide-line">
+            <div v-for="m in g.masse" :key="m.mass" class="grid gap-x-4 px-4 py-2 sm:grid-cols-[180px_1fr]">
+              <div class="flex items-start gap-2 py-1">
+                <span class="text-sm font-semibold tnum [overflow-wrap:anywhere]">{{ m.mass || '(ohne Maß)' }}</span>
+                <span class="mt-0.5 rounded-full bg-surface2 px-1.5 text-[11px] text-mute tnum" :title="`${m.exemplare.length} Exemplar(e)`">{{ m.exemplare.length }}×</span>
+              </div>
+              <ul class="divide-y divide-line/60">
+                <li v-for="p in m.exemplare" :key="p.id" class="group flex flex-wrap items-center gap-x-4 gap-y-0.5 py-1.5 text-sm" :class="p.status === 'Ausgemustert' ? 'opacity-55' : ''">
+                  <span class="w-20 shrink-0 text-xs text-mute tnum">{{ p.id }}</span>
+                  <span class="min-w-[9rem] flex-1 [overflow-wrap:anywhere]">{{ p.lieferant ? qs.lieferantName(p.lieferant) : 'Lieferant –' }}<span v-if="p.inventarnr" class="ml-2 text-xs text-mute">Nr. {{ p.inventarnr }}</span></span>
+                  <span class="text-xs text-mute tnum" title="Datum">{{ datumText(p.datum) }}</span>
+                  <span v-if="p.naechstePruefung" class="text-xs tnum" :class="pruefKlasse(p)" title="Nächste Prüfung / Kalibrierung">Prüfung {{ datumText(p.naechstePruefung) }} · {{ kwText(p.naechstePruefung) }}</span>
+                  <span class="rounded-full px-2 py-0.5 text-[11px] font-medium" :class="STATUS_KLASSE[p.status]">{{ p.status }}</span>
+                  <span v-if="p.info" class="basis-full text-xs text-mute [overflow-wrap:anywhere]">{{ p.info }}</span>
+                  <span class="ml-auto flex gap-0.5 opacity-60 transition group-hover:opacity-100">
+                    <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Bearbeiten" @click="bearbeiten(p)"><Pencil :size="13" /></button>
+                    <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Gleiches Prüfmittel noch einmal anlegen (z. B. anderer Lieferant)" @click="gleiches(p)"><Copy :size="13" /></button>
+                    <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-accent-soft hover:text-accent" title="Löschen" @click="loeschen(p)"><Trash2 :size="13" /></button>
+                  </span>
+                </li>
+              </ul>
+            </div>
+            <div v-if="!g.masse.length" class="px-4 py-3 text-xs text-mute">Noch keine Prüfmittel dieser Art.</div>
+          </div>
+        </section>
+      </div>
+    </template>
+
+    <!-- ===== Prüfberichte ===== -->
+    <template v-else-if="reiter === 'berichte'">
+      <div class="card mb-4 border-dashed p-4 text-sm">
+        <p class="font-medium">Prüfberichte: Ballons in der Zeichnung setzen und Messwerte je Ballon erfassen</p>
+        <p class="mt-1 text-xs text-mute">Hier stehen die Fertigungsbauteile, die einen Prüfbericht brauchen. Ob, legst du je Kunde fest (Stammdaten → Kunde → Qualität); bei „bei Bedarf“ schaltest du es in der Fertigung je Bauteil ein. Das Erfassen selbst (Ballons, Messwerte, je Stück oder je Los) kommt als Nächstes.</p>
+      </div>
+      <div v-if="!qs.berichte.length" class="card grid place-items-center px-6 py-14 text-center text-sm text-mute"><ClipboardCheck :size="34" :stroke-width="1.4" class="mb-3" />Zurzeit braucht kein Fertigungsbauteil einen Prüfbericht.</div>
+      <div class="space-y-2">
+        <div v-for="x in qs.berichte" :key="x.id" class="card flex flex-wrap items-center gap-4 p-3">
+          <PartImage iso :teil="{ name: x.name, teilenummer: x.teilenummer, material: x.material, vorschaubild: x.vorschaubild }" :groesse="48" />
+          <RouterLink :to="`/fertigung/${x.id}`" class="min-w-[14rem] flex-1 hover:underline">
+            <div class="text-sm font-medium [overflow-wrap:anywhere]">{{ x.name || 'Ohne Bezeichnung' }}</div>
+            <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ x.teilenummer }} · {{ x.id }} · {{ x.auftragId }} · {{ x.kundeName }}</div>
+            <div v-if="x.kundenSerialnr" class="text-[11px] font-medium text-accent">Kunden-Serialnr. {{ x.kundenSerialnr }}</div>
+          </RouterLink>
+          <div class="text-xs">
+            <div class="tnum">{{ x.menge }} Stk<template v-if="x.termin"> · fertig bis {{ datumText(x.termin) }} · {{ kwText(x.termin) }}</template></div>
+            <div class="text-mute">{{ UMFANG[x.pruefumfang] || 'Umfang nicht festgelegt' }}<template v-if="x.hinweis"> · {{ x.hinweis }}</template></div>
+          </div>
+          <StatusBadge :status="x.status" />
+          <span class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn">Prüfbericht offen</span>
+          <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Doch kein Prüfbericht nötig" @click="berichtWeg(x)"><X :size="14" /></button>
+        </div>
+      </div>
+    </template>
+
+    <!-- ===== Gliederung ===== -->
+    <template v-else>
+      <div class="card p-4">
+        <p class="mb-3 text-xs text-mute">Die Arten gliedern die Prüfmittel (Art → Maß → Exemplare). Der Maßtyp legt fest, wie das Maß eingegeben wird (Nennmaß + Toleranz aus der Auswahl, Gewinde, Messbereich oder frei); eine Art mit Prüfmitteln lässt sich nicht löschen, nur abschalten.</p>
+        <ul class="divide-y divide-line">
+          <li v-for="(a, i) in qs.arten" :key="a.id" class="flex flex-wrap items-center gap-2 py-2">
+            <div v-if="artBearb?.id === a.id" class="w-full space-y-2 rounded-xl bg-surface2/60 p-3">
+              <div class="flex flex-wrap items-center gap-2">
+                <input v-model="artBearb.bezeichnung" class="field !w-56" @keydown.enter="artFertig" />
+                <select v-model="artBearb.masstyp" class="field !w-44" title="Wie das Maß eingegeben wird"><option v-for="t in qs.masstypen" :key="t" :value="t">Maß: {{ t }}</option></select>
+                <input v-if="artBearb.masstyp === 'Frei'" v-model="artBearb.massHinweis" class="field !w-48" placeholder="Beispiel Maß" @keydown.enter="artFertig" />
+                <label class="inline-flex items-center gap-1.5 text-xs"><input v-model="artBearb.aktiv" type="checkbox" class="accent-[var(--accent)]" /> aktiv</label>
+                <button class="btn btn-primary !py-1" @click="artFertig"><Check :size="14" /></button><button class="btn !py-1" @click="artBearb = null"><X :size="14" /></button>
+              </div>
+              <label v-if="['Bohrung', 'Welle', 'Gewinde innen', 'Gewinde außen'].includes(artBearb.masstyp)" class="block">
+                <span class="mb-0.5 block text-[11px] text-mute">Toleranzen zur Auswahl – eine je Zeile (leer = Standard für {{ artBearb.masstyp }})</span>
+                <textarea v-model="artBearb.toleranzenEigen" rows="4" class="field !w-64 resize-y font-mono text-xs" /></label>
+            </div>
+            <template v-else>
+              <span class="min-w-[12rem] flex-1 text-sm font-medium" :class="a.aktiv ? '' : 'text-mute line-through'">{{ a.bezeichnung }}</span>
+              <span class="w-56 text-xs text-mute">{{ a.masstyp === 'Frei' ? (a.massHinweis ? `frei, z. B. ${a.massHinweis}` : 'frei') : a.masstyp }}<span v-if="a.toleranzen.length" class="block [overflow-wrap:anywhere]" :title="a.toleranzenEigen ? 'eigene Auswahl' : 'Standardauswahl'">{{ a.toleranzen.join(' · ') }}</span></span>
+              <span class="w-16 text-xs text-mute tnum">{{ anzahlJe(a.id) }} Stk</span>
+              <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 disabled:opacity-30" :disabled="i === 0" title="Nach oben" @click="artVerschieben(a, -1)">↑</button>
+              <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 disabled:opacity-30" :disabled="i === qs.arten.length - 1" title="Nach unten" @click="artVerschieben(a, 1)">↓</button>
+              <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Bearbeiten" @click="artBearb = { ...a, toleranzenEigen: a.toleranzen.join(NL) }"><Pencil :size="13" /></button>
+              <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-accent-soft hover:text-accent disabled:opacity-30" :disabled="anzahlJe(a.id) > 0" :title="anzahlJe(a.id) ? 'Hat noch Prüfmittel' : 'Löschen'" @click="qs.artLoeschen(a.id)"><Trash2 :size="13" /></button>
+            </template>
+          </li>
+        </ul>
+        <div class="mt-3 flex flex-wrap gap-2 border-t border-line pt-3">
+          <input v-model="artNeu.bezeichnung" class="field !w-56" placeholder="Neue Art, z. B. Kegellehrdorn" @keydown.enter="artAnlegen" />
+          <select v-model="artNeu.masstyp" class="field !w-44" title="Wie das Maß eingegeben wird"><option v-for="t in qs.masstypen" :key="t" :value="t">Maß: {{ t }}</option></select>
+          <input v-if="artNeu.masstyp === 'Frei'" v-model="artNeu.massHinweis" class="field !w-48" placeholder="Beispiel Maß" @keydown.enter="artAnlegen" />
+          <button class="btn btn-primary" :disabled="!artNeu.bezeichnung.trim()" @click="artAnlegen"><Plus :size="15" /> Art anlegen</button>
+        </div>
+      </div>
+    </template>
+
+    <PruefmittelDialog v-if="dialog" :vorlage="dialog.vorlage" @zu="dialog = null" />
+    <PruefmittelImport v-if="importOffen" @zu="importOffen = false" />
+  </div>
+</template>

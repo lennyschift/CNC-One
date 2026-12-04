@@ -57,6 +57,8 @@ def fb_ui(d):
 		"serienBis": d.serien_bis or None,
 		"serienStellen": d.serien_stellen or 4,
 		"kundenSerialnr": d.kunden_serialnr or "",
+		"pruefbericht": bool(d.get("pruefbericht")),
+		"pruefberichtKunde": frappe.get_cached_value("Kunde", d.kunde, ["pruefbericht", "pruefumfang"], as_dict=True) if d.kunde else None,
 		"serienBestellung": _serien_bestellung(d),
 		"kundeId": d.kunde or "",
 		"kundeName": d.kunde_name or "",
@@ -497,6 +499,8 @@ def fb_anlegen(auf, pos):
 		"roh_spez": frappe.as_json(spez),
 		"serien_von": pos.serien_von or None, "serien_bis": pos.serien_bis or None, "serien_stellen": pos.serien_stellen or 4,
 		"kunden_serialnr": pos.kunden_serialnr or "",
+		# Prüfbericht: beim Kunden „für jedes Fertigungsbauteil“ immer, sonst in der Fertigung von Hand
+		"pruefbericht": 1 if frappe.db.get_value("Kunde", auf.kunde, "pruefbericht") == "Jedes Fertigungsbauteil" else 0,
 	})
 	# Hinweise je Arbeitsgang gehören zum Bauteil: fehlen sie im Plan (z. B. aus einem älteren Angebot), vom Bauteil
 	am_bauteil = {}

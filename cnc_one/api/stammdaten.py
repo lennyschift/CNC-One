@@ -64,6 +64,9 @@ def kunde_voll_ui(d):
 		"rechnungEmail": d.get("rechnung_email") or "",
 		"materialZeugnis": d.material_zeugnis or "",
 		"materialPruefungen": [z.strip() for z in (d.material_pruefungen or "").splitlines() if z.strip()],
+		"pruefbericht": d.get("pruefbericht") or "",
+		"pruefumfang": d.get("pruefumfang") or "",
+		"pruefberichtHinweis": d.get("pruefbericht_hinweis") or "",
 		"adressen": [
 			{"typ": a.typ or "Rechnung und Lieferung", "strasse": a.strasse or "", "plz": a.plz or "", "ort": a.ort or "", "land": a.land or "", "standard": bool(a.standard)}
 			for a in d.adressen
@@ -97,6 +100,12 @@ def kunde_setzen(doc, d):
 		doc.rechnung_email = ", ".join(x.strip().lower() for x in re.split(r"[,;\s]+", str(d.get("rechnungEmail") or "")) if x.strip())[:240]
 	if "materialZeugnis" in d:
 		doc.material_zeugnis = d.get("materialZeugnis") if d.get("materialZeugnis") in ("2.2", "3.1", "3.2") else ""
+	if "pruefbericht" in d:
+		doc.pruefbericht = d.get("pruefbericht") if d.get("pruefbericht") in ("Bei Bedarf", "Jedes Fertigungsbauteil") else ""
+	if "pruefumfang" in d:
+		doc.pruefumfang = d.get("pruefumfang") if d.get("pruefumfang") in ("Jedes Stück", "Erstes Stück je Los", "Stichprobe") else ""
+	if "pruefberichtHinweis" in d:
+		doc.pruefbericht_hinweis = str(d.get("pruefberichtHinweis") or "")[:1000]
 	if "materialPruefungen" in d:
 		doc.material_pruefungen = "\n".join(p for p in (d.get("materialPruefungen") or []) if frappe.db.exists("Materialanforderung", p))
 	doc.set("adressen", [])

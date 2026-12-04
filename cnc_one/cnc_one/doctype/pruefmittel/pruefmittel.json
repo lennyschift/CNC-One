@@ -1,0 +1,170 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "art",
+  "gewinde",
+  "nennmass",
+  "steigung",
+  "mass_bis",
+  "toleranz",
+  "mass",
+  "inventarnr",
+  "lieferant",
+  "datum",
+  "naechste_pruefung",
+  "status",
+  "info"
+ ],
+ "fields": [
+  {
+   "fieldname": "art",
+   "fieldtype": "Link",
+   "options": "Pruefmittelart",
+   "label": "Art",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "gewinde",
+   "fieldtype": "Data",
+   "label": "Gewindeart",
+   "description": "z. B. M, MF, G, UNC"
+  },
+  {
+   "fieldname": "nennmass",
+   "fieldtype": "Data",
+   "label": "Nennmaß",
+   "description": "z. B. 10 oder 10,5 (bei Messbereich: von)"
+  },
+  {
+   "fieldname": "steigung",
+   "fieldtype": "Data",
+   "label": "Steigung",
+   "description": "nur Gewinde, z. B. 1,25"
+  },
+  {
+   "fieldname": "mass_bis",
+   "fieldtype": "Data",
+   "label": "Bis",
+   "description": "nur Messbereich"
+  },
+  {
+   "fieldname": "toleranz",
+   "fieldtype": "Data",
+   "label": "Toleranz / Passung",
+   "description": "z. B. H7, h6, 6H"
+  },
+  {
+   "fieldname": "mass",
+   "fieldtype": "Data",
+   "label": "Maß (Anzeige)",
+   "in_list_view": 1,
+   "description": "Aus Nennmaß und Toleranz zusammengesetzt (bei Maßtyp „Frei“ direkt eingegeben)"
+  },
+  {
+   "fieldname": "inventarnr",
+   "fieldtype": "Data",
+   "label": "Kennzeichnung / Inventar-Nr.",
+   "description": "Was am Prüfmittel steht (gravierte Nummer o. Ä.)"
+  },
+  {
+   "fieldname": "lieferant",
+   "fieldtype": "Link",
+   "label": "Lieferant",
+   "in_list_view": 1,
+   "options": "Lieferant"
+  },
+  {
+   "fieldname": "datum",
+   "fieldtype": "Date",
+   "label": "Datum",
+   "default": "Today",
+   "description": "Anschaffung bzw. Aufnahme"
+  },
+  {
+   "fieldname": "naechste_pruefung",
+   "fieldtype": "Date",
+   "label": "Nächste Prüfung / Kalibrierung"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Aktiv\nGesperrt\nAusgemustert",
+   "default": "Aktiv",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "info",
+   "fieldtype": "Small Text",
+   "label": "Info"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-04 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Pruefmittel",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "autoname": "PM-.#####",
+ "naming_rule": "Expression (old style)",
+ "title_field": "mass",
+ "search_fields": "art,mass,inventarnr,lieferant",
+ "icon": "ruler"
+}

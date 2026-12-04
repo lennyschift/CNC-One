@@ -2,6 +2,7 @@
 
 import json
 import mimetypes
+import os
 import re
 from email.utils import getaddresses
 
@@ -87,7 +88,7 @@ def anfrage_ui(d):
 		"tabellenVorlage": tabellenvorlage(d.kunde, d.von_email),
 		"nachrichten": [
 			{
-				"richtung": n.richtung, "datum": _iso(n.datum), "vonEmail": n.von_email or "", "vonName": n.von_name or "",
+				"id": n.name, "richtung": n.richtung, "datum": _iso(n.datum), "vonEmail": n.von_email or "", "vonName": n.von_name or "",
 				"an": n.an or "", "cc": n.cc or "", "betreff": n.betreff or "", "text": n.text or "", "html": n.html or "", "hinweis": n.hinweis or "",
 				"anhaenge": [{**a, "art": _art(a.get("name"))} for a in _anhaenge(n)],
 			}
@@ -748,6 +749,179 @@ def angebot_senden(angebot, an, cc="", betreff="", text="", zitieren=1):
 	if a.status == "Entwurf":
 		angebot_api.senden(a.name)
 	return {"angebot": angebot_api.angebot_ui(frappe.get_doc("Angebot", a.name)), "hinweis": hinweis, "mailAnfrage": d.name if d else ""}
+
+
+# ----------------------------------------------------------------- Freie Antwort (wie in Outlook)
+FREI_VORLAGE = "{anrede},\n\n\n\nMit freundlichen Grüßen\n{absender}"
+MAX_ANHAENGE = 10
+MAX_ANHANG_BYTES = 20 * 1024 * 1024
+
+
+def _bezug(d, nachricht=None):
+	"""Die Nachricht, auf die geantwortet wird: die gewählte, sonst die letzte vom Absender."""
+	if nachricht:
+		n = next((x for x in d.nachrichten if x.name == nachricht), None)
+		if not n:
+			frappe.throw(_("Diese Nachricht gehört nicht zu der Mail."))
+		return n
+	return _letzte_eingang(d) or (max(d.nachrichten, key=lambda x: (x.datum or d.datum, x.idx)) if d.nachrichten else None)
+
+
+def _frei_empfaenger(d, n, s, allen):
+	eigene = (s.benutzer or "").lower()
+	if n is None:
+		return d.von_email or "", ""
+	if n.richtung == "Ausgang":  # auf eigene Mail „antworten“ = noch einmal an dieselben
+		return n.an or "", n.cc or ""
+	an = n.von_email or d.von_email or ""
+	cc = [x for x in dict.fromkeys(_adressliste(n.an, n.cc)) if x not in (eigene, an.lower())] if allen else []
+	return an, ", ".join(cc)
+
+
+@frappe.whitelist(methods=["POST"])
+def antwort_frei_vorschlag(id, nachricht=None, allen=0, weiterleiten=0):
+	"""Vorschlag für eine normale Antwort (Rückfrage o. Ä.): an den Absender (mit `allen` auch an alle in An/Cc),
+	Betreff mit AW:/WG:, Anrede und Signatur des Benutzers; die Nachricht wird beim Senden darunter zitiert."""
+	nur_cnc()
+	from cnc_one.api.firma import firma_ui
+
+	d = frappe.get_doc("Mail Anfrage", id)
+	d.check_permission("read")
+	s = mail.einstellungen()
+	n = _bezug(d, nachricht)
+	wg = frappe.utils.cint(weiterleiten)
+	an, cc = ("", "") if wg else _frei_empfaenger(d, n, s, frappe.utils.cint(allen))
+	firma = firma_ui().get("firmenname", "")
+	text = FREI_VORLAGE.format_map(_Platzhalter(
+		anrede="Guten Tag" if wg else _anrede(d.kunde, (an or "").lower()), absender=absender_fuer(firma, s.absender_name)[0], firma=firma,
+	))
+	alt = (n.betreff if n else "") or d.betreff or ""
+	betreff = (alt if re.match(r"^\s*(wg|fw|fwd)\s*:", alt, re.I) else f"WG: {alt}") if wg else antwort_betreff(alt)
+	return {
+		"an": an, "cc": cc, "betreff": betreff, "text": text, "nachricht": n.name if n else "", "weiterleiten": bool(wg),
+		"anhaengeBezug": [a for a in _anhaenge(n)] if (n and wg) else [],
+		"antwortAuf": {"vonName": n.von_name or n.von_email, "datum": _iso(n.datum)} if n else None,
+		"zitat": {"kopf": _zitat_kopf(n), "text": n.text or "", "html": n.html or ""} if n else None,
+		"bereit": bool(s.smtp_server and s.benutzer and s.get_password("passwort", raise_exception=False)), "absender": s.benutzer or "",
+	}
+
+
+def _anhaenge_lesen(anhaenge):
+	"""[{name, inhalt (base64)}] → [(name, bytes)] mit Grenzen für Anzahl und Größe."""
+	import base64
+
+	if isinstance(anhaenge, str):
+		anhaenge = json.loads(anhaenge or "[]")
+	out, summe = [], 0
+	for a in (anhaenge or [])[: MAX_ANHAENGE + 1]:
+		if len(out) >= MAX_ANHAENGE:
+			frappe.throw(_("Höchstens {0} Anhänge.").format(MAX_ANHAENGE))
+		name = os.path.basename(str(a.get("name") or "").replace("\\", "/")).strip()[:180] or "Anhang"
+		inhalt = base64.b64decode(a.get("inhalt") or "", validate=False)
+		summe += len(inhalt)
+		if summe > MAX_ANHANG_BYTES:
+			frappe.throw(_("Die Anhänge sind zusammen zu groß (höchstens 20 MB)."))
+		out.append((name, inhalt))
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def antwort_frei_senden(id, an, cc="", betreff="", text="", nachricht=None, zitieren=1, anhaenge=None, bezug_anhaenge=None, weiterleiten=0):
+	"""Normale Mail im Verlauf: als Antwort (In-Reply-To/References) oder Weiterleitung, Text + HTML, Zitat darunter,
+	eigene Anhänge und bei Weiterleitung die Anhänge der Nachricht. Kopie in „Gesendet“, Nachricht im Verlauf;
+	eine neue Anfrage gilt danach als „In Bearbeitung“ (Rückfrage), am Angebot ändert sich nichts."""
+	nur_cnc()
+	from email.message import EmailMessage
+	from email.utils import formataddr, formatdate, make_msgid
+
+	from frappe.utils import now_datetime, validate_email_address
+
+	from cnc_one.api.firma import firma_ui
+
+	d = frappe.get_doc("Mail Anfrage", id)
+	d.check_permission("write")
+	an_liste, cc_liste = _adressliste(an), _adressliste(cc)
+	if not an_liste:
+		frappe.throw(_("Bitte einen Empfänger eintragen."))
+	for x in an_liste + cc_liste:
+		validate_email_address(x, throw=True)
+	if not (betreff or "").strip():
+		frappe.throw(_("Bitte einen Betreff eintragen."))
+	if not (text or "").strip():
+		frappe.throw(_("Bitte einen Text schreiben."))
+	wg = frappe.utils.cint(weiterleiten)
+	n = _bezug(d, nachricht)
+	dateien = _anhaenge_lesen(anhaenge)
+	# Weiterleiten: gewählte Anhänge der Nachricht mitschicken (nur Dateien, die an dieser Mail hängen)
+	if isinstance(bezug_anhaenge, str):
+		bezug_anhaenge = json.loads(bezug_anhaenge or "[]")
+	if n and bezug_anhaenge:
+		erlaubt = {a.get("url"): a for a in _anhaenge(n)}
+		for url in bezug_anhaenge:
+			f = frappe.db.get_value("File", {"file_url": url, "attached_to_doctype": "Mail Anfrage", "attached_to_name": d.name}, "name") if url in erlaubt else None
+			if f:
+				fd = frappe.get_doc("File", f)
+				with open(fd.get_full_path(), "rb") as fh:
+					dateien.append((erlaubt[url].get("name") or fd.file_name, fh.read()))
+		if sum(len(x[1]) for x in dateien) > MAX_ANHANG_BYTES:
+			frappe.throw(_("Die Anhänge sind zusammen zu groß (höchstens 20 MB)."))
+
+	s = mail.einstellungen()
+	absender_name = absender_fuer(firma_ui().get("firmenname", ""), s.absender_name)[1]
+	msg = EmailMessage()
+	msg["From"] = formataddr((absender_name, s.benutzer or ""))
+	msg["To"] = ", ".join(an_liste)
+	if cc_liste:
+		msg["Cc"] = ", ".join(cc_liste)
+	msg["Subject"] = betreff.strip()
+	msg["Date"] = formatdate(localtime=True)
+	msg["Message-ID"] = make_msgid(domain=(s.benutzer or "cnc-one.local").rsplit("@", 1)[-1])
+	referenzen = ""
+	if n and n.message_id and not wg:
+		msg["In-Reply-To"] = n.message_id
+		referenzen = " ".join(x for x in ((n.referenzen or "").strip(), n.message_id) if x)
+		msg["References"] = referenzen
+	zitat = n if (n and frappe.utils.cint(zitieren)) else None
+	klartext = (text or "") + (_zitat(zitat) if zitat else "")
+	html = antwort_html(text, zitat)
+	msg.set_content(klartext)
+	bilder = []
+	for url in dict.fromkeys(re.findall(r'src="(/private/files/[^"]+)"', html)):
+		f = frappe.db.get_value("File", {"file_url": url, "attached_to_doctype": "Mail Anfrage", "attached_to_name": d.name}, "name")
+		if f:
+			cid = make_msgid(domain="cnc-one.local")
+			bilder.append((cid, frappe.get_doc("File", f)))
+			html = html.replace(f'src="{url}"', f'src="cid:{cid[1:-1]}"')
+	msg.add_alternative(html, subtype="html")
+	html_teil = msg.get_payload()[-1]
+	for cid, f in bilder:
+		haupt, _s, unter = (mimetypes.guess_type(f.file_name)[0] or "image/png").partition("/")
+		with open(f.get_full_path(), "rb") as fh:
+			html_teil.add_related(fh.read(), maintype=haupt, subtype=unter, cid=cid, filename=f.file_name)
+	for name, inhalt in dateien:
+		haupt, _s, unter = (mimetypes.guess_type(name)[0] or "application/octet-stream").partition("/")
+		msg.add_attachment(inhalt, maintype=haupt, subtype=unter, filename=name)
+
+	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	hinweis = mail.gesendet_ablegen(s, msg)
+
+	# eigene Anhänge an der Mail ablegen, damit sie im Verlauf stehen
+	liste = []
+	for name, inhalt in dateien:
+		f = frappe.get_doc({"doctype": "File", "file_name": name, "content": inhalt, "is_private": 1, "attached_to_doctype": "Mail Anfrage", "attached_to_name": d.name})
+		f.save(ignore_permissions=True)
+		liste.append({"name": name, "url": f.file_url, "groesse": len(inhalt)})
+	d.append("nachrichten", {
+		"richtung": "Ausgang", "datum": now_datetime(), "von_email": (s.benutzer or "").lower(), "von_name": absender_name,
+		"an": msg["To"], "cc": msg["Cc"] or "", "betreff": msg["Subject"], "message_id": msg["Message-ID"],
+		"in_reply_to": msg["In-Reply-To"] or "", "referenzen": referenzen, "text": klartext, "html": antwort_html(text, zitat, ganz=False),
+		"anhaenge": json.dumps(liste, ensure_ascii=False),
+	})
+	if d.status == "Neu":
+		d.status = "In Bearbeitung"
+	d.neue_antwort = 0
+	d.save()
+	return {"anfrage": anfrage_ui(d), "hinweis": hinweis}
 
 
 # ----------------------------------------------------------------- Auftragsbestätigung per Mail

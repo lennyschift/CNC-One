@@ -20,6 +20,7 @@ import EingangsrechnungListView from './views/EingangsrechnungListView.vue';
 import MeineEinstellungenView from './views/MeineEinstellungenView.vue';
 import EingangsrechnungDetailView from './views/EingangsrechnungDetailView.vue';
 import FirmaView from './views/FirmaView.vue';
+import BenutzerView from './views/BenutzerView.vue';
 import LieferscheinListView from './views/LieferscheinListView.vue';
 import LieferscheinDetailView from './views/LieferscheinDetailView.vue';
 import LagerView from './views/LagerView.vue';
@@ -42,6 +43,7 @@ import CheckVorlageView from './views/CheckVorlageView.vue';
 import DruckvorlagenView from './views/DruckvorlagenView.vue';
 import FensterView from './views/FensterView.vue';
 import HomeView from './views/HomeView.vue';
+import QsView from './views/QsView.vue';
 import { ladeStammdaten } from './data/repo.js';
 import './style.css';
 
@@ -50,6 +52,7 @@ const router = createRouter({
   routes: [
     { path: '/', redirect: '/home' },
     { path: '/home', component: HomeView, meta: { titel: 'Home', bereich: 'home' } },
+    { path: '/qs/:reiter?', component: QsView, meta: { titel: 'QS – Qualitätsmanagement', bereich: 'qs' } },
     // eigenes Fenster für Zeichnung bzw. 3D-Modell (zweiter Bildschirm), ohne Seitenleiste
     { path: '/fenster/:art', component: FensterView, meta: { titel: 'Fenster', fenster: true } },
     { path: '/posteingang/:id?', component: PosteingangView, meta: { titel: 'Posteingang', bereich: 'posteingang' } },
@@ -75,6 +78,7 @@ const router = createRouter({
     { path: '/stammdaten/checkliste', component: CheckVorlageView, meta: { titel: 'Stammdaten: Checkliste Fertigung', bereich: 'stammdaten' } },
     { path: '/stammdaten/mail', component: MailEinstellungenView, meta: { titel: 'Stammdaten: Mail-Anbindung', bereich: 'stammdaten' } },
     { path: '/stammdaten/druckvorlagen', component: DruckvorlagenView, meta: { titel: 'Stammdaten: Druckvorlagen', bereich: 'stammdaten' } },
+    { path: '/stammdaten/benutzer', component: BenutzerView, meta: { titel: 'Stammdaten: Benutzer', bereich: 'stammdaten' } },
     { path: '/stammdaten/firma', component: FirmaView, meta: { titel: 'Stammdaten: Firma', bereich: 'stammdaten' } },
     { path: '/lager', component: LagerView, meta: { titel: 'Lager', bereich: 'lager' } },
     { path: '/anfragen', component: AnfragenListView, meta: { titel: 'Lieferantenanfragen', bereich: 'anfragen' } },

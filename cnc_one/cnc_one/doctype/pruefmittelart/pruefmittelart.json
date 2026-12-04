@@ -1,0 +1,121 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "bezeichnung",
+  "mass_hinweis",
+  "masstyp",
+  "toleranzen",
+  "reihenfolge",
+  "aktiv"
+ ],
+ "fields": [
+  {
+   "fieldname": "bezeichnung",
+   "fieldtype": "Data",
+   "label": "Art",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "z. B. Grenzlehrdorn, Gewindelehrdorn, Bügelmessschraube"
+  },
+  {
+   "fieldname": "mass_hinweis",
+   "fieldtype": "Data",
+   "label": "Beispiel für das Maß",
+   "description": "Hilft beim Anlegen, z. B. „Ø10 H7“ oder „M8x1,25 6H“"
+  },
+  {
+   "fieldname": "masstyp",
+   "fieldtype": "Select",
+   "label": "Maßtyp",
+   "options": "Bohrung\nWelle\nGewinde innen\nGewinde außen\nNennmaß\nMessbereich\nFrei",
+   "default": "Frei",
+   "description": "Wie das Maß eingegeben wird: Nennmaß + Toleranz aus der Auswahl, Gewinde, Messbereich oder frei"
+  },
+  {
+   "fieldname": "toleranzen",
+   "fieldtype": "Small Text",
+   "label": "Toleranzen zur Auswahl",
+   "description": "Eine je Zeile, z. B. H7. Leer = Standard des Maßtyps"
+  },
+  {
+   "fieldname": "reihenfolge",
+   "fieldtype": "Int",
+   "label": "Reihenfolge",
+   "default": "0"
+  },
+  {
+   "fieldname": "aktiv",
+   "fieldtype": "Check",
+   "label": "Aktiv",
+   "default": "1",
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-04 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Pruefmittelart",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "track_changes": 1,
+ "autoname": "field:bezeichnung",
+ "naming_rule": "By fieldname",
+ "title_field": "bezeichnung",
+ "search_fields": "bezeichnung",
+ "icon": "ruler"
+}
