@@ -154,6 +154,10 @@ def _pdf(beleg, id):
 		return belegdruck.lieferschein_pdf_erzeugen(doc)
 	if beleg == "Mahnung":
 		return belegdruck.mahnung_pdf_erzeugen(doc)
+	if beleg == "Prueflauf":
+		from cnc_one.api.pruefbericht import pdf_erzeugen as pruefbericht_pdf
+
+		return pruefbericht_pdf(doc)
 	if beleg == "Rechnung":
 		firma = erechnung._firma(doc)
 		return pdf.pdf_a3(erechnung._html(doc, firma), titel="Rechnung (Vorschau)", autor=firma.get("firmenname", ""))
@@ -173,7 +177,7 @@ def fehlertext(e):
 	return (_("Zeile {0}: ").format(stelle[-1]) if stelle else "") + ursache
 
 
-BELEGE = ("Angebot", "Auftrag", "Lieferschein", "Rechnung", "Mahnung")
+BELEGE = ("Angebot", "Auftrag", "Lieferschein", "Rechnung", "Mahnung", "Prueflauf")
 
 
 @frappe.whitelist(methods=["POST"])

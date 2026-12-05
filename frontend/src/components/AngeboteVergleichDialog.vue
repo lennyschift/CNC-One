@@ -33,7 +33,7 @@ const liest = ref(0);
 const legtAn = ref(false);
 
 async function seitenAus(file) {
-  const aufgabe = pdfjs.getDocument({ data: new Uint8Array(await file.arrayBuffer()) });
+  const aufgabe = pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(await file.arrayBuffer()) });
   const doc = await aufgabe.promise;
   const s = [];
   for (let i = 1; i <= Math.min(doc.numPages, 10); i++) s.push(await textAusSeite(await doc.getPage(i)));

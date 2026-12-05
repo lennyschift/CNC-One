@@ -21,6 +21,7 @@ VORLAGEN = {
 	"lieferschein_pdf.html": ("Lieferschein", "Lieferschein", "html"),
 	"rechnung_pdf.html": ("Rechnung", "Rechnung", "html"),
 	"mahnung_pdf.html": ("Mahnung", "Mahnung", "html"),
+	"pruefbericht_pdf.html": ("Prüfbericht", "Prueflauf", "html"),
 	"beleg_posten.html": ("Positionstabelle (Angebot, Auftragsbestätigung)", "Angebot", "html"),
 	"beleg_kopf.html": ("Kopf aller Belege", "Angebot", "html"),
 	"beleg_fuss.html": ("Fuß aller Belege", "Angebot", "html"),

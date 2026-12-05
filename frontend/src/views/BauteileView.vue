@@ -17,7 +17,8 @@ import AehnlicheBauteile from '../components/AehnlicheBauteile.vue';
 import TeilefamilieKarte from '../components/TeilefamilieKarte.vue';
 import SchwaerzenDialog from '../components/SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
-import { ShieldCheck, ShieldAlert } from '@lucide/vue';
+import { ShieldCheck, ShieldAlert, Ruler } from '@lucide/vue';
+import { RouterLink } from 'vue-router';
 import { repo } from '../data/repo.js';
 import { useStammdaten } from '../stores/stammdaten.js';
 
@@ -132,6 +133,12 @@ function schwaerzenOeffnen() {
         <span class="font-semibold">Zeichnung ohne Kundendaten</span>
         <span class="text-xs text-mute">{{ swStand?.status === 'Freigegeben' ? `freigegeben von ${swStand.geprueftVon}` : swStand ? 'geschwärzt, noch nicht geprüft' : 'noch nicht geschwärzt' }}</span>
         <button type="button" class="btn ml-auto !px-2.5 !py-1 text-xs" @click="schwaerzenOeffnen">{{ swStand?.status === 'Freigegeben' ? 'Ansehen' : 'Schwärzen und prüfen' }}</button>
+      </div>
+      <div v-if="b.id && zeichnungPdf" class="flex flex-wrap items-center gap-2 rounded-2xl border border-line px-4 py-3 text-sm">
+        <Ruler :size="16" class="text-mute" />
+        <span class="font-semibold">Prüfplan</span>
+        <span class="text-xs text-mute">Balloons und Prüfmerkmale für Revision {{ b.revision || '–' }} – Grundlage für die Prüfberichte</span>
+        <RouterLink :to="`/pruefplan/${encodeURIComponent(b.id)}?rev=${encodeURIComponent(b.revision || '')}`" class="btn ml-auto !px-2.5 !py-1 text-xs" @click="b = null">Prüfplan öffnen</RouterLink>
       </div>
       <TeilefamilieKarte v-if="b.id && b.teilefamilie" :bauteil-id="b.id" :aktionen="darf" />
       <AehnlicheBauteile v-if="b.id" :bauteil-id="b.id" :kunde-id="b.kundeId" :teil="{ teilenummer: b.teilenummer, name: b.name, zeichnungsnr: b.zeichnungsnr, material: b.material, vorschaubild: b.vorschaubild }" :aktionen="darf" />

@@ -1,0 +1,177 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "key",
+  "nr",
+  "seite",
+  "x",
+  "y",
+  "art",
+  "bezeichnung",
+  "nenn",
+  "nenn_text",
+  "toleranz",
+  "oben",
+  "unten",
+  "passung",
+  "schenkel",
+  "einheit",
+  "pruefung",
+  "gewinde",
+  "anzahl",
+  "gelesen",
+  "ausschnitt",
+  "im_bericht",
+  "pruefmittelart",
+  "hinweis"
+ ],
+ "fields": [
+  {
+   "fieldname": "key",
+   "fieldtype": "Data",
+   "label": "Schlüssel",
+   "description": "Fest je Merkmal, verbindet die Messwerte"
+  },
+  {
+   "fieldname": "nr",
+   "fieldtype": "Int",
+   "label": "Nr.",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "seite",
+   "fieldtype": "Int",
+   "label": "Seite",
+   "description": "ab 0"
+  },
+  {
+   "fieldname": "x",
+   "fieldtype": "Float",
+   "label": "x (PDF-Punkte)"
+  },
+  {
+   "fieldname": "y",
+   "fieldtype": "Float",
+   "label": "y (PDF-Punkte)"
+  },
+  {
+   "fieldname": "art",
+   "fieldtype": "Select",
+   "label": "Art",
+   "options": "Länge\nDurchmesser\nRadius\nFase\nWinkel\nGewinde\nRauheit\nForm/Lage\nSonstiges",
+   "default": "Länge",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bezeichnung",
+   "fieldtype": "Data",
+   "label": "Merkmal",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "nenn",
+   "fieldtype": "Data",
+   "label": "Nennmaß (Zahl)",
+   "description": "Leer = keine Zahl"
+  },
+  {
+   "fieldname": "nenn_text",
+   "fieldtype": "Data",
+   "label": "Nennmaß wie auf der Zeichnung"
+  },
+  {
+   "fieldname": "toleranz",
+   "fieldtype": "Select",
+   "label": "Toleranz",
+   "options": "allgemein\nsymmetrisch\nasymmetrisch\npassung\nkeine",
+   "default": "allgemein"
+  },
+  {
+   "fieldname": "oben",
+   "fieldtype": "Data",
+   "label": "Abmaß oben / ±"
+  },
+  {
+   "fieldname": "unten",
+   "fieldtype": "Data",
+   "label": "Abmaß unten"
+  },
+  {
+   "fieldname": "passung",
+   "fieldtype": "Data",
+   "label": "Passung",
+   "description": "z. B. H7, g6"
+  },
+  {
+   "fieldname": "schenkel",
+   "fieldtype": "Data",
+   "label": "Kürzerer Schenkel (mm)",
+   "description": "nur Winkel mit Allgemeintoleranz"
+  },
+  {
+   "fieldname": "einheit",
+   "fieldtype": "Data",
+   "label": "Einheit",
+   "default": "mm"
+  },
+  {
+   "fieldname": "pruefung",
+   "fieldtype": "Select",
+   "label": "Prüfung",
+   "options": "messen\nlehre",
+   "default": "messen"
+  },
+  {
+   "fieldname": "gewinde",
+   "fieldtype": "Data",
+   "label": "Gewinde"
+  },
+  {
+   "fieldname": "anzahl",
+   "fieldtype": "Int",
+   "label": "Anzahl auf der Zeichnung"
+  },
+  {
+   "fieldname": "gelesen",
+   "fieldtype": "Small Text",
+   "label": "Aus der Zeichnung gelesen"
+  },
+  {
+   "fieldname": "ausschnitt",
+   "fieldtype": "Attach",
+   "label": "Ausschnitt"
+  },
+  {
+   "fieldname": "im_bericht",
+   "fieldtype": "Check",
+   "label": "Ausschnitt im Prüfbericht"
+  },
+  {
+   "fieldname": "pruefmittelart",
+   "fieldtype": "Link",
+   "label": "Prüfmittelart",
+   "options": "Pruefmittelart"
+  },
+  {
+   "fieldname": "hinweis",
+   "fieldtype": "Small Text",
+   "label": "Hinweis"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-04 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Pruefmerkmal",
+ "owner": "Administrator",
+ "permissions": [],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "istable": 1,
+ "editable_grid": 1,
+ "autoname": "hash"
+}

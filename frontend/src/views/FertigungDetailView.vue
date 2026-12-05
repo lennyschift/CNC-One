@@ -7,6 +7,7 @@ import PartImage from '../components/PartImage.vue';
 import WiederholZeichen from '../components/WiederholZeichen.vue';
 import BauteilDateienAnsicht from '../components/BauteilDateienAnsicht.vue';
 import FertigungCheckliste from '../components/FertigungCheckliste.vue';
+import FertigungPruefung from '../components/pruefplan/FertigungPruefung.vue';
 import FertigungMaterial from '../components/FertigungMaterial.vue';
 import FertigungSerien from '../components/FertigungSerien.vue';
 import NumField from '../components/NumField.vue';
@@ -186,6 +187,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
     </section>
 
     <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" :kunde-id="fb.kundeId" />
+    <FertigungPruefung v-if="fb.teil.bauteilId" :key="fb.id" :fb-id="fb.id" />
 
     <div class="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)_390px]">
       <!-- Linke Spalte: Checkliste vor dem Start -->

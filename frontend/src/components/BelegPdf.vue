@@ -27,7 +27,7 @@ async function laden() {
   try {
     const [modul, daten] = await Promise.all([import('../lib/pdf.js'), pdfLaden(props.url)]);
     pdfjs = modul.pdfjs;
-    const doc = await pdfjs.getDocument({ data: new Uint8Array(daten) }).promise;
+    const doc = await pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(daten) }).promise;
     if (meiner !== lauf) { doc.loadingTask.destroy(); return; }
     dokument?.loadingTask.destroy(); // pdf.js 6: das Dokument selbst hat kein destroy() mehr
     dokument = doc;

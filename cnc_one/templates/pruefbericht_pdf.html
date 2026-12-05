@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>Prüfbericht {{ l.id }}</title>
+<meta name="author" content="{{ f.firmenname }}">
+<style>
+{{ rahmen.css | safe }}
+  /* Querformat für die Messwert-Spalten; Fuß über die volle Breite */
+  @page { size: A4 landscape; margin: 12mm 14mm 34mm 14mm;
+    @bottom-center { content: element(fuss); width: 269mm; vertical-align: top; padding-top: 3mm; } }
+  .briefkopf img { max-height: 30mm; }
+  .kopfzeile { display: flex; justify-content: space-between; align-items: flex-start; gap: 8mm; margin: 4mm 0 3mm; }
+  .kopfzeile h1 { margin: 0; }
+  .ergebnis { font-size: 13pt; font-weight: bold; padding: 1.5mm 4mm; border-radius: 2mm; white-space: nowrap; }
+  .ergebnis.ok { background: #dcfce7; color: #166534; }
+  .ergebnis.nok { background: #fde2e2; color: #991b1b; }
+  .ergebnis.offen { background: #f1f2f5; color: #444; }
+  .angaben { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2mm 6mm; font-size: 8pt; margin-bottom: 4mm; }
+  .angaben .k { color: #666; font-size: 6.8pt; }
+  .angaben .v { font-weight: bold; overflow-wrap: anywhere; }
+  table.mess { width: 100%; border-collapse: collapse; font-size: 7.6pt; margin-bottom: 4mm; }
+  table.mess th { background: #eef0f3; text-align: left; font-weight: bold; padding: 1.2mm 1.5mm; border-bottom: 0.6pt solid #bbb; }
+  table.mess td { padding: 1.2mm 1.5mm; border-bottom: 0.4pt solid #e2e2e2; vertical-align: top; overflow-wrap: anywhere; }
+  table.mess tr { break-inside: avoid; }
+  table.mess thead { display: table-header-group; }
+  td.wert { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  td.ok { background: #effcf3; } td.nok { background: #fdeaea; color: #991b1b; font-weight: bold; }
+  td.ges { font-weight: bold; white-space: nowrap; }
+  tr.teile td { border-top: 0.6mm solid #333; font-weight: bold; }
+  td.ges.ok { color: #166534; } td.ges.nok { color: #991b1b; }
+  .bild { display: block; max-width: 38mm; max-height: 16mm; margin-top: 1mm; }
+  .klein { color: #666; font-size: 6.8pt; }
+  .block-titel { font-size: 7.5pt; color: #666; margin: 2mm 0 1mm; }
+  .bemerkung { margin-top: 3mm; border-top: 0.4pt solid #e2e2e2; padding-top: 2mm; white-space: pre-wrap; font-size: 8pt; }
+  .unterschrift { display: flex; gap: 14mm; margin-top: 12mm; break-inside: avoid; }
+  .unterschrift > div { flex: 1; border-top: 0.6pt solid #999; padding-top: 1mm; font-size: 7pt; color: #777; }
+</style>
+</head>
+<body>
+{% if stempel %}<div class="stempel">{{ stempel }}</div>{% endif %}
+{{ rahmen.fuss | safe }}
+{{ rahmen.kopf | safe }}
+
+<div class="kopfzeile">
+  <h1>Prüfbericht{% if l.art != 'Endprüfung' %} – {{ l.art }}{% endif %}</h1>
+  <div class="ergebnis {{ 'ok' if l.ergebnis == 'i.O.' else ('nok' if l.ergebnis == 'n.i.O.' else 'offen') }}">Ergebnis: {{ l.ergebnis }}</div>
+</div>
+
+<div class="angaben">
+  <div><div class="k">Prüfbericht</div><div class="v">{{ l.id }}{% if l.fassung > 1 %} (Fassung {{ l.fassung }}){% endif %}</div></div>
+  <div><div class="k">Kunde</div><div class="v">{{ l.kundeName or '—' }}</div></div>
+  <div><div class="k">Teilenummer</div><div class="v">{{ l.teilenummer or '—' }}</div></div>
+  <div><div class="k">Bezeichnung</div><div class="v">{{ l.name or '—' }}</div></div>
+  <div><div class="k">Zeichnung / Revision</div><div class="v">{{ fb.zeichnungsnr or l.teilenummer or '—' }} / {{ l.revision or '—' }}</div></div>
+  <div><div class="k">Auftrag{% if bestellung %} / Ihre Bestellung{% endif %}</div><div class="v">{{ l.auftragId or '—' }}{% if bestellung %} / {{ bestellung }}{% endif %}</div></div>
+  <div><div class="k">Werkstoff</div><div class="v">{{ fb.material or '—' }}</div></div>
+  <div><div class="k">Menge / geprüft</div><div class="v">{{ l.menge }} Stk / {{ l.spalten | length }}{% if l.stichprobe %} (Stichprobe){% endif %}</div></div>
+  <div><div class="k">Allgemeintoleranz</div><div class="v">{{ klasse }}</div></div>
+  <div><div class="k">Prüfer</div><div class="v">{{ l.pruefer or '—' }}</div></div>
+  <div><div class="k">Prüfdatum</div><div class="v">{{ de(datum) if datum else '—' }}</div></div>
+  {% if fb.kunden_serialnr %}<div><div class="k">Ihre Serialnr.</div><div class="v">{{ fb.kunden_serialnr }}</div></div>{% endif %}
+</div>
+
+{% for block in bloecke %}
+{% if bloecke | length > 1 %}<div class="block-titel">Teile {{ block[0] + 1 }} bis {{ block[-1] + 1 }} von {{ l.spalten | length }}</div>{% endif %}
+<table class="mess">
+  <thead><tr>
+    <th style="width:7mm">Nr.</th><th style="width:48mm">Merkmal</th><th style="width:22mm">Nennmaß</th><th style="width:30mm">Toleranz</th>
+    <th style="width:24mm">Grenzen</th><th style="width:30mm">Prüfmittel</th>
+    {% for s in block %}<th style="text-align:right">{{ l.spalten[s] }}</th>{% endfor %}
+    <th style="width:14mm">Ergebnis</th>
+  </tr></thead>
+  <tbody>
+  {% for z in zeilen %}
+  <tr>
+    <td>{{ z.nr }}</td>
+    <td>{{ z.bezeichnung or '—' }}{% if z.bild %}<img class="bild" src="{{ z.bild }}">{% endif %}</td>
+    <td>{{ z.nenn or '—' }}{% if z.einheit and z.einheit not in ('mm', '°') and z.einheit not in (z.nenn or '') %} {{ z.einheit }}{% endif %}</td>
+    <td>{{ z.toleranz }}</td>
+    <td>{{ z.grenzen }}</td>
+    <td>{{ z.pruefmittel }}</td>
+    {% for s in block %}<td class="wert {{ z.status[s] if z.status[s] != 'offen' else '' }}">{{ z.werte[s] }}</td>{% endfor %}
+    <td class="ges {{ z.gesamt }}">{{ status_text[z.gesamt] }}</td>
+  </tr>
+  {% endfor %}
+  </tbody>
+  {% if zeilen %}<tfoot><tr class="teile">
+    <td colspan="6" style="text-align:right">Ergebnis je Teil</td>
+    {% for s in block %}{% set st = l.bewertung.teile[s] if s < (l.bewertung.teile | length) else 'offen' %}<td class="ges {{ st }}" style="text-align:right">{{ status_text[st] }}</td>{% endfor %}
+    <td class="ges {{ l.bewertung.gesamt }}">{{ status_text[l.bewertung.gesamt] }}</td>
+  </tr></tfoot>{% endif %}
+</table>
+{% endfor %}
+
+<div class="klein">Maße in mm, Winkel in Grad. i.O. = innerhalb der Grenzen einschließlich der Grenzwerte. Allgemeintoleranzen nach DIN ISO 2768-1, Passungen nach ISO 286-1.</div>
+{% if l.bemerkung %}<div class="bemerkung">{{ l.bemerkung }}</div>{% endif %}
+
+<div class="unterschrift">
+  <div>Datum, Unterschrift Prüfer{% if l.abgeschlossenVon %}: {{ l.abgeschlossenVon }}{% endif %}</div>
+  <div>Datum, Unterschrift Qualitätssicherung</div>
+</div>
+</body>
+</html>

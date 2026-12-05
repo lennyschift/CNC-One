@@ -58,7 +58,7 @@ async function dateiGewaehlt(f) {
   fehler.value = '';
   schritt.value = 'lesen';
   try {
-    const aufgabe = pdfjs.getDocument({ data: new Uint8Array(await f.arrayBuffer()) });
+    const aufgabe = pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(await f.arrayBuffer()) });
     const doc = await aufgabe.promise;
     const seiten = [];
     for (let i = 1; i <= Math.min(doc.numPages, 10); i++) seiten.push(await textAusSeite(await doc.getPage(i)));

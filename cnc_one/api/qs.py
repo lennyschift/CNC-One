@@ -335,10 +335,12 @@ def pruefberichte():
 		if d.kunde not in kunden:
 			kunden[d.kunde] = frappe.db.get_value("Kunde", d.kunde, ["pruefumfang", "pruefbericht_hinweis"], as_dict=True) or {}
 		k = kunden[d.kunde]
+		lauf = frappe.get_all("Prueflauf", filters={"fertigungsbauteil": d.name, "status": ["!=", "Ersetzt"]}, fields=["name", "status", "ergebnis"], order_by="creation desc", limit=1)
 		out.append({
 			"id": d.name, "auftragId": d.auftrag, "kundeName": d.kunde_name or "", "name": d.bezeichnung or "", "teilenummer": d.teilenummer or "",
 			"material": d.material or "", "vorschaubild": _bild_fb(d), "menge": d.menge or 0, "status": d.status, "termin": _iso(d.fertig_bis or d.termin),
 			"kundenSerialnr": d.kunden_serialnr or "", "pruefumfang": k.get("pruefumfang") or "", "hinweis": k.get("pruefbericht_hinweis") or "",
+			"lauf": {"id": lauf[0].name, "status": lauf[0].status, "ergebnis": lauf[0].ergebnis or "offen"} if lauf else None,
 		})
 	return out
 

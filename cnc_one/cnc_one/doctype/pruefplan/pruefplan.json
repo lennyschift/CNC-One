@@ -1,0 +1,158 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "bauteil",
+  "revision",
+  "teilenummer",
+  "zeichnung",
+  "zeichnung_sha256",
+  "allg_klasse",
+  "stil",
+  "status",
+  "freigegeben_von",
+  "freigegeben_am",
+  "notiz",
+  "merkmale"
+ ],
+ "fields": [
+  {
+   "fieldname": "bauteil",
+   "fieldtype": "Link",
+   "label": "Bauteil",
+   "options": "Bauteil",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Data",
+   "label": "Revision",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "teilenummer",
+   "fieldtype": "Data",
+   "label": "Teilenummer",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "zeichnung",
+   "fieldtype": "Data",
+   "label": "Zeichnung (Datei)"
+  },
+  {
+   "fieldname": "zeichnung_sha256",
+   "fieldtype": "Data",
+   "label": "Prüfsumme der Zeichnung"
+  },
+  {
+   "fieldname": "allg_klasse",
+   "fieldtype": "Select",
+   "label": "Allgemeintoleranz ISO 2768-1",
+   "options": "f\nm\nc\nv",
+   "default": "m"
+  },
+  {
+   "fieldname": "stil",
+   "fieldtype": "JSON",
+   "label": "Balloon-Stil"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Entwurf\nFreigegeben",
+   "default": "Entwurf",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "freigegeben_von",
+   "fieldtype": "Data",
+   "label": "Freigegeben von"
+  },
+  {
+   "fieldname": "freigegeben_am",
+   "fieldtype": "Datetime",
+   "label": "Freigegeben am"
+  },
+  {
+   "fieldname": "notiz",
+   "fieldtype": "Small Text",
+   "label": "Notiz"
+  },
+  {
+   "fieldname": "merkmale",
+   "fieldtype": "Table",
+   "label": "Merkmale",
+   "options": "Pruefmerkmal"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-04 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Pruefplan",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "delete": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "PP-.#####",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 1,
+ "title_field": "teilenummer",
+ "search_fields": "bauteil,teilenummer,revision"
+}

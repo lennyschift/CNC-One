@@ -1,0 +1,46 @@
+{
+ "_hinweis": "Gemeinsame Testfälle für logic/pruefplan.py und frontend/src/lib/pruefplan/toleranz.ts. Passungen in µm [Nennmaß, Klasse, oben, unten]; Werte aus Tabellenbuch-Tabellen (ISO 286-1).",
+ "passung": [
+  [20, "H7", 21, 0], [20, "H6", 13, 0], [20, "H8", 33, 0], [20, "H11", 130, 0], [20, "h5", 0, -9], [20, "h6", 0, -13],
+  [20, "F7", 41, 20], [20, "F8", 53, 20], [20, "G6", 20, 7], [20, "G7", 28, 7], [20, "JS7", 10.5, -10.5],
+  [20, "K6", 2, -11], [20, "K7", 6, -15], [20, "K8", 10, -23], [20, "M7", 0, -21], [20, "M8", 4, -29],
+  [20, "N7", -7, -28], [20, "N8", -3, -36], [20, "P7", -14, -35], [20, "R7", -20, -41], [20, "S7", -27, -48],
+  [20, "f7", -20, -41], [20, "g6", -7, -20], [20, "js6", 6.5, -6.5], [20, "k6", 15, 2], [20, "m6", 21, 8],
+  [20, "n6", 28, 15], [20, "p6", 35, 22], [20, "r6", 41, 28], [20, "s6", 48, 35], [20, "e8", -40, -73], [20, "d9", -65, -117],
+  [2, "K7", 0, -10], [2, "M7", -2, -12], [2, "N7", -4, -14], [2, "P7", -6, -16], [3, "H7", 10, 0], [3.01, "H7", 12, 0],
+  [10, "H7", 15, 0], [8, "js6", 4.5, -4.5], [50, "r6", 50, 34], [70, "r6", 62, 43], [70, "s6", 78, 59], [50, "H7", 25, 0],
+  [100, "g6", -12, -34], [400, "h6", 0, -36], [500, "H7", 63, 0]
+ ],
+ "keine_passung": [[20, "X7"], [20, "H4"], [600, "H7"], [0, "H7"], [20, "K9"], [20, "H"], [20, "zz7"]],
+ "allgemein": [
+  [6, "m", "Länge", null, 0.1], [30, "m", "Länge", null, 0.2], [30.5, "m", "Durchmesser", null, 0.3], [2, "v", "Länge", null, null],
+  [0.4, "m", "Länge", null, null], [4000, "m", "Länge", null, 2], [4001, "m", "Länge", null, null], [2500, "f", "Länge", null, null],
+  [6, "m", "Radius", null, 0.5], [6.5, "m", "Radius", null, 1], [0.5, "m", "Fase", null, 0.2], [2, "c", "Fase", null, 0.4],
+  [45, "m", "Winkel", 30, 0.5], [45, "m", "Winkel", 8, 1], [90, "c", "Winkel", 200, 0.25], [45, "m", "Winkel", null, null],
+  [8, "m", "Gewinde", null, null], [3.2, "m", "Rauheit", null, null]
+ ],
+ "status": [
+  [{"nenn": 12.2, "toleranz": "symmetrisch", "oben": 0.1}, "m", 12.3, "ok"],
+  [{"nenn": 12.2, "toleranz": "symmetrisch", "oben": 0.1}, "m", 12.1, "ok"],
+  [{"nenn": 12.2, "toleranz": "symmetrisch", "oben": 0.1}, "m", 12.3001, "nok"],
+  [{"nenn": 25.4, "toleranz": "symmetrisch", "oben": 0.02}, "m", 25.42, "ok"],
+  [{"nenn": 20, "toleranz": "passung", "passung": "H7"}, "m", 20.021, "ok"],
+  [{"nenn": 20, "toleranz": "passung", "passung": "H7"}, "m", 20.031, "nok"],
+  [{"nenn": 20, "toleranz": "passung", "passung": "H7"}, "m", 19.999, "nok"],
+  [{"nenn": 30, "toleranz": "passung", "passung": "H7"}, "m", 30.025, "nok"],
+  [{"nenn": 31, "toleranz": "passung", "passung": "H7"}, "m", 31.025, "ok"],
+  [{"nenn": 7, "toleranz": "asymmetrisch", "oben": 0.1, "unten": 0}, "m", 7.1, "ok"],
+  [{"nenn": 7, "toleranz": "asymmetrisch", "oben": 0.1, "unten": 0}, "m", 6.99, "nok"],
+  [{"nenn": 3.2, "art": "Rauheit", "toleranz": "asymmetrisch", "oben": 0, "unten": -3.2}, "m", 2.8, "ok"],
+  [{"nenn": 6, "art": "Radius", "toleranz": "allgemein"}, "m", 6.4, "ok"],
+  [{"nenn": 6, "art": "Radius", "toleranz": "allgemein"}, "m", 6.6, "nok"],
+  [{"nenn": 45, "art": "Winkel", "toleranz": "allgemein", "schenkel": 30}, "m", 45.5, "ok"],
+  [{"nenn": 45, "art": "Winkel", "toleranz": "allgemein", "schenkel": 30}, "m", 45.6, "nok"],
+  [{"nenn": 45, "art": "Winkel", "toleranz": "allgemein"}, "m", 45, "offen"],
+  [{"nenn": 80, "toleranz": "keine"}, "m", 80, "offen"],
+  [{"nenn": 80, "toleranz": "allgemein"}, "m", null, "offen"],
+  [{"nenn": -5, "toleranz": "symmetrisch", "oben": 0.1}, "m", -5.1, "ok"]
+ ],
+ "lehre": [["i.O.", "ok"], ["n.i.O.", "nok"], ["", "offen"], [null, "offen"]],
+ "zahl": [["12,3", 12.3], ["-0.05", -0.05], [" 80 ", 80], ["+0,1", 0.1], ["80.04.1", null], ["1.234,5", null], ["8O", null], ["", null], ["12,", null], [",5", null], ["1e3", null]]
+}

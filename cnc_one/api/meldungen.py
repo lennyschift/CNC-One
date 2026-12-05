@@ -193,12 +193,14 @@ def _pruefberichte():
 	if not _darf("Fertigungsbauteil"):
 		return []
 	try:
-		n = frappe.db.count("Fertigungsbauteil", {"pruefbericht": 1, "status": ["!=", "Fertig"]})
+		namen = frappe.get_all("Fertigungsbauteil", filters={"pruefbericht": 1, "status": ["!=", "Fertig"]}, pluck="name")
+		fertig = set(frappe.get_all("Prueflauf", filters={"fertigungsbauteil": ["in", namen or [""]], "status": "Abgeschlossen"}, pluck="fertigungsbauteil"))
 	except Exception:
 		return []
+	n = len([x for x in namen if x not in fertig])
 	if not n:
 		return []
-	return [_m("pruefbericht:offen", "pruefbericht", f"{n} Fertigungsbauteil{'' if n == 1 else 'e'} mit Prüfbericht", "noch nicht fertig gemeldet", "/qs/berichte", "", "hinweis", n, zahl=n)]
+	return [_m("pruefbericht:offen", "pruefbericht", f"{n} Prüfbericht{'' if n == 1 else 'e'} offen", "Fertigungsbauteile ohne abgeschlossenen Prüflauf", "/qs/berichte", "", "hinweis", n, zahl=n)]
 
 
 def berechnen(z, bilder=False):

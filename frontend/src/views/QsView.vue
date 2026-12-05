@@ -154,8 +154,8 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
     <!-- ===== Prüfberichte ===== -->
     <template v-else-if="reiter === 'berichte'">
       <div class="card mb-4 border-dashed p-4 text-sm">
-        <p class="font-medium">Prüfberichte: Ballons in der Zeichnung setzen und Messwerte je Ballon erfassen</p>
-        <p class="mt-1 text-xs text-mute">Hier stehen die Fertigungsbauteile, die einen Prüfbericht brauchen. Ob, legst du je Kunde fest (Stammdaten → Kunde → Qualität); bei „bei Bedarf“ schaltest du es in der Fertigung je Bauteil ein. Das Erfassen selbst (Ballons, Messwerte, je Stück oder je Los) kommt als Nächstes.</p>
+        <p class="font-medium">Prüfberichte: Balloons in der Zeichnung setzen und Messwerte je Teil erfassen</p>
+        <p class="mt-1 text-xs text-mute">Hier stehen die Fertigungsbauteile, die einen Prüfbericht brauchen. Ob, legst du je Kunde fest (Stammdaten → Kunde → Qualität); bei „bei Bedarf“ schaltest du es in der Fertigung je Bauteil ein. Der Prüfplan (Balloons und Merkmale) hängt am Bauteil und seiner Revision, der Prüflauf (Messwerte je Seriennummer) am Fertigungsbauteil.</p>
       </div>
       <div v-if="!qs.berichte.length" class="card grid place-items-center px-6 py-14 text-center text-sm text-mute"><ClipboardCheck :size="34" :stroke-width="1.4" class="mb-3" />Zurzeit braucht kein Fertigungsbauteil einen Prüfbericht.</div>
       <div class="space-y-2">
@@ -171,7 +171,8 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
             <div class="text-mute">{{ UMFANG[x.pruefumfang] || 'Umfang nicht festgelegt' }}<template v-if="x.hinweis"> · {{ x.hinweis }}</template></div>
           </div>
           <StatusBadge :status="x.status" />
-          <span class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn">Prüfbericht offen</span>
+          <RouterLink v-if="x.lauf" :to="`/prueflauf/${x.lauf.id}`" class="rounded-full px-2.5 py-1 text-xs font-medium" :class="x.lauf.status === 'Offen' ? 'bg-warn/15 text-warn' : x.lauf.ergebnis === 'n.i.O.' ? 'bg-accent-soft text-accent' : 'bg-ok/15 text-ok'">{{ x.lauf.id }} · {{ x.lauf.status === 'Offen' ? 'in Arbeit' : x.lauf.ergebnis }}</RouterLink>
+          <RouterLink v-else :to="`/fertigung/${x.id}`" class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn">Prüfbericht offen</RouterLink>
           <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Doch kein Prüfbericht nötig" @click="berichtWeg(x)"><X :size="14" /></button>
         </div>
       </div>

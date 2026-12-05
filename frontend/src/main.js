@@ -21,6 +21,8 @@ import MeineEinstellungenView from './views/MeineEinstellungenView.vue';
 import EingangsrechnungDetailView from './views/EingangsrechnungDetailView.vue';
 import FirmaView from './views/FirmaView.vue';
 import BenutzerView from './views/BenutzerView.vue';
+import PruefplanView from './views/PruefplanView.vue';
+import PrueflaufView from './views/PrueflaufView.vue';
 import LieferscheinListView from './views/LieferscheinListView.vue';
 import LieferscheinDetailView from './views/LieferscheinDetailView.vue';
 import LagerView from './views/LagerView.vue';
@@ -78,6 +80,8 @@ const router = createRouter({
     { path: '/stammdaten/checkliste', component: CheckVorlageView, meta: { titel: 'Stammdaten: Checkliste Fertigung', bereich: 'stammdaten' } },
     { path: '/stammdaten/mail', component: MailEinstellungenView, meta: { titel: 'Stammdaten: Mail-Anbindung', bereich: 'stammdaten' } },
     { path: '/stammdaten/druckvorlagen', component: DruckvorlagenView, meta: { titel: 'Stammdaten: Druckvorlagen', bereich: 'stammdaten' } },
+    { path: '/pruefplan/:bauteil', component: PruefplanView, meta: { titel: 'Prüfplan', bereich: 'qs' } },
+    { path: '/prueflauf/:id', component: PrueflaufView, meta: { titel: 'Prüflauf', bereich: 'qs' } },
     { path: '/stammdaten/benutzer', component: BenutzerView, meta: { titel: 'Stammdaten: Benutzer', bereich: 'stammdaten' } },
     { path: '/stammdaten/firma', component: FirmaView, meta: { titel: 'Stammdaten: Firma', bereich: 'stammdaten' } },
     { path: '/lager', component: LagerView, meta: { titel: 'Lager', bereich: 'lager' } },

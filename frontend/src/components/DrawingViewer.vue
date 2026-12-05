@@ -117,7 +117,7 @@ async function laden() {
   drehung.value = 0;
   const gespeichert = call('cnc_one.api.zeichnung.markierungen', { datei: props.url }).catch(() => null);
   try {
-    ladeAufgabe = pdfjs.getDocument({ url: props.url, withCredentials: true });
+    ladeAufgabe = pdfjs.getDocument({ isEvalSupported: false, url: props.url, withCredentials: true });
     const doc = await ladeAufgabe.promise;
     const m = [];
     for (let i = 1; i <= doc.numPages; i++) {

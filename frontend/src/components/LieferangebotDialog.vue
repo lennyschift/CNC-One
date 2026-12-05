@@ -44,7 +44,7 @@ async function lesen(q) {
   try {
     const daten = q.file ? await q.file.arrayBuffer() : await (await fetch(q.url, { credentials: 'same-origin' })).arrayBuffer();
     ansicht.value = q.url || URL.createObjectURL(q.file);
-    const aufgabe = pdfjs.getDocument({ data: new Uint8Array(daten) });
+    const aufgabe = pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(daten) });
     const doc = await aufgabe.promise;
     const s = [];
     for (let i = 1; i <= Math.min(doc.numPages, 10); i++) s.push(await textAusSeite(await doc.getPage(i)));

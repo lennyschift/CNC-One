@@ -1,0 +1,237 @@
+{
+ "actions": [],
+ "creation": "2026-12-04 15:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "fertigungsbauteil",
+  "pruefplan",
+  "bauteil",
+  "revision",
+  "teilenummer",
+  "kunde",
+  "kunde_name",
+  "auftrag",
+  "art",
+  "stichprobe",
+  "pruefer",
+  "datum",
+  "spalten",
+  "pruefmittel",
+  "status",
+  "ergebnis",
+  "abgeschlossen_von",
+  "abgeschlossen_am",
+  "stand",
+  "fassung",
+  "vorgaenger",
+  "bemerkung",
+  "werte"
+ ],
+ "fields": [
+  {
+   "fieldname": "fertigungsbauteil",
+   "fieldtype": "Link",
+   "label": "Fertigungsbauteil",
+   "options": "Fertigungsbauteil",
+   "reqd": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "pruefplan",
+   "fieldtype": "Link",
+   "label": "Prüfplan",
+   "options": "Pruefplan",
+   "reqd": 1
+  },
+  {
+   "fieldname": "bauteil",
+   "fieldtype": "Link",
+   "label": "Bauteil",
+   "options": "Bauteil"
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Data",
+   "label": "Revision"
+  },
+  {
+   "fieldname": "teilenummer",
+   "fieldtype": "Data",
+   "label": "Teilenummer",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "kunde",
+   "fieldtype": "Link",
+   "label": "Kunde",
+   "options": "Kunde",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "kunde_name",
+   "fieldtype": "Data",
+   "label": "Kundenname"
+  },
+  {
+   "fieldname": "auftrag",
+   "fieldtype": "Link",
+   "label": "Auftrag",
+   "options": "Auftrag"
+  },
+  {
+   "fieldname": "art",
+   "fieldtype": "Select",
+   "label": "Art",
+   "options": "Endprüfung\nErstmuster\nZwischenprüfung",
+   "default": "Endprüfung"
+  },
+  {
+   "fieldname": "stichprobe",
+   "fieldtype": "Check",
+   "label": "Stichprobe",
+   "description": "Nicht jedes Teil gemessen"
+  },
+  {
+   "fieldname": "pruefer",
+   "fieldtype": "Data",
+   "label": "Prüfer"
+  },
+  {
+   "fieldname": "datum",
+   "fieldtype": "Date",
+   "label": "Datum"
+  },
+  {
+   "fieldname": "spalten",
+   "fieldtype": "JSON",
+   "label": "Spalten (Seriennummern / Teile)"
+  },
+  {
+   "fieldname": "pruefmittel",
+   "fieldtype": "JSON",
+   "label": "Prüfmittel je Merkmal"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Offen\nAbgeschlossen\nErsetzt",
+   "default": "Offen",
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "ergebnis",
+   "fieldtype": "Select",
+   "label": "Ergebnis",
+   "options": "offen\ni.O.\nn.i.O.",
+   "default": "offen",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "abgeschlossen_von",
+   "fieldtype": "Data",
+   "label": "Abgeschlossen von"
+  },
+  {
+   "fieldname": "abgeschlossen_am",
+   "fieldtype": "Datetime",
+   "label": "Abgeschlossen am"
+  },
+  {
+   "fieldname": "stand",
+   "fieldtype": "JSON",
+   "label": "Eingefrorener Prüfplan",
+   "description": "Merkmale und Toleranzen beim Abschluss"
+  },
+  {
+   "fieldname": "fassung",
+   "fieldtype": "Int",
+   "label": "Fassung",
+   "default": "1"
+  },
+  {
+   "fieldname": "vorgaenger",
+   "fieldtype": "Link",
+   "label": "Vorgänger",
+   "options": "Prueflauf"
+  },
+  {
+   "fieldname": "bemerkung",
+   "fieldtype": "Small Text",
+   "label": "Bemerkung"
+  },
+  {
+   "fieldname": "werte",
+   "fieldtype": "Table",
+   "label": "Messwerte",
+   "options": "Messwert"
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-04 15:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Prueflauf",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "delete": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "PL-.#####",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 1,
+ "title_field": "teilenummer",
+ "search_fields": "fertigungsbauteil,teilenummer,kunde"
+}

@@ -9,7 +9,7 @@ export { pdfjs };
 
 // Text der ersten Seite einer Zeichnung mit Lage (für die Erkennung der Schriftfeld-Angaben)
 export async function zeichnungLesen(url) {
-  const aufgabe = pdfjs.getDocument({ url, withCredentials: true });
+  const aufgabe = pdfjs.getDocument({ isEvalSupported: false, url, withCredentials: true });
   try {
     const doc = await aufgabe.promise;
     const page = await doc.getPage(1);

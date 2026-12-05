@@ -29,11 +29,11 @@ export async function pdfLaden(url) {
   const r = await fetch(url, { credentials: 'same-origin' });
   if (!r.ok) throw new Error(`Die Zeichnung ließ sich nicht laden (${r.status}).`);
   const bytes = new Uint8Array(await r.arrayBuffer());
-  const doc = await pdfjs.getDocument({ data: bytes.slice() }).promise;
+  const doc = await pdfjs.getDocument({ isEvalSupported: false, data: bytes.slice() }).promise;
   return { bytes, doc, sha: await sha256Hex(bytes) };
 }
 
-export const pdfOeffnen = (bytes) => pdfjs.getDocument({ data: new Uint8Array(bytes) }).promise;
+export const pdfOeffnen = (bytes) => pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(bytes) }).promise;
 
 // Regeln für die Erkennung: Regelsatz (Standard + Kunde) und die Begriffe aus den Stammdaten des Kunden als Stichwörter
 export function regelnMitKunde(antwort) {
