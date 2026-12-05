@@ -4,6 +4,7 @@
 // verschiedener Lieferanten (gleicher Werkstoff, gleiche Form und Maße) werden zu einer Position zusammengefasst. Daraus
 // entsteht ein Vorgang mit einer Lieferantenanfrage je Lieferant, mit den Preisen aus dem PDF und den PDFs als Anhang,
 // danach öffnet sich der Angebotsvergleich.
+import { mitZip } from '../lib/zipUi.js';
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
 import { X, FileUp, FileText, Loader, Trash2, CheckCircle2, AlertTriangle, Scale, Truck, ChevronDown } from '@lucide/vue';
@@ -46,7 +47,7 @@ async function vorlageFuer(id) {
 }
 
 async function dateienDazu(files) {
-  for (const file of [...files].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')) {
+  for (const file of [...(await mitZip([...files], ['pdf']))].filter((f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf')) {
     liest.value++;
     try {
       const seiten = await seitenAus(file);
@@ -170,7 +171,7 @@ async function anlegen() {
             <label class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-5 text-sm text-mute hover:border-accent/50 hover:text-ink">
               <Loader v-if="liest" :size="17" class="animate-spin" /><FileUp v-else :size="17" />
               {{ liest ? 'PDFs werden gelesen …' : angebote.length ? 'Weitere Angebots-PDFs hinzufügen' : 'Angebots-PDFs wählen oder hierher ziehen (mehrere auf einmal)' }}
-              <input type="file" accept="application/pdf,.pdf" multiple class="hidden" @change="gewaehlt" />
+              <input type="file" accept="application/pdf,.pdf,.zip" multiple class="hidden" @change="gewaehlt" />
             </label>
 
             <!-- je Angebot: Lieferant und Erkanntes -->

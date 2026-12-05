@@ -106,6 +106,8 @@ DOCTYPES = [
         Data("telefon", "Telefon", description="Erste Nummer der Liste, für Anzeigen und E-Rechnung"),
         Json("telefonnummern", "Telefonnummern", description="Liste [{art, nummer}], z. B. Arbeit, Mobil"),
         Check("ist_rechnungskontakt", "Rechnungskontakt"),
+        Data("bereich", "Bereich", in_list_view=1, description="Einkauf, Konstruktion, QS oder ein eigener Bereich des Kunden"),
+        Data("abteilung", "Abteilung"),
     ]),
     dict(name="Lieferant Kontakt", istable=1, fields=[
         Select("anrede", ["", "Herr", "Frau"], "Anrede"),
@@ -222,6 +224,7 @@ DOCTYPES = [
         Section("sb_adressen", "Adressen und Kontakte"),
         Table("adressen", "Kunde Adresse", "Adressen"),
         Table("kontakte", "Kunde Kontakt", "Kontakte"),
+        Json("kontakt_bereiche", "Bereiche der Ansprechpartner", description="Eigene Bereiche (Reiter) dieses Kunden, zusätzlich zu Einkauf, Konstruktion, QS"),
         Section("sb_zeichnung", "Zeichnungen"),
         Json("zeichnungsvorlage", "Zeichnungsvorlage", read_only=1, description="Angelernte Regeln, wo auf den Zeichnungen dieses Kunden Teilenummer, Werkstoff usw. stehen"),
         Json("bestellvorlage", "Bestellvorlage (PDF)", read_only=1, description="Angelernte Spalten und Kopfangaben der Bestell-PDFs dieses Kunden"),

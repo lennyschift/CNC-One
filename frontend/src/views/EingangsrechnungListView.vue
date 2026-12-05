@@ -1,6 +1,7 @@
 <script setup>
 // Eingangsrechnungen (Rechnungen der Lieferanten): aus dem Posteingang (E-Rechnungen von selbst) oder hochgeladen.
 // Prüfen, als bezahlt markieren; Zahlung und DATEV folgen mit dem Steuerberater.
+import { mitZip } from '../lib/zipUi.js';
 import { ref, computed, onMounted, watch } from 'vue';
 import { Search, Upload, Receipt, FileCode2, FileText, AlertTriangle } from '@lucide/vue';
 import RechnungNav from '../components/RechnungNav.vue';
@@ -53,7 +54,7 @@ const laedt = ref(false);
 const fortschritt = ref('');
 const ERLAUBT = /\.(pdf|xml)$/i;
 async function dateienEinlesen(files) {
-  const liste_ = Array.from(files || []);
+  const liste_ = await mitZip(Array.from(files || []), ['pdf', 'xml']);
   const passend = liste_.filter((f) => ERLAUBT.test(f.name));
   if (passend.length < liste_.length) ui.toast(`${liste_.length - passend.length} Datei(en) übersprungen – nur PDF und XML`, 'warn');
   if (!passend.length || laedt.value) return;
@@ -100,7 +101,7 @@ watch(() => ui.abgelegt, (x) => {
       <div v-if="faellig.length" class="rounded-2xl bg-accent-soft px-4 py-2.5 text-accent"><div class="label !text-accent">Fällig</div><div class="text-xl font-semibold tnum">{{ eur(summe(faellig)) }}</div><div class="text-[11px]">{{ faellig.length }} Rechnung{{ faellig.length === 1 ? '' : 'en' }}</div></div>
       <label class="btn btn-primary ml-auto cursor-pointer" :class="laedt ? 'pointer-events-none opacity-60' : ''" title="PDF- oder XML-Rechnungen hochladen oder einfach hierher ziehen (ZUGFeRD und XRechnung werden gelesen)">
         <Upload :size="16" /> {{ laedt ? `Wird gelesen … ${fortschritt}` : 'Rechnungen hochladen' }}
-        <input type="file" multiple accept=".pdf,.xml,application/pdf,application/xml,text/xml" class="hidden" @change="dateienEinlesen($event.target.files); $event.target.value = ''" />
+        <input type="file" multiple accept=".pdf,.xml,.zip,application/pdf,application/xml,text/xml" class="hidden" @change="dateienEinlesen($event.target.files); $event.target.value = ''" />
       </label>
     </div>
     <div class="mb-5 flex flex-wrap items-center gap-3">

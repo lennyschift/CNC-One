@@ -5,8 +5,9 @@
 // Position das Bauteil und frühere Angebote/Aufträge (api/bestellung.vorschlag). Wiederholteile übernehmen Kalkulation,
 // Rohmaterial und Arbeitsgänge aus dem gewählten Angebot; Teile, die schon vor CNC One gefertigt wurden, bekommen hier
 // ihren Haken. Danach entsteht ein Workbench-Entwurf mit dem Preis der Bestellung, aus dem direkt der Auftrag wird.
+import { mitZip } from '../lib/zipUi.js';
 import { ref, computed } from 'vue';
-import { X, FileUp, Loader, AlertTriangle, FileText, Box, CheckCircle2, History, Sparkles, PackageCheck, ShoppingCart, Trash2 } from '@lucide/vue';
+import { X, FileUp, Loader, AlertTriangle, FileText, Box, CheckCircle2, History, Sparkles, PackageCheck, ShoppingCart, Trash2, ScanText } from '@lucide/vue';
 import PartImage from './PartImage.vue';
 import BestellnrFeld from './BestellnrFeld.vue';
 import CustomerCombobox from './CustomerCombobox.vue';
@@ -44,29 +45,55 @@ async function seitenAus(file) {
   return s;
 }
 
+// Dateien erst sammeln (auch nacheinander, auch ZIP); gelesen wird erst mit „Einlesen“. Ist die Bestellung schon gelesen,
+// kommen weitere Zeichnungen und Modelle gleich an ihre Position.
+const wahl = ref(-1); // welche gesammelte Datei die Bestellung ist (-1: beim Einlesen suchen)
+const gleich = (a, b) => a.name === b.name && a.size === b.size;
 async function dazu(files) {
-  const neu = [...files].filter((f) => f.size > 0);
-  if (!neu.length) return;
+  const neu = (await mitZip([...files], ['pdf', 'step', 'stp'])).filter((f) => f.size > 0);
+  for (const f of neu) {
+    if ((bestellPdf.value && gleich(bestellPdf.value, f)) || dateien.value.some((d) => gleich(d.file, f))) continue;
+    dateien.value.push({ file: f, art: dateiArt(f.name), pos: -1 });
+  }
+  if (bestellPdf.value) zuordnen();
+  else if (wahl.value < 0 || wahl.value >= dateien.value.length) wahl.value = vermutung();
+}
+function vermutung() {
+  const pdfs = dateien.value.map((d, i) => ({ d, i })).filter(({ d }) => d.art === 'Zeichnung');
+  if (pdfs.length === 1) return pdfs[0].i;
+  return pdfs.find(({ d }) => /bestell|order|purchase|po|einkauf/i.test(d.file.name))?.i ?? -1;
+}
+function wegAusSammlung(i) {
+  dateien.value.splice(i, 1);
+  wahl.value = vermutung();
+}
+const pdfsGesammelt = computed(() => dateien.value.filter((d) => d.art === 'Zeichnung').length);
+async function einlesen() {
   liest.value = true;
   fehler.value = '';
   try {
-    // ohne Bestellung: unter den neuen PDFs die mit der Positionstabelle suchen
-    if (!bestellPdf.value) {
-      const pdfs = neu.filter((f) => dateiArt(f.name) === 'Zeichnung');
+    let i = wahl.value;
+    let s = null;
+    if (i < 0) {
+      // unter den PDFs die mit der Positionstabelle suchen
+      const pdfs = dateien.value.map((d, j) => ({ d, j })).filter(({ d }) => d.art === 'Zeichnung');
       const lesungen = [];
-      for (const f of pdfs) {
-        try { const s = await seitenAus(f); lesungen.push({ name: f.name, f, s, r: bestellungLesen(s) }); } catch { lesungen.push({ name: f.name, f, r: null }); }
+      for (const { d } of pdfs) {
+        try { const x = await seitenAus(d.file); lesungen.push({ name: d.file.name, s: x, r: bestellungLesen(x) }); } catch { lesungen.push({ name: d.file.name, r: null }); }
       }
-      const i = bestellungFinden(lesungen);
-      if (i >= 0) {
-        bestellPdf.value = lesungen[i].f;
-        seiten.value = lesungen[i].s;
-        await lesen();
-      }
+      const k = bestellungFinden(lesungen);
+      if (k < 0) { fehler.value = 'Unter den Dateien ist keine Bestellung mit Positionstabelle zu erkennen. Bitte markieren, welche Datei die Bestellung ist.'; return; }
+      i = pdfs[k].j;
+      s = lesungen[k].s;
     }
-    for (const f of neu) if (f !== bestellPdf.value && !dateien.value.some((d) => d.file.name === f.name && d.file.size === f.size)) dateien.value.push({ file: f, art: dateiArt(f.name), pos: -1 });
+    const [d] = dateien.value.splice(i, 1);
+    wahl.value = -1;
+    bestellPdf.value = d.file;
+    seiten.value = s ?? (await seitenAus(d.file));
+    await lesen();
     zuordnen();
-    if (!bestellPdf.value) fehler.value = 'Unter den Dateien ist keine Bestellung mit Positionstabelle. Bitte das Bestell-PDF dazulegen.';
+  } catch (e) {
+    fehler.value = `Die Bestellung ließ sich nicht lesen: ${e.message}`;
   } finally {
     liest.value = false;
   }
@@ -157,9 +184,24 @@ const de = (iso) => (iso ? new Date(`${iso}T00:00:00`).toLocaleDateString('de-DE
           <div class="min-h-0 flex-1 space-y-4 overflow-auto p-5">
             <label class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-5 text-sm text-mute hover:border-accent/50 hover:text-ink">
               <Loader v-if="liest" :size="17" class="animate-spin" /><FileUp v-else :size="17" />
-              {{ liest ? 'Wird gelesen …' : bestellPdf ? 'Weitere Zeichnungen oder Modelle hinzufügen' : 'Bestell-PDF mit Zeichnungen und STEP-Dateien wählen oder hierher ziehen (alles auf einmal)' }}
-              <input type="file" multiple accept=".pdf,.step,.stp,application/pdf" class="hidden" @change="gewaehlt" />
+              {{ liest ? 'Wird gelesen …' : bestellPdf ? 'Weitere Zeichnungen oder Modelle hinzufügen' : 'Bestell-PDF, Zeichnungen und STEP-Dateien wählen oder hierher ziehen (auch nacheinander, auch ZIP)' }}
+              <input type="file" multiple accept=".pdf,.step,.stp,.zip,application/pdf" class="hidden" @change="gewaehlt" />
             </label>
+            <div v-if="!bestellPdf && dateien.length" class="space-y-1.5">
+              <div v-for="(d, i) in dateien" :key="d.file.name + d.file.size" class="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm" :class="wahl === i ? 'border-accent bg-accent-soft/40' : 'border-line'">
+                <FileText v-if="d.art === 'Zeichnung'" :size="15" class="shrink-0 text-accent" /><Box v-else :size="15" class="shrink-0 text-accent" />
+                <span class="min-w-0 flex-1 break-all">{{ d.file.name }}<span v-if="d.file.ausZip" class="text-xs text-mute"> · aus {{ d.file.ausZip }}</span></span>
+                <label v-if="d.art === 'Zeichnung'" class="flex cursor-pointer items-center gap-1.5 text-xs" :class="wahl === i ? 'font-medium text-accent' : 'text-mute'">
+                  <input type="radio" name="bestellung-import" :checked="wahl === i" class="accent-[var(--accent)]" @change="wahl = i" /> ist die Bestellung
+                </label>
+                <span v-else class="text-xs text-mute">3D-Modell</span>
+                <button type="button" class="text-mute hover:text-warn" title="Wieder entfernen" @click="wegAusSammlung(i)"><X :size="14" /></button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <span class="text-xs text-mute">{{ wahl >= 0 ? 'Die übrigen PDFs gelten als Zeichnungen.' : 'Welche Datei die Bestellung ist, wird beim Einlesen gesucht.' }} Weitere Dateien einfach dazulegen.</span>
+                <button type="button" class="btn btn-primary ml-auto" :disabled="!pdfsGesammelt || liest" @click="einlesen"><Loader v-if="liest" :size="15" class="animate-spin" /><ScanText v-else :size="15" /> Einlesen</button>
+              </div>
+            </div>
             <p v-if="fehler" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm"><AlertTriangle :size="16" class="mt-0.5 shrink-0 text-warn" /> {{ fehler }}</p>
 
             <template v-if="bestellPdf">

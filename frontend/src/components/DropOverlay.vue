@@ -9,9 +9,12 @@ const aktiv = ref(false);
 let zaehler = 0;
 
 const hatDateien = (e) => Array.from(e.dataTransfer?.types ?? []).includes('Files');
+// Über einem offenen Dialog (Vollbild-Ebene) gehören Dateien nie in die Workbench: der Dialog nimmt sie selbst an oder
+// gar nicht. Sonst landete z. B. beim Bestell-Import eine Datei im gerade offenen Angebot.
+const imDialog = (e) => !!e.target?.closest?.('.fixed.inset-0, [role="dialog"]');
 
 useEventListener(window, 'dragenter', (e) => {
-  if (!hatDateien(e)) return;
+  if (!hatDateien(e) || imDialog(e)) return;
   zaehler++;
   aktiv.value = true;
 });
@@ -28,6 +31,7 @@ useEventListener(window, 'drop', (e) => {
   e.preventDefault();
   zaehler = 0;
   aktiv.value = false;
+  if (imDialog(e)) return;
   const files = Array.from(e.dataTransfer.files);
   if (files.length) emit('dateien', files);
 });

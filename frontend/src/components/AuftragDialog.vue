@@ -1,5 +1,6 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue';
+import { mitZip } from '../lib/zipUi.js';
 import { X, AlertTriangle, ShoppingCart, ChevronDown, Workflow, Truck, Hash, FileUp, Loader, CheckCircle2 } from '@lucide/vue';
 import BestellungDialog from './BestellungDialog.vue';
 import { pdfjs } from '../lib/pdf.js';
@@ -95,6 +96,7 @@ function passendeBestellposition(p, positionen) {
     ?? positionen.find((x) => zn && zn.length > 4 && norm(x.text).includes(zn)) ?? null;
 }
 async function bestellungGewaehlt(f) {
+  if (f && /\.zip$/i.test(f.name)) f = (await mitZip([f], ['pdf']))[0];
   if (!f) return;
   if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { ui.toast('Bitte eine PDF-Datei wählen.', 'warn'); return; }
   bestellPdf.value = f;
@@ -196,7 +198,7 @@ async function anlegen() {
               <label class="btn cursor-pointer" title="Mengen, Termine und Bestellnummer aus dem PDF übernehmen; nach dem Anlegen wird die Bestellung mit dem Auftrag abgeglichen"
                 @dragover.prevent @drop.prevent.stop="bestellungGewaehlt($event.dataTransfer?.files?.[0])">
                 <Loader v-if="liest" :size="15" class="animate-spin" /><FileUp v-else :size="15" /> {{ bestellPdf ? bestellPdf.name : 'Bestellung des Kunden (PDF)' }}
-                <input type="file" accept="application/pdf,.pdf" class="hidden" @change="bestellungGewaehlt($event.target.files[0]); $event.target.value = ''" />
+                <input type="file" accept="application/pdf,.pdf,.zip" class="hidden" @change="bestellungGewaehlt($event.target.files[0]); $event.target.value = ''" />
               </label>
             </div>
             <p v-if="bestellPdf && !liest" class="text-xs text-mute">Nach „Auftrag anlegen“ öffnet sich der Abgleich: links die Bestellung, rechts die erkannten Werte gegen den Auftrag.</p>

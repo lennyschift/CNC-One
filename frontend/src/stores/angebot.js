@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia';
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, computed, watch, nextTick, markRaw } from 'vue';
 import { berechne, summe } from '../lib/calc.js';
 import { uid } from '../lib/format.js';
 import { eur } from '../lib/format.js';
@@ -254,7 +254,8 @@ export const useAngebot = defineStore('angebot', () => {
     if (!kunde || kunde === vorher || unterdrueckt) return;
     const offen = teile.value.filter((t) => erkennungen.value[t.id]?.stand === 'fertig' && erkennungen.value[t.id].vorlage?.kundeId !== kunde);
     if (!offen.length) return;
-    const mitVorlage = !!(await vorlageHolen(kunde));
+    const { regelnHolen } = await import('../lib/feldregeln/laden');
+    const mitVorlage = !!(await regelnHolen(kunde).catch(() => ({ kunde: [] }))).kunde.length;
     for (const t of offen) {
       const e = erkennungen.value[t.id];
       const datei = t.dateien.find((d) => d.url === e?.datei);
@@ -408,13 +409,17 @@ export const useAngebot = defineStore('angebot', () => {
   // Bauteil, das fehlende Gegenstück eines schon vorhandenen Bauteils kommt dorthin.
   async function dateienHinzufuegen(files, zielTeil = null) {
     if (gesperrt()) return null;
+    // ZIPs (Kunden schicken Zeichnungen und Modelle oft gepackt) gleich auspacken
+    const { mitZip } = await import('../lib/zipUi.js');
+    files = await mitZip(files, ['pdf', 'step', 'stp', 'tif', 'tiff']);
+    if (!files.length) return null;
     const auftraege = [];
     if (zielTeil) {
       for (const f of files) auftraege.push({ teil: zielTeil, datei: f });
     } else {
       const { gruppieren } = await import('../lib/zuordnung.js');
       const vorhandene = teile.value.map((t) => ({ id: t.id, name: t.name, dateien: t.dateien }));
-      const gruppen = gruppieren(files.map((f) => ({ name: istTif(f.name) ? f.name.replace(/\.tiff?$/i, '.pdf') : f.name, art: istTif(f.name) ? 'Zeichnung' : dateiArt(f.name), paket: 'ablage', datei: f })), { vorhandene });
+      const gruppen = gruppieren(files.map((f) => ({ name: istTif(f.name) ? f.name.replace(/\.tiff?$/i, '.pdf') : f.name, art: istTif(f.name) ? 'Zeichnung' : dateiArt(f.name), ordner: f.ordner ?? '', paket: f.ausZip ? `${f.ausZip}/${f.ordner ?? ''}` : 'ablage', datei: f })), { vorhandene });
       let neu = 0;
       for (const g of gruppen) {
         // über das reaktive Array holen, sonst bemerkt das Speichern die hochgeladenen Dateien nicht
@@ -634,16 +639,10 @@ export const useAngebot = defineStore('angebot', () => {
     ui.toast(`${neueTeile.length} Position${neueTeile.length === 1 ? '' : 'en'} aus Bestellung ${bestellung?.nr ?? ''} übernommen`, 'ok');
   }
 
-  // Schriftfeld-Angaben aus der Zeichnung lesen und vorhandene Bauteile dazu suchen. Übernommen wird erst nach Bestätigung.
-  async function vorlageHolen(kunde) {
-    try {
-      const v = await call('cnc_one.api.zeichnung.vorlage', { kunde });
-      return Object.keys(v?.felder ?? {}).length ? v : null;
-    } catch { return null; }
-  }
-
+  // ---- Zeichnungserkennung nach Feldregeln (lib/feldregeln): Regeln des Kunden, dann Standard, zuletzt der Dateiname.
+  // Übernommen wird erst nach Bestätigung in der Maske; angelernt wird im Erkennungs-Dialog (ErkennungDialog.vue).
   // Sichere Angaben aus dem Schriftfeld gleich eintragen, wenn die Position sie noch nicht aus Tabelle, Bestand oder von
-  // Hand hat. Ein Wert nur aus dem Dateinamen wird vom Schriftfeld ersetzt (stimmen beide überein, gilt er als bestätigt).
+  // Hand hat. Ein Wert nur aus dem Dateinamen wird vom Schriftfeld ersetzt.
   function ausZeichnung(teil, felder) {
     const sicher = (f) => (f && f.sicherheit === 'hoch' ? String(f.wert ?? '').trim() : '');
     const offen = !teil.teilenummer || teil.nummerQuelle === 'Dateiname';
@@ -659,30 +658,39 @@ export const useAngebot = defineStore('angebot', () => {
     if (znr && !teil.zeichnungsnr) teil.zeichnungsnr = znr;
     const rev = sicher(felder.revision);
     if (rev && !teil.revision) teil.revision = rev;
-    // Oberfläche, Wärmebehandlung, Toleranz, Konstrukteur: zur Information am Bauteil, nur wenn noch leer
-    for (const k of ['oberflaeche', 'waermebehandlung', 'toleranz', 'konstrukteur']) {
+    const datum = datumAusText(sicher(felder.zeichnungsdatum));
+    if (datum && !teil.zeichnungsdatum) teil.zeichnungsdatum = datum;
+    // Oberfläche, Wärmebehandlung, Toleranz, Gewicht, Konstrukteur: zur Information am Bauteil, nur wenn noch leer
+    for (const k of ['oberflaeche', 'waermebehandlung', 'toleranz', 'gewicht', 'konstrukteur']) {
       const w = sicher(felder[k]);
       if (w && !teil.zeichnungsAngaben?.[k]) teil.zeichnungsAngaben = { ...(teil.zeichnungsAngaben ?? {}), [k]: w };
     }
   }
+  let datumAusText = () => '';
 
   async function erkennenFuer(teil, datei) {
     if (gesperrt()) return null;
     erkennungen.value[teil.id] = { stand: 'laeuft', datei: datei.url };
     try {
-      const [{ zeichnungLesen }, { erkennen, kundeFinden }] = await Promise.all([import('../lib/pdf.js'), import('../lib/erkennung.js')]);
-      const seite = await zeichnungLesen(datei.url);
-      // Angelernte Regeln des Kunden gehen vor. Ist noch kein Kunde gewählt, zählt der Kunde aus dem Schriftfeld.
+      const [{ seiteLaden, regelsaetze }, { felderErkennen }, { kundeFinden }, { datumAus }] = await Promise.all([
+        import('../lib/feldregeln/laden'), import('../lib/feldregeln/erkennen'), import('../lib/erkennung.js'), import('../lib/mailtabelle.js'),
+      ]);
+      datumAusText = datumAus;
+      const seite = markRaw(await seiteLaden(datei.url));
+      // Regeln des Kunden gehen vor. Ist noch kein Kunde gewählt, zählt der Kunde aus dem Schriftfeld.
       let kundeId = kopf.value.kundeId;
-      let vorlage = kundeId ? await vorlageHolen(kundeId) : null;
-      let r = erkennen(seite, datei.name, vorlage);
+      let saetze = await regelsaetze(kundeId);
+      let r = felderErkennen(seite, saetze, datei.name);
       if (!kundeId && r.felder.kunde) {
         const k = kundeFinden(r.felder.kunde.wert, await repo.kunden.liste());
-        vorlage = k ? await vorlageHolen(k.id) : null;
-        if (vorlage) { kundeId = k.id; r = erkennen(seite, datei.name, vorlage); }
+        if (k) {
+          const eigene = await regelsaetze(k.id);
+          if (eigene[0].regeln.length) { kundeId = k.id; saetze = eigene; r = felderErkennen(seite, saetze, datei.name); }
+        }
       }
-      const kunden = vorlage ? await repo.kunden.liste() : [];
-      const vorlageInfo = vorlage ? { kundeId, kundeName: kunden.find((k) => k.id === kundeId)?.name ?? kundeId, anzahl: Object.values(vorlage.felder).flat().length } : null;
+      const anzahl = saetze[0].regeln.length;
+      const kunden = anzahl ? await repo.kunden.liste() : [];
+      const vorlageInfo = anzahl ? { kundeId, kundeName: kunden.find((k) => k.id === kundeId)?.name ?? kundeId, anzahl } : null;
       ausZeichnung(teil, r.felder);
       let passende = [];
       if (teil.teilenummer || r.felder.teilenummer || r.felder.zeichnungsnr) {
@@ -691,69 +699,47 @@ export const useAngebot = defineStore('angebot', () => {
         } catch { /* ohne Vorschläge weiter */ }
       }
       const automatisch = await bestandAutomatisch(teil, passende);
-      erkennungen.value[teil.id] = { stand: 'fertig', datei: datei.url, seite, ...r, passende, vorlage: vorlageInfo, vorlageFelder: vorlage?.felder ?? null, gelernt: {}, automatisch };
+      erkennungen.value[teil.id] = { stand: 'fertig', datei: datei.url, dateiName: datei.name, seite, ...r, passende, vorlage: vorlageInfo, automatisch };
     } catch (e) {
       erkennungen.value[teil.id] = { stand: 'fehler', datei: datei.url, fehler: e.message };
     }
   }
 
-  // Klick in die Zeichnung beim Anlernen: Textstück an der Stelle suchen, als Wert setzen und die Lernregel vormerken
-  async function anlernPunkt(teil, x, y) {
-    const e = erkennungen.value[teil.id];
-    const feld = anlernen.value?.teilId === teil.id ? anlernen.value.feld : null;
-    if (!feld || !e?.seite) return;
-    const { elementBei, lernregel, regelnAus } = await import('../lib/erkennung.js');
-    const el = elementBei(e.seite, x, y);
-    if (!el) { ui.toast('Dort steht kein lesbarer Text. Bitte genau auf den Wert klicken.', 'warn'); return; }
-    const regel = lernregel(e.seite, el);
-    erkennungen.value[teil.id] = {
-      ...e,
-      felder: { ...e.felder, [feld]: { wert: regel.wert, sicherheit: 'hoch', quelle: 'Angelernt', lage: regel.lage } },
-      gelernt: { ...e.gelernt, [feld]: regelnAus(regel) },
-    };
-    anlernen.value = null;
-    markierung.value = { teilId: teil.id, lage: regel.lage };
+  // Erkennungs-Dialog (ansehen, anlernen, Regeln bearbeiten) für die Zeichnung eines Bauteils: { teilId, url, name, feld }
+  const erkennungDialog = ref(null);
+  function erkennungOeffnen(teil, feld = '', datei = null) {
+    const z = datei ?? teil.dateien.find((d) => d.url === erkennungen.value[teil.id]?.datei) ?? hauptZeichnung(teil.dateien);
+    if (!z) { ui.toast('Das Bauteil hat keine Zeichnung.', 'warn'); return; }
+    erkennungDialog.value = { teilId: teil.id, url: z.url, name: z.name, feld };
+  }
+  // Nach geänderten Regeln: die Zeichnung neu erkennen
+  function erkennungNeu(teilId) {
+    const teil = teile.value.find((t) => t.id === teilId);
+    const url = erkennungDialog.value?.url;
+    const z = teil?.dateien.find((d) => d.url === url) ?? (teil ? hauptZeichnung(teil.dateien) : null);
+    if (teil && z) erkennenFuer(teil, z);
   }
 
-  // Bestätigte Angaben übernehmen: { name, teilenummer, zeichnungsnr, revision, material: { name, preisKg }, kundeId }.
-  // `lernen` sind die angelernten oder korrigierten Angaben { feld: { regeln, wert } }. Sie werden mit den bisherigen Regeln
-  // des Kunden zusammengeführt (neue vorne, auf dieser Zeichnung widerlegte fallen weg) und beim Kunden gespeichert.
-  async function erkennungUebernehmen(teil, werte, lernen = {}) {
-    const e = erkennungen.value[teil.id];
-    for (const k of ['name', 'teilenummer', 'zeichnungsnr', 'revision']) if (werte[k] !== undefined) teil[k] = werte[k];
+  // Konstrukteur von der Zeichnung als Ansprechpartner „Konstruktion“ beim Kunden (vorhandene Person: nur ergänzen)
+  async function konstrukteurEintragen(name, telefon = '', abteilung = '') {
+    const kunde = kopf.value.kundeId;
+    if (!kunde || !name) return;
+    try {
+      const r = await call('cnc_one.api.stammdaten.kontakt_aus_zeichnung', { kunde, name, telefon, abteilung });
+      if (r.neu) ui.toast(`${r.name} als Ansprechpartner Konstruktion beim Kunden eingetragen`, 'ok');
+      else if (r.ergaenzt.length) ui.toast(`${r.name}: ${r.ergaenzt.join(', ')} beim Kunden ergänzt`, 'ok');
+    } catch (e) { ui.toast(`Konstrukteur nicht eingetragen: ${e.message}`, 'warn'); }
+  }
+
+  async function erkennungUebernehmen(teil, werte) {
+    for (const k of ['name', 'teilenummer', 'zeichnungsnr', 'revision', 'zeichnungsdatum']) if (werte[k] !== undefined) teil[k] = werte[k];
     if (werte.teilenummer) teil.nummerQuelle = 'Zeichnung';
     if (werte.angaben) teil.zeichnungsAngaben = { ...(teil.zeichnungsAngaben ?? {}), ...werte.angaben };
     if (werte.material) { teil.material = werte.material.name; teil.materialPreisKg = werte.material.preisKg ?? teil.materialPreisKg; }
     if (werte.kundeId && !kopf.value.kundeId) kopf.value.kundeId = werte.kundeId;
     delete erkennungen.value[teil.id];
     markierung.value = null;
-    const anzahl = Object.keys(lernen).length;
-    const kunde = kopf.value.kundeId;
-    if (!anzahl) { ui.toast('Angaben aus der Zeichnung übernommen', 'ok'); return; }
-    if (!kunde) { ui.toast('Übernommen. Ohne Kunde ließ sich die Stelle nicht merken.', 'warn'); return; }
-    try {
-      const { regelnZusammenfuehren } = await import('../lib/erkennung.js');
-      const alte = e?.vorlage?.kundeId === kunde ? (e.vorlageFelder ?? {}) : ((await vorlageHolen(kunde))?.felder ?? {});
-      const felder = Object.fromEntries(Object.entries(lernen).map(([feld, { regeln, wert }]) => [feld, regelnZusammenfuehren(alte[feld], regeln, e?.seite, feld, wert)]));
-      await call('cnc_one.api.zeichnung.lernen', { kunde, felder });
-      ui.toast(`Übernommen und für den Kunden gemerkt: ${anzahl} Angabe${anzahl === 1 ? '' : 'n'}`, 'ok');
-    } catch (err) {
-      ui.toast(`Übernommen, aber nicht gemerkt: ${err.message}`, 'warn');
-    }
-  }
-
-  // Angelernte Regeln des Kunden löschen und die Zeichnung neu erkennen
-  async function vorlageVergessen(teil) {
-    const e = erkennungen.value[teil.id];
-    if (!e?.vorlage) return;
-    try {
-      await call('cnc_one.api.zeichnung.vergessen', { kunde: e.vorlage.kundeId });
-      ui.toast('Angelernte Regeln des Kunden gelöscht');
-      const datei = teil.dateien.find((d) => d.url === e.datei);
-      if (datei) erkennenFuer(teil, datei);
-    } catch (err) {
-      ui.toast(err.message, 'warn');
-    }
+    ui.toast('Angaben aus der Zeichnung übernommen', 'ok');
   }
 
   // Ein vorgeschlagenes Bestandsbauteil verwenden: Angaben und Arbeitsplan aus den Stammdaten, Kunde falls noch keiner gewählt
@@ -898,5 +884,5 @@ export const useAngebot = defineStore('angebot', () => {
     ui.toast('Beispiel-Bauteile eingefügt');
   }
 
-  return { nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, anlernPunkt, erkennungUebernehmen, vorlageVergessen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
+  return { nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
 });

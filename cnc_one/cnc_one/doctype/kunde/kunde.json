@@ -28,6 +28,7 @@
   "sb_adressen",
   "adressen",
   "kontakte",
+  "kontakt_bereiche",
   "sb_zeichnung",
   "zeichnungsvorlage",
   "bestellvorlage",
@@ -175,6 +176,12 @@
    "options": "Kunde Kontakt"
   },
   {
+   "fieldname": "kontakt_bereiche",
+   "fieldtype": "JSON",
+   "label": "Bereiche der Ansprechpartner",
+   "description": "Eigene Bereiche (Reiter) dieses Kunden, zusätzlich zu Einkauf, Konstruktion, QS"
+  },
+  {
    "fieldname": "sb_zeichnung",
    "fieldtype": "Section Break",
    "label": "Zeichnungen"
@@ -202,7 +209,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-04 09:00:00.000000",
+ "modified": "2026-12-06 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Kunde",

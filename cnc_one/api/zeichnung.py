@@ -14,7 +14,7 @@ from frappe.utils import now_datetime
 
 from cnc_one.api.stamm import nur_cnc, schreibweisen
 
-FELDER = ("teilenummer", "zeichnungsnr", "bezeichnung", "revision", "werkstoff", "oberflaeche", "toleranz", "waermebehandlung", "konstrukteur", "kunde")
+FELDER = ("teilenummer", "zeichnungsnr", "bezeichnung", "revision", "werkstoff", "oberflaeche", "toleranz", "waermebehandlung", "konstrukteur", "kunde", "zeichnungsdatum", "gewicht")
 RICHTUNGEN = ("auto", "selbe", "rechts", "unten")
 MAX_REGELN = 4  # je Feld; die erste passende Regel gilt
 
@@ -124,6 +124,138 @@ def vergessen(kunde, feld=None):
 	else:
 		v["felder"] = {}
 	return _speichern(kunde, v)
+
+
+# ----------------------------------------------------------------- Feldregeln (Erkennung wie beim Schwärzen)
+# Regelsatz je Kunde (Kunde.zeichnungsvorlage, Schlüssel "regeln") und ein Standard für alle (Systemvorgabe). Eine Regel:
+# { id, feld, art: "stichwort" | "bereich" | "muster", stichworte: [...], richtung: auto|selbe|rechts|unten,
+#   bereich: { ecke: ol|or|ul|ur, dx, dy, b, h } (mm), muster: text, aktiv }. Die Erkennung läuft im Browser
+# (frontend/src/lib/feldregeln); hier wird geprüft und gespeichert.
+REGEL_FELDER = ("teilenummer", "zeichnungsnr", "revision", "bezeichnung", "werkstoff", "oberflaeche", "waermebehandlung", "toleranz",
+	"zeichnungsdatum", "gewicht", "konstrukteur", "telefon", "abteilung", "kunde")
+ARTEN = ("stichwort", "bereich", "muster")
+MAX_FELDREGELN = 200
+STANDARD_SCHLUESSEL = "cnc_one_feldregeln_standard"
+REGEL_PFLEGE = ("CNC Admin", "System Manager")
+
+
+def _kurz(wert, laenge=80):
+	return " ".join(str(wert or "").split())[:laenge]
+
+
+def feldregel(r):
+	"""Eine Regel prüfen (oder None, wenn sie unbrauchbar ist)."""
+	if not isinstance(r, dict) or r.get("feld") not in REGEL_FELDER:
+		return None
+	art = r.get("art") if r.get("art") in ARTEN else "stichwort"
+	stichworte = []
+	for x in r.get("stichworte") or []:
+		t = _kurz(x)
+		if t and t.lower() not in [y.lower() for y in stichworte]:
+			stichworte.append(t)
+	regel = {
+		"id": _kurz(r.get("id"), 40) or frappe.generate_hash(length=10), "feld": r["feld"], "art": art, "stichworte": stichworte[:30],
+		"richtung": r.get("richtung") if r.get("richtung") in RICHTUNGEN else "auto", "aktiv": r.get("aktiv") is not False and r.get("aktiv") != 0,
+	}
+	if art == "stichwort" and not stichworte:
+		return None
+	if art == "bereich":
+		b = r.get("bereich") or {}
+		if b.get("ecke") not in ("ol", "or", "ul", "ur"):
+			return None
+		try:
+			regel["bereich"] = {"ecke": b["ecke"], "dx": round(max(-2000.0, min(2000.0, float(b["dx"]))), 2), "dy": round(max(-2000.0, min(2000.0, float(b["dy"]))), 2),
+				"b": round(max(0.5, min(2000.0, float(b["b"]))), 2), "h": round(max(0.5, min(2000.0, float(b["h"]))), 2)}
+		except (KeyError, TypeError, ValueError):
+			return None
+	if art == "muster":
+		m = _kurz(r.get("muster"), 200)
+		if not m:
+			return None
+		regel["muster"] = m
+	return regel
+
+
+def _feldregeln(liste):
+	if isinstance(liste, str):
+		liste = frappe.parse_json(liste)
+	out = [x for x in (feldregel(r) for r in (liste or [])) if x]
+	return out[:MAX_FELDREGELN]
+
+
+def _aus_alten(felder):
+	"""Früher angelernte Regeln ({ feld: [{stichwort, zelle|dx…}, {bereich}] }) in Feldregeln umschreiben."""
+	out = []
+	for feld, regeln in (felder or {}).items():
+		for r in regeln or []:
+			if r.get("stichwort"):
+				out.append({"feld": feld, "art": "stichwort", "stichworte": [r["stichwort"]], "richtung": r.get("zelle") if r.get("zelle") in RICHTUNGEN else "auto"})
+			elif (r.get("bereich") or {}).get("mm"):
+				out.append({"feld": feld, "art": "bereich", "bereich": r["bereich"]["mm"]})
+	return _feldregeln(out)
+
+
+def _kundenregeln(kunde):
+	v = _lesen(kunde)
+	if "regeln" in v:
+		return _feldregeln(v["regeln"])
+	return _aus_alten(v.get("felder"))
+
+
+@frappe.whitelist(methods=["POST"])
+def feldregeln(kunde=None):
+	"""Regeln der Zeichnungserkennung: die des Kunden (gehen vor) und der Standard (None = eingebauter Standard)."""
+	nur_cnc()
+	roh = frappe.defaults.get_global_default(STANDARD_SCHLUESSEL)
+	standard = _feldregeln(roh) if roh else None
+	if not kunde:
+		return {"kunde": [], "standard": standard}
+	_kunde(kunde)
+	return {"kunde": _kundenregeln(kunde), "standard": standard}
+
+
+@frappe.whitelist(methods=["POST"])
+def feldregeln_speichern(kunde, regeln):
+	"""Regelsatz des Kunden ersetzen (Reihenfolge = Vorrang)."""
+	nur_cnc()
+	_kunde(kunde, schreiben=True)
+	v = _lesen(kunde)
+	v["regeln"] = _feldregeln(regeln)
+	v["felder"] = {}
+	_speichern(kunde, v)
+	return {"kunde": v["regeln"]}
+
+
+@frappe.whitelist(methods=["POST"])
+def feldregel_lernen(kunde, regel):
+	"""Angelernte Regel vorne in den Regelsatz des Kunden (eine gleiche wird ersetzt)."""
+	nur_cnc()
+	_kunde(kunde, schreiben=True)
+	if isinstance(regel, str):
+		regel = frappe.parse_json(regel)
+	r = feldregel(regel)
+	if not r:
+		frappe.throw(_("Die Regel ist ungültig."))
+	gleich = lambda a: {k: v for k, v in a.items() if k not in ("id", "aktiv")}  # noqa: E731
+	alte = [x for x in _kundenregeln(kunde) if gleich(x) != gleich(r)]
+	v = _lesen(kunde)
+	v["regeln"] = [r, *alte][:MAX_FELDREGELN]
+	v["felder"] = {}
+	_speichern(kunde, v)
+	return {"kunde": v["regeln"]}
+
+
+@frappe.whitelist(methods=["POST"])
+def standard_speichern(regeln=None, zuruecksetzen=0):
+	"""Standard-Regeln für alle Kunden ändern (oder auf den eingebauten Standard zurücksetzen)."""
+	nur_cnc()
+	frappe.only_for(REGEL_PFLEGE)
+	if int(zuruecksetzen or 0):
+		frappe.defaults.clear_default(STANDARD_SCHLUESSEL, parent="__default")
+		return {"standard": None}
+	liste = _feldregeln(regeln)
+	frappe.defaults.set_global_default(STANDARD_SCHLUESSEL, json.dumps(liste, ensure_ascii=False))
+	return {"standard": liste}
 
 
 # ----------------------------------------------------------------- Rohmaterial zu Werkstoffangaben

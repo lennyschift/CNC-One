@@ -268,6 +268,40 @@ class TestBestellung(IntegrationTestCase):
 		self.assertEqual(bestellung.vorlage(self.kunde), {})
 
 
+class TestBestellungDateien(IntegrationTestCase):
+	"""Zeichnungen und Modelle aus dem Bestell-Import kommen an die Bauteile der Auftragspositionen."""
+
+	def setUp(self):
+		from cnc_one.tests.dateischutz import dateien_vorher
+
+		self._dateien = dateien_vorher()
+		frappe.set_user("Administrator")
+		self.kunde = frappe.get_doc({"doctype": "Kunde", "kundenname": "ZZ Bestelldateien"}).insert().name
+
+	def tearDown(self):
+		from cnc_one.tests.dateischutz import eigene_dateien_loeschen
+
+		frappe.set_user("Administrator")
+		eigene_dateien_loeschen(self._dateien)
+		frappe.db.rollback()
+
+	def test_zeichnung_und_modell_ans_bauteil(self):
+		from cnc_one.tests.test_dateien import leeres_pdf
+
+		r = bestellung.auftrag_anlegen(self.kunde, [{"teilenummer": "ZZ-BD-1", "bezeichnung": "Welle", "menge": 3, "bestellpreis": 10}], "PO-BD")
+		key = r["positionen"][0]["key"]
+		hoch = lambda name, daten: frappe.get_doc({"doctype": "File", "file_name": name, "attached_to_doctype": "Auftrag", "attached_to_name": r["id"], "is_private": 1, "content": daten}).insert().file_url  # noqa: E731
+		z, m = hoch("ZZ-BD-1.pdf", leeres_pdf("zz-bd-1")), hoch("ZZ-BD-1.stp", b"ISO-10303-21; zz-bd")
+		self.assertEqual(bestellung.dateien_an_bauteile(r["id"], [{"key": key, "url": z, "art": "Zeichnung"}, {"key": key, "url": m, "art": "STEP"}, {"key": "gibtsnicht", "url": z, "art": "Zeichnung"}])["hinweise"], [])
+		b = frappe.get_doc("Bauteil", frappe.db.get_value("Auftragsposition", {"parent": r["id"], "position_key": key}, "bauteil"))
+		self.assertEqual((b.zeichnung, b.step_datei), (z, m))
+		self.assertTrue(frappe.db.exists("File", {"file_url": z, "attached_to_doctype": "Bauteil", "attached_to_name": b.name}))
+		# schon eine Zeichnung am Bauteil: bleibt, Hinweis
+		z2 = hoch("ZZ-BD-1 neu.pdf", leeres_pdf("zz-bd-2"))
+		self.assertEqual(len(bestellung.dateien_an_bauteile(r["id"], [{"key": key, "url": z2, "art": "Zeichnung"}])["hinweise"]), 1)
+		self.assertEqual(frappe.db.get_value("Bauteil", b.name, "zeichnung"), z)
+
+
 class TestHistorie(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")

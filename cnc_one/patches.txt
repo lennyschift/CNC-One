@@ -19,3 +19,4 @@ cnc_one.patches.v0_1.versand_vorlauf_setzen
 cnc_one.patches.v0_1.schwaerzen_standard_stichwoerter
 cnc_one.patches.v0_1.qs_standard_arten
 cnc_one.patches.v0_1.qs_mass_aufteilen
+cnc_one.patches.v0_1.kontakte_bereich_einkauf

@@ -4,8 +4,12 @@
 // koppeln und abgleichen. Gelesen wird im Browser (lib/bestellung.js), abgeglichen auf dem Server (api/bestellung.py).
 // Alles Erkannte lässt sich vor dem Anlegen ändern. Links steht das PDF, rechts was daraus gelesen wurde; alle Spalten
 // der Bestellung bleiben an der Auftragsposition gespeichert (bestellung).
+// Dateien werden erst GESAMMELT (Bestell-PDF, Zeichnungen, 3D-Modelle, auch ZIP, auch nacheinander) und erst mit „Einlesen“
+// gelesen. Zeichnungen und Modelle kommen beim Anlegen an die Bauteile der Positionen. Dateien, die irgendwo im Dialog
+// abgelegt werden, nimmt der Dialog selbst an (nie die Workbench dahinter).
+import { mitZip } from '../lib/zipUi.js';
 import { ref, computed, watch, onBeforeUnmount, defineAsyncComponent } from 'vue';
-import { X, FileUp, AlertTriangle, CheckCircle2, CircleHelp, ShoppingCart, Link2, Columns3, Save, Plus, Trash2, Hash } from '@lucide/vue';
+import { X, FileUp, AlertTriangle, CheckCircle2, CircleHelp, ShoppingCart, Link2, Columns3, Save, Plus, Trash2, Hash, FileText, Box, ScanText, Loader } from '@lucide/vue';
 import PartImage from './PartImage.vue';
 import BestellnrFeld from './BestellnrFeld.vue';
 import NumField from './NumField.vue';
@@ -15,6 +19,7 @@ import { call, hochladen } from '../data/api.js';
 import { pdfjs } from '../lib/pdf.js';
 import { textAusSeite } from '../lib/zeichnungText.js';
 import { bestellungLesen, positionenAus, zeilenAus, vorlageAus, ROLLEN } from '../lib/bestellung.js';
+import { bestellungFinden, dateienZuordnen } from '../lib/bestellimport.js';
 import { formatNr } from '../lib/serien.js';
 import { eur } from '../lib/format.js';
 import { useBelege } from '../stores/belege.js';
@@ -50,19 +55,77 @@ const pdfUrl = ref('');
 watch(pdf, (f) => { if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value); pdfUrl.value = f ? URL.createObjectURL(f) : ''; });
 onBeforeUnmount(() => { if (pdfUrl.value) URL.revokeObjectURL(pdfUrl.value); });
 
+// ------------------------------------------------------------------ Dateien sammeln
+const sammlung = ref([]); // vor dem Einlesen: [{ file, art: 'Zeichnung' (PDF) | 'STEP' }]
+const bestellWahl = ref(-1); // welche Datei der Sammlung die Bestellung ist (-1: beim Einlesen suchen)
+const zusatz = ref([]); // Zeichnungen und Modelle: [{ file, art, pos }] (pos = Index der Position oder -1)
+const artVon = (f) => (/\.(stp|step)$/i.test(f.name) ? 'STEP' : 'Zeichnung');
+const gleich = (a, b) => a.name === b.name && a.size === b.size;
+const kb = (n) => `${Math.max(1, Math.round((n || 0) / 1024))} KB`;
+async function dazu(files) {
+  const neu = (await mitZip([...files], ['pdf', 'step', 'stp'])).filter((f) => f.size > 0);
+  for (const f of neu) {
+    if (!/\.(pdf|stp|step)$/i.test(f.name) && f.type !== 'application/pdf') { ui.toast(`${f.name}: nur PDF und STEP (auch als ZIP)`, 'warn'); continue; }
+    if (sammlung.value.some((x) => gleich(x.file, f)) || zusatz.value.some((x) => gleich(x.file, f)) || (pdf.value && gleich(pdf.value, f))) continue;
+    if (schritt.value === 'pruefen') zusatz.value.push({ file: f, art: artVon(f), pos: dateienZuordnen(pos.value, [f.name])[0] });
+    else sammlung.value.push({ file: f, art: artVon(f) });
+  }
+  if (bestellWahl.value < 0 || bestellWahl.value >= sammlung.value.length) bestellWahl.value = vermutung();
+}
+// Bestellung nach dem Namen vermuten: das einzige PDF, sonst eines, das nach Bestellung klingt
+function vermutung() {
+  const pdfs = sammlung.value.map((x, i) => ({ x, i })).filter(({ x }) => x.art === 'Zeichnung');
+  if (pdfs.length === 1) return pdfs[0].i;
+  return pdfs.find(({ x }) => /bestell|order|purchase|\bpo\b|einkauf/i.test(x.file.name))?.i ?? -1;
+}
+function wegAusSammlung(i) {
+  sammlung.value.splice(i, 1);
+  bestellWahl.value = vermutung();
+}
+const pdfsGesammelt = computed(() => sammlung.value.filter((x) => x.art === 'Zeichnung').length);
+async function seitenVon(f) {
+  const aufgabe = pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(await f.arrayBuffer()) });
+  try {
+    const doc = await aufgabe.promise;
+    const seiten = [];
+    for (let i = 1; i <= Math.min(doc.numPages, 10); i++) seiten.push(await textAusSeite(await doc.getPage(i)));
+    return seiten;
+  } finally { aufgabe.destroy(); }
+}
+// Erst jetzt lesen: die gewählte Bestellung, sonst unter den PDFs die mit der Positionstabelle
+async function einlesen() {
+  fehler.value = '';
+  let i = bestellWahl.value;
+  if (i < 0) {
+    schritt.value = 'lesen';
+    const pdfs = sammlung.value.map((x, j) => ({ x, j })).filter(({ x }) => x.art === 'Zeichnung');
+    const lesungen = [];
+    for (const { x } of pdfs) {
+      try { lesungen.push({ name: x.file.name, r: bestellungLesen(await seitenVon(x.file)) }); } catch { lesungen.push({ name: x.file.name, r: null }); }
+    }
+    const k = bestellungFinden(lesungen);
+    if (k < 0) { schritt.value = 'datei'; fehler.value = 'Unter den PDFs ist keine Bestellung mit Positionstabelle zu erkennen. Bitte oben markieren, welche Datei die Bestellung ist.'; return; }
+    i = pdfs[k].j;
+    bestellWahl.value = i;
+  }
+  zusatz.value = sammlung.value.filter((_, j) => j !== i).map((x) => ({ file: x.file, art: x.art, pos: -1 }));
+  await dateiGewaehlt(sammlung.value[i].file);
+  if (schritt.value === 'pruefen') {
+    const z = dateienZuordnen(pos.value, zusatz.value.map((x) => x.file.name));
+    zusatz.value.forEach((x, k) => { x.pos = z[k]; });
+  }
+}
+
 // ------------------------------------------------------------------ Lesen
 async function dateiGewaehlt(f) {
+  if (f && /\.zip$/i.test(f.name)) f = (await mitZip([f], ['pdf']))[0];
   if (!f) return;
   if (!/\.pdf$/i.test(f.name) && f.type !== 'application/pdf') { fehler.value = 'Bitte eine PDF-Datei wählen.'; return; }
   pdf.value = f;
   fehler.value = '';
   schritt.value = 'lesen';
   try {
-    const aufgabe = pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(await f.arrayBuffer()) });
-    const doc = await aufgabe.promise;
-    const seiten = [];
-    for (let i = 1; i <= Math.min(doc.numPages, 10); i++) seiten.push(await textAusSeite(await doc.getPage(i)));
-    aufgabe.destroy();
+    const seiten = await seitenVon(f);
     zeilen.value = zeilenAus(seiten);
     text.value = zeilen.value.map((z) => z.zellen.map((c) => c.text).join(' ')).join('\n');
     // Kunde aus dem Text (wenn nicht schon bekannt) und seine angelernten Spalten
@@ -81,7 +144,7 @@ async function dateiGewaehlt(f) {
     schritt.value = 'datei';
   }
 }
-if (props.datei) dateiGewaehlt(props.datei);
+if (props.datei) { sammlung.value.push({ file: props.datei, art: 'Zeichnung' }); bestellWahl.value = 0; dateiGewaehlt(props.datei); }
 
 function neuePosition(p) {
   return {
@@ -221,6 +284,21 @@ async function pdfAblegen(auftragId) {
   return call('cnc_one.api.bestellung.datei_setzen', { auftrag: auftragId, datei: f.file_url });
 }
 
+// Zeichnungen und Modelle an die Bauteile der Positionen (über den Auftrag hochgeladen); key je Datei
+async function zusatzAblegen(rec, keyVon) {
+  const liste = zusatz.value.map((z) => ({ z, key: keyVon(z) })).filter((x) => x.key);
+  if (!liste.length) return;
+  try {
+    const dateien = [];
+    for (const { z, key } of liste) {
+      const f = await hochladen(z.file, { doctype: 'Auftrag', docname: rec.id });
+      dateien.push({ key, url: f.file_url, art: z.art });
+    }
+    const r = await call('cnc_one.api.bestellung.dateien_an_bauteile', { auftrag: rec.id, dateien });
+    for (const h of r.hinweise ?? []) ui.toast(h, 'warn');
+  } catch (e) { ui.toast(`Zeichnungen/Modelle ließen sich nicht ablegen: ${e.message}`, 'warn'); }
+}
+
 async function anlegen() {
   if (arbeitet.value || blockiert.value) return;
   arbeitet.value = true;
@@ -236,6 +314,8 @@ async function anlegen() {
     });
     let rec = await call('cnc_one.api.bestellung.auftrag_anlegen', { kunde: kunde.value, positionen, kundenbestellnr: kopf.value.bestellnr, bestelldatum: kopf.value.datum || '' });
     try { rec = (await pdfAblegen(rec.id)) ?? rec; } catch { ui.toast('Der Auftrag ist angelegt, das PDF ließ sich aber nicht ablegen.', 'warn'); }
+    const aktivListe = aktive.value;
+    await zusatzAblegen(rec, (z) => (z.pos >= 0 ? rec.positionen?.[aktivListe.indexOf(pos.value[z.pos])]?.key : ''));
     b.auftragEinsetzen(rec);
     ui.toast(`Auftrag ${rec.id} aus der Bestellung angelegt`);
     for (const h of rec.hinweise ?? []) ui.toast(h, 'warn');
@@ -252,6 +332,7 @@ async function koppeln() {
     const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, termin: p.termin, bestellung: bestellungVon(p), serien: p.serien, serienUebernehmen: p.serienUebernehmen }));
     let rec = await call('cnc_one.api.bestellung.koppeln', { auftrag: props.auftrag.id, positionen, kundenbestellnr: kopf.value.bestellnr, bestelldatum: kopf.value.datum || '' });
     try { rec = (await pdfAblegen(rec.id)) ?? rec; } catch { ui.toast('Die Angaben sind übernommen, das PDF ließ sich aber nicht ablegen.', 'warn'); }
+    await zusatzAblegen(rec, (z) => (z.pos >= 0 && pos.value[z.pos]?.aktiv ? pos.value[z.pos].auftragKey : ''));
     b.auftragEinsetzen(rec);
     ui.toast('Bestellung an den Auftrag gekoppelt');
     for (const h of rec.hinweise ?? []) ui.toast(h, 'warn');
@@ -262,12 +343,12 @@ async function koppeln() {
 }
 
 const ziehen = ref(false);
-function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.[0]); }
+function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
 </script>
 
 <template>
   <Teleport to="body">
-    <div class="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4 backdrop-blur-[2px]" @mousedown.self="emit('schliessen')">
+    <div class="fixed inset-0 z-50 grid place-items-center bg-black/45 p-4 backdrop-blur-[2px]" @mousedown.self="emit('schliessen')" @dragover.prevent @drop.prevent.stop="fallen">
       <Transition name="pop" appear>
         <div class="card flex max-h-[95vh] flex-col overflow-hidden shadow-2xl" :class="schritt === 'pruefen' && pdfUrl ? 'h-[95vh] w-[min(1700px,98vw)]' : 'w-[min(1080px,97vw)]'">
           <header class="flex items-center justify-between border-b border-line px-6 py-4">
@@ -283,10 +364,27 @@ function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.
             <label class="grid cursor-pointer place-items-center rounded-2xl border-2 border-dashed px-6 py-16 text-center transition" :class="ziehen ? 'border-accent bg-accent-soft' : 'border-line hover:border-accent/50'"
               @dragover.prevent="ziehen = true" @dragleave="ziehen = false" @drop.prevent.stop="fallen">
               <FileUp :size="34" class="text-accent" :stroke-width="1.5" />
-              <span class="mt-3 text-sm font-medium">{{ schritt === 'lesen' ? 'Bestellung wird gelesen …' : 'PDF der Bestellung hierher ziehen oder klicken' }}</span>
-              <span class="mt-1 text-xs text-mute">Bestellnummer, Positionen, Mengen, Preise und Liefertermine werden erkannt und mit Angeboten und früheren Aufträgen abgeglichen.</span>
-              <input type="file" accept="application/pdf,.pdf" class="hidden" @change="dateiGewaehlt($event.target.files[0])" />
+              <span class="mt-3 text-sm font-medium">{{ schritt === 'lesen' ? 'Bestellung wird gelesen …' : 'Bestell-PDF, Zeichnungen und 3D-Modelle hierher ziehen oder klicken' }}</span>
+              <span class="mt-1 text-xs text-mute">Auch nacheinander und als ZIP. Gelesen wird erst mit „Einlesen“: Bestellnummer, Positionen, Mengen, Preise und Liefertermine werden erkannt und mit Angeboten und früheren Aufträgen abgeglichen; Zeichnungen und Modelle kommen an die Bauteile.</span>
+              <input type="file" multiple accept="application/pdf,.pdf,.step,.stp,.zip" class="hidden" @change="dazu([...$event.target.files]); $event.target.value = ''" />
             </label>
+            <div v-if="sammlung.length" class="mt-4 space-y-1.5">
+              <div v-for="(x, i) in sammlung" :key="x.file.name + x.file.size" class="flex flex-wrap items-center gap-2 rounded-xl border px-3 py-2 text-sm" :class="bestellWahl === i ? 'border-accent bg-accent-soft/40' : 'border-line'">
+                <component :is="x.art === 'STEP' ? Box : FileText" :size="15" class="shrink-0 text-accent" />
+                <span class="min-w-0 flex-1 break-all">{{ x.file.name }} <span class="text-xs text-mute">· {{ kb(x.file.size) }}<template v-if="x.file.ausZip"> · aus {{ x.file.ausZip }}</template></span></span>
+                <label v-if="x.art === 'Zeichnung'" class="flex cursor-pointer items-center gap-1.5 text-xs" :class="bestellWahl === i ? 'font-medium text-accent' : 'text-mute'">
+                  <input type="radio" name="bestellung" :checked="bestellWahl === i" class="accent-[var(--accent)]" @change="bestellWahl = i" /> ist die Bestellung
+                </label>
+                <span v-else class="text-xs text-mute">3D-Modell</span>
+                <button type="button" class="text-mute hover:text-warn" title="Wieder entfernen" @click="wegAusSammlung(i)"><X :size="14" /></button>
+              </div>
+              <div class="flex flex-wrap items-center gap-2 pt-1">
+                <span class="text-xs text-mute">{{ bestellWahl >= 0 ? 'Die übrigen PDFs gelten als Zeichnungen.' : 'Welche Datei die Bestellung ist, wird beim Einlesen gesucht.' }}</span>
+                <button type="button" class="btn btn-primary ml-auto" :disabled="!pdfsGesammelt || schritt === 'lesen'" @click="einlesen">
+                  <Loader v-if="schritt === 'lesen'" :size="15" class="animate-spin" /><ScanText v-else :size="15" /> Einlesen
+                </button>
+              </div>
+            </div>
             <p v-if="fehler" class="mt-3 text-sm text-warn">{{ fehler }}</p>
           </div>
 
@@ -404,6 +502,25 @@ function fallen(e) { ziehen.value = false; dateiGewaehlt(e.dataTransfer?.files?.
               </div>
             </div>
             <button type="button" class="btn text-xs" @click="pos.push(neuePosition({}))"><Plus :size="14" /> Position hinzufügen</button>
+
+            <!-- Zeichnungen und Modelle: kommen beim Anlegen an das Bauteil der gewählten Position -->
+            <section class="rounded-2xl border border-line p-4">
+              <div class="mb-2 flex flex-wrap items-center gap-2">
+                <FileText :size="15" class="text-accent" /><span class="text-sm font-semibold">Zeichnungen und 3D-Modelle</span>
+                <span class="text-xs text-mute">kommen an das Bauteil der Position; weitere einfach hierher ziehen (auch ZIP)</span>
+                <label class="btn ml-auto cursor-pointer !py-1 text-xs"><Plus :size="13" /> Dateien<input type="file" multiple accept=".pdf,.step,.stp,.zip,application/pdf" class="hidden" @change="dazu([...$event.target.files]); $event.target.value = ''" /></label>
+              </div>
+              <p v-if="!zusatz.length" class="text-xs text-mute">Keine.</p>
+              <div v-for="(z, k) in zusatz" :key="z.file.name + z.file.size" class="flex flex-wrap items-center gap-2 border-t border-line py-1.5 text-sm first:border-0">
+                <component :is="z.art === 'STEP' ? Box : FileText" :size="14" class="shrink-0 text-accent" />
+                <span class="min-w-0 flex-1 break-all">{{ z.file.name }}</span>
+                <select v-model="z.pos" class="field !w-auto !py-1 text-xs" :class="z.pos < 0 ? '!border-warn' : ''">
+                  <option :value="-1">– keiner Position –</option>
+                  <option v-for="(p, i) in pos" :key="i" :value="i">{{ p.bestellposition ? `Pos. ${p.bestellposition} · ` : '' }}{{ p.teilenummer || p.bezeichnung || `Position ${i + 1}` }}</option>
+                </select>
+                <button type="button" class="text-mute hover:text-warn" title="Entfernen" @click="zusatz.splice(k, 1)"><X :size="14" /></button>
+              </div>
+            </section>
           </div>
           </div>
 

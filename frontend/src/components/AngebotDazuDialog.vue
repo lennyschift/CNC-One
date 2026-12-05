@@ -2,6 +2,7 @@
 // Ein weiteres Angebot kommt zu einem laufenden Vergleich dazu (Angebote kommen zeitlich versetzt): PDF wählen, der
 // Lieferant wird erkannt (oder gewählt bzw. neu angelegt). Ist er noch nicht im Vorgang, bekommt er dort eine Anfrage mit
 // denselben Positionen (ohne Mail). Danach geht das bekannte „Angebot aus PDF einlesen“ mit dieser Datei auf.
+import { mitZip } from '../lib/zipUi.js';
 import { ref, computed } from 'vue';
 import { X, FileUp, FileText, Loader, Truck, ArrowRight } from '@lucide/vue';
 import { call } from '../data/api.js';
@@ -47,8 +48,8 @@ async function lesen(file) {
   }
 }
 const istPdf = (f) => /\.pdf$/i.test(f.name) || f.type === 'application/pdf';
-function gewaehlt(e) { lesen([...(e.target.files ?? [])].find(istPdf)); e.target.value = ''; }
-function abgelegt(e) { lesen([...(e.dataTransfer?.files ?? [])].find(istPdf)); }
+async function gewaehlt(e) { const f = [...(e.target.files ?? [])]; e.target.value = ''; lesen((await mitZip(f, ['pdf'])).find(istPdf)); }
+async function abgelegt(e) { lesen((await mitZip([...(e.dataTransfer?.files ?? [])], ['pdf'])).find(istPdf)); }
 
 // schon im Vorgang? Dann geht das Angebot zu seiner bestehenden Anfrage
 const bestehend = computed(() => props.anfragen.find((a) => a.lieferantId === lieferantId.value) ?? null);
@@ -92,7 +93,7 @@ async function weiter() {
               <Loader v-if="liest" :size="18" class="animate-spin text-mute" /><FileText v-else-if="datei" :size="18" class="shrink-0 text-accent" /><FileUp v-else :size="18" class="text-mute" />
               <span class="min-w-0 flex-1 truncate" :class="datei ? 'font-medium' : 'text-mute'">{{ liest ? 'PDF wird gelesen …' : datei ? datei.name : 'Angebots-PDF wählen oder hierher ziehen' }}</span>
               <span v-if="datei && !liest" class="text-xs text-accent">andere Datei</span>
-              <input type="file" accept="application/pdf,.pdf" class="hidden" @change="gewaehlt" />
+              <input type="file" accept="application/pdf,.pdf,.zip" class="hidden" @change="gewaehlt" />
             </label>
 
             <div v-if="datei" class="space-y-2">

@@ -263,7 +263,7 @@ def kunde_zuordnen(id, kunde="", neuer_kunde="", kontakt=None):
 		nachname = (kontakt.get("nachname") or "").strip() or adresse.split("@")[0]
 		k.append("kontakte", {
 			"anrede": kontakt.get("anrede") if kontakt.get("anrede") in ("Herr", "Frau") else "",
-			"vorname": (kontakt.get("vorname") or "").strip(), "nachname": nachname, "email": adresse,
+			"vorname": (kontakt.get("vorname") or "").strip(), "nachname": nachname, "email": adresse, "bereich": "Einkauf",
 		})
 	k.save() if not k.is_new() else k.insert()
 	d.kunde = k.name

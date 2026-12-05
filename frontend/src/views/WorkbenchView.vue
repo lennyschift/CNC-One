@@ -67,7 +67,8 @@ const kunden = ref([]);
 onMounted(async () => { kunden.value = await repo.kunden.liste(); });
 const kunde = computed(() => kunden.value.find((k) => k.id === a.kopf.kundeId) ?? null);
 // Ansprechpartner (Einkäufer) je Angebot aus den Kontakten des Kunden; leer = Rechnungskontakt des Kunden
-const kontakte = computed(() => kunde.value?.kontakte ?? []);
+// Einkäufer zuerst, andere Bereiche (Konstruktion, QS …) danach mit Bereich im Namen
+const kontakte = computed(() => { const alle = kunde.value?.kontakte ?? []; const ek = (k) => (k.bereich || 'Einkauf') === 'Einkauf'; return [...alle.filter(ek), ...alle.filter((k) => !ek(k))]; });
 const kontaktWahl = computed({
   get: () => {
     if (!a.kopf.kontaktName && !a.kopf.kontaktEmail) return '';
@@ -158,7 +159,7 @@ async function ansichtVerlassen() {
           <label class="block md:col-span-2"><span class="label mb-1 block">Ansprechpartner (Einkäufer)</span>
             <select v-model="kontaktWahl" class="field" :disabled="!kunde">
               <option value="">{{ kunde?.kontakt ? `Rechnungskontakt: ${kunde.kontakt.name}` : '– wie beim Kunden –' }}</option>
-              <option v-for="(k, i) in kontakte" :key="i" :value="String(i)">{{ k.name || k.email }}{{ k.name && k.email ? ` · ${k.email}` : '' }}</option>
+              <option v-for="(k, i) in kontakte" :key="i" :value="String(i)">{{ k.name || k.email }}{{ k.name && k.email ? ` · ${k.email}` : '' }}{{ k.bereich && k.bereich !== 'Einkauf' ? ` (${k.bereich})` : '' }}</option>
               <option v-if="kontaktWahl === 'eigen'" value="eigen">{{ a.kopf.kontaktName || a.kopf.kontaktEmail }}{{ a.kopf.kontaktName && a.kopf.kontaktEmail ? ` · ${a.kopf.kontaktEmail}` : '' }}</option>
             </select>
           </label>

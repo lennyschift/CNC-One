@@ -3,6 +3,7 @@
 // Jede Angebotsposition wird einer Position unserer Anfrage zugeordnet (Vorschlag nach Werkstoff und Maßen), daraus
 // entsteht der Preis je angefragter Einheit. Nebenkosten (Verpackung, Fracht) kommen einmal je Angebot dazu.
 // Je Lieferant lassen sich die Spalten und die Preiseinheit anlernen; sie gelten dann für seine nächsten Angebote.
+import { mitZip } from '../lib/zipUi.js';
 import { ref, computed, watch } from 'vue';
 import { X, FileUp, FileText, AlertTriangle, CheckCircle2, CircleHelp, Columns3, Save, RefreshCw, Loader, Check, Trash2, Plus } from '@lucide/vue';
 import NumField from './NumField.vue';
@@ -73,12 +74,12 @@ function auswerten() {
 if (props.datei) lesen(props.datei);
 else if (pdfs.value.length === 1) lesen(pdfs.value[0]);
 
-function abgelegt(e) {
-  const f = [...(e.dataTransfer?.files ?? [])].find((x) => /\.pdf$/i.test(x.name) || x.type === 'application/pdf');
+async function abgelegt(e) {
+  const f = (await mitZip([...(e.dataTransfer?.files ?? [])], ['pdf'])).find((x) => /\.pdf$/i.test(x.name) || x.type === 'application/pdf');
   if (f && !liest.value) lesen({ name: f.name, file: f });
 }
-function dateiGewaehlt(e) {
-  const f = e.target.files?.[0];
+async function dateiGewaehlt(e) {
+  const f = (await mitZip([...(e.target.files ?? [])].slice(0, 1), ['pdf']))[0];
   if (f) lesen({ name: f.name, file: f });
 }
 
@@ -167,7 +168,7 @@ async function uebernehmen() {
                 <span class="text-xs text-mute">{{ p.datum ? new Date(p.datum).toLocaleDateString('de-DE') : '' }}</span>
               </button>
               <label class="flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed border-line px-4 py-5 text-sm text-mute hover:border-accent/50 hover:text-ink">
-                <FileUp :size="17" /> PDF-Datei wählen <input type="file" accept="application/pdf,.pdf" class="hidden" @change="dateiGewaehlt" />
+                <FileUp :size="17" /> PDF-Datei wählen <input type="file" accept="application/pdf,.pdf,.zip" class="hidden" @change="dateiGewaehlt" />
               </label>
             </div>
           </div>

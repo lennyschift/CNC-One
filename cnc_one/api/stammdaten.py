@@ -21,6 +21,21 @@ def _text(v):
 
 # ----------------------------------------------------------------- Kunde
 TELEFON_ARTEN = ("Arbeit", "Mobil", "Zentrale", "Fax", "Privat", "Sonstige")
+# Bereiche der Ansprechpartner (Reiter in der Kundenmaske); eigene je Kunde kommen dazu (Kunde.kontakt_bereiche)
+STANDARD_BEREICHE = ("Einkauf", "Konstruktion", "QS")
+
+
+def _bereiche(wert):
+	try:
+		liste = json.loads(wert) if isinstance(wert, str) and wert else (wert or [])
+	except ValueError:
+		liste = []
+	out = []
+	for x in liste if isinstance(liste, list) else []:
+		t = _text(x)[:40]
+		if t and t.lower() not in [y.lower() for y in [*STANDARD_BEREICHE, *out]]:
+			out.append(t)
+	return out[:20]
 
 
 def _nummern_ui(wert, alt=""):
@@ -75,9 +90,11 @@ def kunde_voll_ui(d):
 			{
 				"anrede": k.anrede or "", "vorname": k.vorname or "", "nachname": k.nachname or "", "email": k.email or "",
 				"telefon": k.telefon or "", "telefonnummern": _nummern_ui(k.telefonnummern, k.telefon), "rechnungskontakt": bool(k.ist_rechnungskontakt),
+				"bereich": k.get("bereich") or "Einkauf", "abteilung": k.get("abteilung") or "",
 			}
 			for k in d.kontakte
 		],
+		"kontaktBereiche": _bereiche(d.get("kontakt_bereiche")),
 	}
 
 
@@ -123,7 +140,10 @@ def kunde_setzen(doc, d):
 			"anrede": k.get("anrede") or "", "vorname": _text(k.get("vorname")), "nachname": _text(k.get("nachname")) or _text(k.get("vorname")) or _text(k.get("email")),
 			"email": _text(k.get("email")), "telefon": nummern[0]["nummer"] if nummern else "",
 			"telefonnummern": json.dumps(nummern, ensure_ascii=False), "ist_rechnungskontakt": 1 if k.get("rechnungskontakt") else 0,
+			"bereich": _text(k.get("bereich"))[:40] or "Einkauf", "abteilung": _text(k.get("abteilung"))[:80],
 		})
+	if "kontaktBereiche" in d:
+		doc.kontakt_bereiche = json.dumps(_bereiche(d.get("kontaktBereiche")), ensure_ascii=False)
 
 
 # ----------------------------------------------------------------- Lieferant, Maschine, Material
@@ -320,3 +340,59 @@ def aktuell():
 	"""Die Stammdaten für Auswahllisten und Bauteile, damit die Oberfläche nach Änderungen frisch ist."""
 	nur_cnc()
 	return {**stammdaten(), "bauteile": bauteil_api.alle_ui()}
+
+
+def _name_teilen(name):
+	"""„Max Muster“, „Muster, Max“, „M. Muster“ oder „Muster“ → (vorname, nachname)."""
+	name = " ".join(str(name or "").replace(";", " ").split())
+	if "," in name:
+		nach, _k, vor = name.partition(",")
+		return vor.strip(), nach.strip()
+	teile = name.split(" ")
+	return " ".join(teile[:-1]), teile[-1] if teile else ""
+
+
+def _gleiche_person(k, vorname, nachname):
+	"""Gleicher Nachname; ist bei beiden ein Vorname da, muss er passen (auch abgekürzt „M.“)."""
+	if (k.nachname or "").strip().lower() != nachname.lower():
+		return False
+	a, b = (k.vorname or "").strip().lower().rstrip("."), vorname.strip().lower().rstrip(".")
+	return not a or not b or a.startswith(b) or b.startswith(a)
+
+
+@frappe.whitelist(methods=["POST"])
+def kontakt_aus_zeichnung(kunde, name, telefon="", abteilung="", bereich="Konstruktion"):
+	"""Konstrukteur von der Zeichnung als Ansprechpartner des Kunden (Bereich Konstruktion) eintragen. Gibt es die Person
+	schon, werden nur fehlende Angaben (Telefon, Abteilung) ergänzt. Liefert { neu, ergaenzt, name }."""
+	from cnc_one.api.stamm import nur_cnc
+
+	nur_cnc()
+	doc = frappe.get_doc("Kunde", kunde)
+	doc.check_permission("write")
+	vorname, nachname = _name_teilen(name)
+	if len(nachname) < 2 or not any(c.isalpha() for c in nachname):
+		frappe.throw(_("Kein brauchbarer Name: {0}").format(name))
+	bereich = _text(bereich)[:40] or "Konstruktion"
+	telefon, abteilung = _text(telefon)[:40], _text(abteilung)[:80]
+	k = next((x for x in doc.kontakte if _gleiche_person(x, vorname, nachname)), None)
+	ergaenzt = []
+	if k:
+		if telefon and not k.telefon:
+			k.telefon = telefon
+			k.telefonnummern = json.dumps([{"art": "Arbeit", "nummer": telefon}], ensure_ascii=False)
+			ergaenzt.append("Telefon")
+		if abteilung and not k.get("abteilung"):
+			k.abteilung = abteilung
+			ergaenzt.append("Abteilung")
+		if vorname and not k.vorname:
+			k.vorname = vorname
+			ergaenzt.append("Vorname")
+		if ergaenzt:
+			doc.save()
+		return {"neu": False, "ergaenzt": ergaenzt, "name": " ".join(x for x in (k.vorname, k.nachname) if x)}
+	doc.append("kontakte", {
+		"vorname": vorname, "nachname": nachname, "telefon": telefon, "bereich": bereich, "abteilung": abteilung,
+		"telefonnummern": json.dumps([{"art": "Arbeit", "nummer": telefon}] if telefon else [], ensure_ascii=False),
+	})
+	doc.save()
+	return {"neu": True, "ergaenzt": [], "name": " ".join(x for x in (vorname, nachname) if x)}

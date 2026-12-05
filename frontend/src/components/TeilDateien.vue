@@ -2,11 +2,12 @@
 // Zeichnung und 3D-Modell eines Workbench-Bauteils nebeneinander. Dateien lassen sich direkt auf die Fläche ziehen oder auswählen;
 // sie werden sofort hochgeladen. Aus dem ersten gelesenen Modell entsteht automatisch das Vorschaubild des Bauteils.
 import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue';
-import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download } from '@lucide/vue';
+import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap } from '@lucide/vue';
 import SchwaerzenDialog from './SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
 import { fenster, oeffnen, senden, schliessen, empfangen } from '../lib/fenster.js';
 import ErkennungsHinweis from './ErkennungsHinweis.vue';
+const ErkennungDialog = defineAsyncComponent(() => import('./ErkennungDialog.vue'));
 import { useAngebot } from '../stores/angebot.js';
 import { useUi } from '../stores/ui.js';
 import { repo } from '../data/repo.js';
@@ -22,6 +23,10 @@ const DrawingViewer = defineAsyncComponent(() => import('./DrawingViewer.vue'));
 
 const props = defineProps({ teil: { type: Object, required: true } });
 const angebot = useAngebot();
+// Name des Kunden für den Erkennungs-Dialog (Regeln werden für ihn gespeichert)
+const kundenListe = ref([]);
+onMounted(async () => { try { kundenListe.value = await repo.kunden.liste(); } catch { /* ohne Namen */ } });
+const kundeName = computed(() => kundenListe.value.find((k) => k.id === angebot.kopf.kundeId)?.name ?? '');
 const ui = useUi();
 
 // Dichte des gewählten Rohmaterials (kg/dm³) für das Gewicht des Rohteils
@@ -155,6 +160,10 @@ function zusammenfuehren() {
     </div>
 
     <ErkennungsHinweis v-if="!nurAnsicht" :teil="teil" class="mb-4" />
+    <ErkennungDialog
+      v-if="angebot.erkennungDialog?.teilId === teil.id" :url="angebot.erkennungDialog.url" :name="angebot.erkennungDialog.name" :feld="angebot.erkennungDialog.feld"
+      :kunde-id="angebot.kopf.kundeId || ''" :kunde-name="kundeName" @geaendert="angebot.erkennungNeu(teil.id)" @schliessen="angebot.erkennungDialog = null"
+    />
 
     <div v-if="gegenstuecke.length && !nurAnsicht" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-surface2 px-3 py-2 text-xs">
       <Merge :size="14" class="shrink-0 text-accent" />
@@ -178,6 +187,7 @@ function zusammenfuehren() {
             <button v-if="!nurAnsicht" class="opacity-60 hover:opacity-100" title="Vom Bauteil entfernen" @click="angebot.dateiEntfernen(teil, d)"><X :size="12" /></button>
           </span>
           <button v-if="zeichnung && !nurAnsicht" class="ml-auto inline-flex items-center gap-1 text-xs text-mute hover:text-ink" title="Angaben aus der Zeichnung erneut lesen" @click="angebot.erkennenFuer(teil, zeichnung)"><ScanText :size="13" /> Erkennen</button>
+          <button v-if="zeichnung && !nurAnsicht && /\.pdf$/i.test(zeichnung.name)" class="inline-flex items-center gap-1 text-xs text-mute hover:text-ink" title="Erkennung ansehen, Werte anlernen und Regeln des Kunden bearbeiten" @click="angebot.erkennungOeffnen(teil, '', zeichnung)"><GraduationCap :size="13" /> Anlernen</button>
           <button v-if="zeichnung && /\.pdf$/i.test(zeichnung.url)" class="inline-flex items-center gap-1 text-xs hover:text-ink" :class="swStand?.status === 'Freigegeben' ? 'text-ok' : swStand ? 'text-warn' : 'text-mute'"
             :title="swStand?.status === 'Freigegeben' ? 'Geschwärzte Fassung ist geprüft und freigegeben' : swStand ? 'Geschwärzter Entwurf liegt vor, noch nicht geprüft' : 'Kundendaten entfernen, prüfen und freigeben'" @click="schwaerzenOeffnen">
             <ShieldCheck v-if="swStand?.status === 'Freigegeben'" :size="13" /><ShieldAlert v-else :size="13" /> Schwärzen</button>
@@ -196,8 +206,7 @@ function zusammenfuehren() {
             v-else-if="zeichnung" :key="zeichnung.url" :url="zeichnung.url" :name="zeichnung.name"
             :markierung="angebot.markierung?.teilId === teil.id ? angebot.markierung.lage : null"
             :fokus="angebot.fokus?.teilId === teil.id ? angebot.fokus : null"
-            :anlernen="angebot.anlernen?.teilId === teil.id"
-            fenster="knopf" @punkt="(p) => angebot.anlernPunkt(teil, p.x, p.y)" @fenster="imFenster('zeichnung')"
+            fenster="knopf" @fenster="imFenster('zeichnung')"
           />
           <div v-else-if="nurAnsicht" class="leer">Keine Zeichnung</div>
           <button v-else class="leer" :class="ueber === 'z' ? 'leer-aktiv' : ''" @click="auswahlZ.click()">
@@ -206,7 +215,7 @@ function zusammenfuehren() {
             <span class="mt-0.5 text-xs">oder klicken zum Auswählen</span>
           </button>
         </div>
-        <input ref="auswahlZ" type="file" accept=".pdf,application/pdf" multiple class="hidden" @change="gewaehlt" />
+        <input ref="auswahlZ" type="file" accept=".pdf,.tif,.tiff,.zip,application/pdf" multiple class="hidden" @change="gewaehlt" />
       </div>
 
       <!-- 3D-Modell -->
@@ -239,7 +248,7 @@ function zusammenfuehren() {
             <span class="mt-0.5 text-xs">.step oder .stp, oder klicken zum Auswählen</span>
           </button>
         </div>
-        <input ref="auswahlM" type="file" accept=".step,.stp" multiple class="hidden" @change="gewaehlt" />
+        <input ref="auswahlM" type="file" accept=".step,.stp,.zip" multiple class="hidden" @change="gewaehlt" />
       </div>
     </div>
 

@@ -2,7 +2,7 @@
 import FilterLeiste from '../components/FilterLeiste.vue';
 import { ref, computed, onMounted } from 'vue';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark, ClipboardCheck } from '@lucide/vue';
+import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark, ClipboardCheck, ChevronDown, Mail } from '@lucide/vue';
 import KundeSchwaerzen from '../components/KundeSchwaerzen.vue';
 import { ZEUGNISSE, zeugnisKurz } from '../lib/werkstoffbaum.js';
 import { useWerkstoff } from '../stores/werkstoff.js';
@@ -10,6 +10,7 @@ import StammNav from '../components/StammNav.vue';
 import StammDialog from '../components/StammDialog.vue';
 import Toggle from '../components/Toggle.vue';
 import AngelerntAnzeige from '../components/AngelerntAnzeige.vue';
+import KundeErkennung from '../components/KundeErkennung.vue';
 import { useStammdaten } from '../stores/stammdaten.js';
 import { useFirma } from '../stores/firma.js';
 
@@ -35,11 +36,14 @@ const vorgefiltert = computed(() => {
 
 const leerAdresse = () => ({ typ: 'Rechnung und Lieferung', strasse: '', plz: '', ort: '', land: '', standard: false });
 const TELEFON_ARTEN = ['Arbeit', 'Mobil', 'Zentrale', 'Fax', 'Privat', 'Sonstige'];
-const leerKontakt = () => ({ anrede: '', vorname: '', nachname: '', email: '', telefon: '', telefonnummern: [{ art: 'Arbeit', nummer: '' }], rechnungskontakt: false });
-const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', rechnungEmail: '', materialZeugnis: '', materialPruefungen: [], pruefbericht: '', pruefumfang: '', pruefberichtHinweis: '', telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()] });
+const leerKontakt = (bereich = 'Einkauf') => ({ anrede: '', vorname: '', nachname: '', email: '', telefon: '', telefonnummern: [{ art: 'Arbeit', nummer: '' }], rechnungskontakt: false, bereich, abteilung: '' });
+// Bereiche der Ansprechpartner: feste für jeden Kunden, eigene je Kunde dazu (Reiter)
+const STANDARD_BEREICHE = ['Einkauf', 'Konstruktion', 'QS'];
+const leer = () => ({ id: '', name: '', kuerzel: '', aktiv: true, ustId: '', steuernummer: '', zahlungsbedingung: '', leitwegId: '', lieferantennr: '', zahlungszielTage: 0, bankIban: '', bestellPraefix: '', rechnungEmail: '', materialZeugnis: '', materialPruefungen: [], pruefbericht: '', pruefumfang: '', pruefberichtHinweis: '', telefonnummern: [], adressen: [leerAdresse()], kontakte: [leerKontakt()], kontaktBereiche: [] });
 
 const k = ref(null);
 const schwaerzen = ref(null); // Reiter „Zeichnungen“: speichert beim Speichern des Kunden mit
+const erkennung = ref(null);
 const speichert = ref(false);
 const neu = computed(() => !k.value?.id);
 const darf = computed(() => store.darf('kunde'));
@@ -57,7 +61,48 @@ function oeffnen(x) {
   tab.value = 'allgemein';
   k.value = x ? JSON.parse(JSON.stringify(x)) : leer();
   k.value.telefonnummern ??= [];
-  for (const c of k.value.kontakte) c.telefonnummern ??= c.telefon ? [{ art: 'Arbeit', nummer: c.telefon }] : [];
+  k.value.kontaktBereiche ??= [];
+  for (const c of k.value.kontakte) {
+    c.telefonnummern ??= c.telefon ? [{ art: 'Arbeit', nummer: c.telefon }] : [];
+    c.bereich ||= 'Einkauf';
+    c.abteilung ??= '';
+  }
+  bereichAktiv.value = 'Einkauf';
+  offen.value = new Set(k.value.id ? [] : k.value.kontakte);
+}
+
+// ---- Ansprechpartner nach Bereich: Reiter je Bereich, in der Liste zuerst nur Namen, aufklappbar
+const bereichAktiv = ref('Einkauf');
+const offen = ref(new Set());
+const bereiche = computed(() => {
+  const alle = [...STANDARD_BEREICHE, ...(k.value?.kontaktBereiche ?? []), ...(k.value?.kontakte ?? []).map((c) => c.bereich)];
+  return alle.filter((b, i) => b && alle.findIndex((x) => x.toLowerCase() === b.toLowerCase()) === i);
+});
+const imBereich = computed(() => (k.value?.kontakte ?? []).map((c, i) => ({ c, i })).filter(({ c }) => (c.bereich || 'Einkauf') === bereichAktiv.value));
+const anzahlIn = (b) => (k.value?.kontakte ?? []).filter((c) => (c.bereich || 'Einkauf') === b).length;
+const kontaktName = (c) => [c.anrede, c.vorname, c.nachname].filter(Boolean).join(' ') || c.email || 'Neuer Ansprechpartner';
+function umschalten(c) {
+  const s = new Set(offen.value);
+  if (s.has(c)) s.delete(c); else s.add(c);
+  offen.value = s;
+}
+function kontaktDazu() {
+  const c = leerKontakt(bereichAktiv.value);
+  k.value.kontakte.push(c);
+  offen.value = new Set([...offen.value, k.value.kontakte.at(-1)]);
+}
+const neuerBereich = ref(null); // Eingabe für einen eigenen Bereich
+function bereichAnlegen() {
+  const t = (neuerBereich.value ?? '').trim();
+  neuerBereich.value = null;
+  if (!t) return;
+  const da = bereiche.value.find((b) => b.toLowerCase() === t.toLowerCase());
+  if (!da) k.value.kontaktBereiche.push(t);
+  bereichAktiv.value = da ?? t;
+}
+function bereichEntfernen(b) {
+  k.value.kontaktBereiche = k.value.kontaktBereiche.filter((x) => x !== b);
+  if (bereichAktiv.value === b) bereichAktiv.value = 'Einkauf';
 }
 // neue Nummer: die erste Art, die noch fehlt (Arbeit, dann Mobil …)
 function nummerDazu(liste, start = 'Arbeit') {
@@ -69,6 +114,7 @@ function rechnungsKontakt(i) { k.value.kontakte.forEach((c, j) => { c.rechnungsk
 async function speichern() {
   speichert.value = true;
   if (schwaerzen.value && !(await schwaerzen.value.speichernWennGeaendert())) { speichert.value = false; return; }
+  if (erkennung.value && !(await erkennung.value.speichernWennGeaendert())) { speichert.value = false; return; }
   const rec = await store.speichern('kunde', k.value);
   speichert.value = false;
   if (rec) k.value = null;
@@ -203,27 +249,51 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
       </section>
 
       <section v-if="tab === 'kontakte'">
-        <div class="mb-2 flex items-center justify-between"><h3 class="flex items-center gap-2 text-sm font-semibold"><UserRound :size="15" class="text-accent" /> Ansprechpartner</h3><button type="button" class="btn !py-1 !text-xs" @click="k.kontakte.push(leerKontakt())"><Plus :size="13" /> Kontakt</button></div>
-        <div class="space-y-2">
-          <div v-for="(c, i) in k.kontakte" :key="i" class="rounded-xl border border-line p-3">
-            <div class="grid gap-2 sm:grid-cols-[100px_1fr_1fr]">
-              <select v-model="c.anrede" class="field"><option value="">–</option><option>Herr</option><option>Frau</option></select>
-              <input v-model="c.vorname" class="field" placeholder="Vorname" />
-              <input v-model="c.nachname" class="field" placeholder="Nachname" />
-              <span class="hidden sm:block" />
-              <input v-model="c.email" class="field sm:col-span-2" placeholder="E-Mail" />
-            </div>
-            <div class="mt-2 space-y-1.5">
-              <div v-for="(n, j) in c.telefonnummern" :key="j" class="grid grid-cols-[110px_1fr_28px] items-center gap-2">
-                <select v-model="n.art" class="field !py-1.5 text-sm"><option v-for="a in TELEFON_ARTEN" :key="a">{{ a }}</option></select>
-                <input v-model="n.nummer" class="field !py-1.5" type="tel" :placeholder="`Telefon ${n.art}`" />
-                <button type="button" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:text-accent" title="Nummer entfernen" @click="c.telefonnummern.splice(j, 1)"><X :size="14" /></button>
+        <div class="mb-3 flex flex-wrap items-center gap-1.5">
+          <button v-for="b in bereiche" :key="b" type="button" class="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition"
+            :class="bereichAktiv === b ? 'border-accent bg-accent-soft font-medium text-accent' : 'border-line text-mute hover:text-ink'" @click="bereichAktiv = b">
+            {{ b }} <span class="text-xs tnum opacity-70">{{ anzahlIn(b) }}</span>
+            <X v-if="!STANDARD_BEREICHE.includes(b) && !anzahlIn(b)" :size="12" class="opacity-60 hover:opacity-100" title="Bereich entfernen" @click.stop="bereichEntfernen(b)" />
+          </button>
+          <input v-if="neuerBereich !== null" v-model="neuerBereich" class="field !w-40 !py-1 text-sm" placeholder="z. B. Messraum" autofocus @keydown.enter.prevent="bereichAnlegen" @keydown.esc="neuerBereich = null" @blur="bereichAnlegen" />
+          <button v-else type="button" class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs text-mute hover:text-accent" title="Eigenen Bereich anlegen" @click="neuerBereich = ''"><Plus :size="13" /> Bereich</button>
+          <button type="button" class="btn ml-auto !py-1 !text-xs" @click="kontaktDazu"><Plus :size="13" /> Ansprechpartner {{ bereichAktiv }}</button>
+        </div>
+        <p v-if="!imBereich.length" class="rounded-xl bg-surface2 px-3 py-2 text-sm text-mute">Noch kein Ansprechpartner in {{ bereichAktiv }}.</p>
+        <div class="space-y-1.5">
+          <div v-for="{ c, i } in imBereich" :key="i" class="rounded-xl border border-line">
+            <button type="button" class="flex w-full items-center gap-2 px-3 py-2 text-left" @click="umschalten(c)">
+              <ChevronDown :size="15" class="shrink-0 text-mute transition" :class="offen.has(c) ? '' : '-rotate-90'" />
+              <span class="font-medium">{{ kontaktName(c) }}</span>
+              <span v-if="c.abteilung && !offen.has(c)" class="text-xs text-mute">· {{ c.abteilung }}</span>
+              <span v-if="c.rechnungskontakt" class="rounded-full bg-accent-soft px-2 py-0.5 text-[10px] font-medium text-accent">Rechnungskontakt</span>
+              <span v-if="!offen.has(c) && c.email" class="ml-auto hidden items-center gap-1 text-xs text-mute sm:inline-flex"><Mail :size="12" /> {{ c.email }}</span>
+            </button>
+            <div v-if="offen.has(c)" class="border-t border-line p-3">
+              <div class="grid gap-2 sm:grid-cols-[100px_1fr_1fr]">
+                <select v-model="c.anrede" class="field"><option value="">–</option><option>Herr</option><option>Frau</option></select>
+                <input v-model="c.vorname" class="field" placeholder="Vorname" />
+                <input v-model="c.nachname" class="field" placeholder="Nachname" />
+                <span class="hidden sm:block" />
+                <input v-model="c.email" class="field sm:col-span-2" placeholder="E-Mail" />
+                <span class="hidden sm:block" />
+                <label class="flex items-center gap-2 text-xs text-mute">Abteilung<input v-model="c.abteilung" class="field" placeholder="z. B. TE-3" /></label>
+                <label class="flex items-center gap-2 text-xs text-mute">Bereich
+                  <select v-model="c.bereich" class="field !py-1.5 text-sm"><option v-for="b in bereiche" :key="b" :value="b">{{ b }}</option></select>
+                </label>
               </div>
-              <button type="button" class="inline-flex items-center gap-1.5 text-xs text-mute hover:text-accent" @click="nummerDazu(c.telefonnummern)"><Phone :size="13" /> Nummer hinzufügen</button>
-            </div>
-            <div class="mt-2 flex items-center justify-between">
-              <label class="flex cursor-pointer items-center gap-2 text-xs text-mute"><input type="checkbox" :checked="c.rechnungskontakt" class="accent-[var(--accent)]" @change="rechnungsKontakt(i)" /> Rechnungskontakt (Empfänger von Angeboten und Rechnungen)</label>
-              <button type="button" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:text-accent" title="Kontakt entfernen" @click="k.kontakte.splice(i, 1)"><Trash2 :size="14" /></button>
+              <div class="mt-2 space-y-1.5">
+                <div v-for="(n, j) in c.telefonnummern" :key="j" class="grid grid-cols-[110px_1fr_28px] items-center gap-2">
+                  <select v-model="n.art" class="field !py-1.5 text-sm"><option v-for="a in TELEFON_ARTEN" :key="a">{{ a }}</option></select>
+                  <input v-model="n.nummer" class="field !py-1.5" type="tel" :placeholder="`Telefon ${n.art}`" />
+                  <button type="button" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:text-accent" title="Nummer entfernen" @click="c.telefonnummern.splice(j, 1)"><X :size="14" /></button>
+                </div>
+                <button type="button" class="inline-flex items-center gap-1.5 text-xs text-mute hover:text-accent" @click="nummerDazu(c.telefonnummern)"><Phone :size="13" /> Nummer hinzufügen</button>
+              </div>
+              <div class="mt-2 flex items-center justify-between">
+                <label class="flex cursor-pointer items-center gap-2 text-xs text-mute"><input type="checkbox" :checked="c.rechnungskontakt" class="accent-[var(--accent)]" @change="rechnungsKontakt(i)" /> Rechnungskontakt (Empfänger von Angeboten und Rechnungen)</label>
+                <button type="button" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:text-accent" title="Ansprechpartner entfernen" @click="k.kontakte.splice(i, 1)"><Trash2 :size="14" /></button>
+              </div>
             </div>
           </div>
         </div>
@@ -236,7 +306,10 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
           <KundeSchwaerzen ref="schwaerzen" :kunde-id="k.id" :kunde-name="k.name" :darf="darf" />
         </section>
         <section class="border-t border-line pt-4">
-          <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold"><FileScan :size="15" class="text-accent" /> Zeichnungserkennung (angelernt)</h3>
+          <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold"><FileScan :size="15" class="text-accent" /> Zeichnungserkennung: welche Angabe in welches Feld</h3>
+          <KundeErkennung ref="erkennung" :kunde-id="k.id" :darf="darf" />
+        </section>
+        <section class="border-t border-line pt-4">
           <AngelerntAnzeige :kunde="k.id" :darf="darf" />
         </section>
       </div>

@@ -351,3 +351,30 @@ def vorlage_vergessen(kunde):
 	nur_cnc()
 	frappe.db.set_value("Kunde", kunde, "bestellvorlage", None)
 	return {}
+
+
+@frappe.whitelist(methods=["POST"])
+def dateien_an_bauteile(auftrag, dateien):
+	"""Zeichnungen und Modelle aus dem Bestell-Import an die Bauteile der Auftragspositionen hängen. `dateien`:
+	[{ key, url, art: "Zeichnung" | "STEP" }]; die Dateien sind vorher an den Auftrag hochgeladen. Hat das Bauteil schon eine
+	Zeichnung bzw. ein Modell, bleibt dieses und die neue Datei nur am Auftrag (Hinweis). Liefert { hinweise }."""
+	nur_cnc()
+	doc = frappe.get_doc("Auftrag", auftrag)
+	doc.check_permission("write")
+	if isinstance(dateien, str):
+		dateien = frappe.parse_json(dateien)
+	hinweise = []
+	for d in dateien or []:
+		p = next((x for x in doc.positionen if x.position_key == d.get("key")), None)
+		url = d.get("url") or ""
+		if not p or not p.bauteil or not frappe.db.exists("File", {"file_url": url, "attached_to_doctype": "Auftrag", "attached_to_name": doc.name}):
+			continue
+		feld = "step_datei" if d.get("art") == "STEP" else "zeichnung"
+		b = frappe.get_doc("Bauteil", p.bauteil)
+		if b.get(feld) and b.get(feld) != url:
+			hinweise.append(_("{0}: hat schon {1}; die neue Datei liegt am Auftrag.").format(b.teilenummer or b.name, _("ein Modell") if feld == "step_datei" else _("eine Zeichnung")))
+			continue
+		quelle = frappe.db.get_value("File", {"file_url": url, "attached_to_doctype": "Auftrag", "attached_to_name": doc.name}, "name")
+		frappe.get_doc("File", quelle).create_attachment_copy("Bauteil", b.name, feld, ignore_permissions=True)
+		b.db_set(feld, url)
+	return {"hinweise": hinweise}

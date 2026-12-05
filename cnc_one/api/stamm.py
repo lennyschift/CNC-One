@@ -152,7 +152,7 @@ def kunde_ui(d):
 		"materialVorgabe": {"zeugnis": d.material_zeugnis or "", "pruefungen": [z.strip() for z in (d.material_pruefungen or "").splitlines() if z.strip()]},
 		# alle Kontakte, zur Wahl des Ansprechpartners (Einkäufer) je Angebot
 		"kontakte": [
-			{"name": " ".join(x for x in (k.anrede, k.vorname, k.nachname) if x), "email": (k.email or "").lower()}
+			{"name": " ".join(x for x in (k.anrede, k.vorname, k.nachname) if x), "email": (k.email or "").lower(), "bereich": k.get("bereich") or "Einkauf"}
 			for k in d.kontakte
 		],
 	}
