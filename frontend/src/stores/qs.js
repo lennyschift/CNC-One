@@ -110,6 +110,10 @@ export const useQs = defineStore('qs', () => {
   async function berichteLaden() {
     try { berichte.value = await call('cnc_one.api.qs.pruefberichte'); } catch (e) { ui.toast(e.message, 'warn'); }
   }
+  const plaene = ref([]);
+  async function plaeneLaden() {
+    try { plaene.value = await call('cnc_one.api.pruefplan.plaene'); } catch (e) { ui.toast(e.message, 'warn'); }
+  }
   async function pruefberichtSetzen(id, wert) {
     try {
       await call('cnc_one.api.qs.pruefbericht_setzen', { id, wert: wert ? 1 : 0 });
@@ -120,5 +124,5 @@ export const useQs = defineStore('qs', () => {
     }
   }
 
-  return { arten, pruefmittel, lieferanten, masstypen, gewindearten, artVon, lieferantName, nennmasseVon, lieferantAnlegen, berichte, geladen, gliederung, masseVon, laden, speichern, loeschen, artSpeichern, artLoeschen, importLesen, importAnlegen, berichteLaden, pruefberichtSetzen };
+  return { arten, pruefmittel, lieferanten, masstypen, gewindearten, artVon, lieferantName, nennmasseVon, lieferantAnlegen, berichte, geladen, gliederung, masseVon, laden, speichern, loeschen, artSpeichern, artLoeschen, importLesen, importAnlegen, berichteLaden, pruefberichtSetzen, plaene, plaeneLaden };
 });

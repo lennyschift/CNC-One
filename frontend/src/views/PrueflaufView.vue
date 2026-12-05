@@ -176,6 +176,18 @@ watch(() => route.params.id, laden);
       <div class="mr-auto min-w-0">
         <h1 class="text-lg font-semibold">Prüflauf {{ lauf.id }}<span v-if="lauf.fassung > 1" class="font-normal text-mute"> · Fassung {{ lauf.fassung }}</span></h1>
         <p class="text-xs text-mute">{{ lauf.teilenummer }} {{ lauf.name }}<template v-if="lauf.revision"> · Rev. {{ lauf.revision }}</template> · {{ lauf.kundeName }} · Auftrag {{ lauf.auftragId }} · {{ lauf.menge }} Stk · ISO 2768-{{ lauf.allgKlasse }}</p>
+        <p v-if="lauf.material" class="mt-0.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
+          <span><span class="text-mute">Bestellnr.:</span> {{ lauf.material.bestellnr || '—' }}</span>
+          <span><span class="text-mute">Einkäufer:</span> {{ lauf.material.einkaeufer || '—' }}</span>
+          <span><span class="text-mute">Werkstoff:</span> {{ lauf.material.werkstoff || '—' }}<template v-if="lauf.material.rohteil"> · {{ lauf.material.rohteil }}</template></span>
+          <span><span class="text-mute">Charge:</span>
+            <template v-for="(c, i) in lauf.material.chargen" :key="c.id"><template v-if="i">; </template>
+              <RouterLink :to="{ path: '/lager', query: { gruppe: 'roh', suche: c.interneNr } }" class="font-medium text-accent hover:underline" :title="c.lieferant ? `Lieferant ${c.lieferant}` : ''">{{ c.interneNr }}</RouterLink><template v-if="c.chargennr"> (Charge {{ c.chargennr }})</template>
+              <a v-if="c.zeugnisDatei" :href="c.zeugnisDatei" target="_blank" rel="noopener" class="ml-1 text-accent hover:underline">Zeugnis {{ c.zeugnis }}</a><span v-else-if="c.zeugnis" class="ml-1 text-mute">{{ c.zeugnis }}</span>
+            </template>
+            <span v-if="!lauf.material.chargen.length" class="text-warn">in der Fertigung noch keine gewählt</span>
+          </span>
+        </p>
       </div>
       <span v-if="offen" class="text-xs" :class="speichern === 'fehler' ? 'text-accent' : 'text-mute'"><Loader v-if="speichern === 'laeuft'" :size="12" class="mr-1 inline animate-spin" />{{ speichern === 'laeuft' ? 'speichert …' : speichern === 'ok' ? 'gespeichert' : speichern === 'fehler' ? 'nicht gespeichert' : '' }}</span>
       <span class="rounded-full px-3 py-1 text-sm font-semibold" :class="BADGE[offen ? ergebnis : ERG[lauf.ergebnis]]">{{ offen ? STATUS_TEXT[ergebnis] : lauf.ergebnis }}<template v-if="offen && fehlend"> · {{ fehlend }} fehlen</template></span>

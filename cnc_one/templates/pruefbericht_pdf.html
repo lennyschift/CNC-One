@@ -19,6 +19,8 @@
   .angaben { display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.2mm 6mm; font-size: 8pt; margin-bottom: 4mm; }
   .angaben .k { color: #666; font-size: 6.8pt; }
   .angaben .v { font-weight: bold; overflow-wrap: anywhere; }
+  .angaben .breit { grid-column: span 2; }
+  .angaben .klein-v { font-weight: normal; font-size: 7pt; }
   table.mess { width: 100%; border-collapse: collapse; font-size: 7.6pt; margin-bottom: 4mm; }
   table.mess th { background: #eef0f3; text-align: left; font-weight: bold; padding: 1.2mm 1.5mm; border-bottom: 0.6pt solid #bbb; }
   table.mess td { padding: 1.2mm 1.5mm; border-bottom: 0.4pt solid #e2e2e2; vertical-align: top; overflow-wrap: anywhere; }
@@ -53,8 +55,11 @@
   <div><div class="k">Teilenummer</div><div class="v">{{ l.teilenummer or '—' }}</div></div>
   <div><div class="k">Bezeichnung</div><div class="v">{{ l.name or '—' }}</div></div>
   <div><div class="k">Zeichnung / Revision</div><div class="v">{{ fb.zeichnungsnr or l.teilenummer or '—' }} / {{ l.revision or '—' }}</div></div>
-  <div><div class="k">Auftrag{% if bestellung %} / Ihre Bestellung{% endif %}</div><div class="v">{{ l.auftragId or '—' }}{% if bestellung %} / {{ bestellung }}{% endif %}</div></div>
-  <div><div class="k">Werkstoff</div><div class="v">{{ fb.material or '—' }}</div></div>
+  <div><div class="k">Auftrag</div><div class="v">{{ l.auftragId or '—' }}</div></div>
+  <div><div class="k">Ihre Bestellnummer</div><div class="v">{{ l.material.bestellnr or bestellung or '—' }}{% if bestelldatum %} vom {{ de(bestelldatum) }}{% endif %}</div></div>
+  <div><div class="k">Einkäufer</div><div class="v">{{ l.material.einkaeufer or '—' }}</div></div>
+  <div><div class="k">Werkstoff</div><div class="v">{{ l.material.werkstoff or fb.material or '—' }}{% if l.material.rohteil %}<br><span class="klein-v">{{ l.material.rohteil }}</span>{% endif %}</div></div>
+  <div class="breit"><div class="k">Materialcharge</div><div class="v">{% for c in l.material.chargen %}{{ charge_text(c) }}{% if not loop.last %}; {% endif %}{% else %}—{% endfor %}</div></div>
   <div><div class="k">Menge / geprüft</div><div class="v">{{ l.menge }} Stk / {{ l.spalten | length }}{% if l.stichprobe %} (Stichprobe){% endif %}</div></div>
   <div><div class="k">Allgemeintoleranz</div><div class="v">{{ klasse }}</div></div>
   <div><div class="k">Prüfer</div><div class="v">{{ l.pruefer or '—' }}</div></div>

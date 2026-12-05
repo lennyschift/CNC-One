@@ -141,6 +141,10 @@ class TestPruefplanApi(IntegrationTestCase):
 
 		l = api.lauf_anlegen(fb.name)
 		self.assertEqual(l["spalten"], ["Teil 1", "Teil 2", "Teil 3"])  # Jedes Stück, ohne Seriennummern
+		self.assertEqual(set(l["material"]), {"werkstoff", "rohteil", "chargen", "bestellnr", "bestelldatum", "einkaeufer", "einkaeuferMail"})
+		self.assertIn(p["id"], [x["id"] for x in api.plaene()])
+		from cnc_one.api import qs as qs_api
+		self.assertIn(fb.name, [x["id"] for x in qs_api.pruefberichte()])  # mit Prüflauf auch ohne Kennzeichen
 		keys = [m["key"] for m in l["merkmale"]]
 		with self.assertRaises(frappe.ValidationError):
 			api.lauf_speichern(l["id"], {"werte": [{"m": keys[0], "s": 0, "w": "12,3x"}]})

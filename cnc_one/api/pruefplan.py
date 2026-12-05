@@ -352,6 +352,48 @@ def _fb_kurz(fb):
 	return frappe.db.get_value("Fertigungsbauteil", fb, ["name", "bauteil", "revision", "teilenummer", "bezeichnung", "kunde", "kunde_name", "auftrag", "menge", "serien_von", "serien_bis", "serien_stellen", "zeichnungsnr", "material", "kunden_serialnr", "status"], as_dict=True)
 
 
+def material_angaben(fb_id):
+	"""Werkstoff, Rohteil und die in der Fertigung entnommenen Chargen (mit Zeugnis) sowie Bestellnummer und Einkäufer
+	des Kunden aus dem Auftrag – für Prüflauf, Prüfbericht und QS-Liste."""
+	fb = frappe.db.get_value("Fertigungsbauteil", fb_id, ["material", "roh_werkstoff", "roh_info", "roh_charge", "roh_entnahmen", "auftrag"], as_dict=True)
+	if not fb:
+		return {"werkstoff": "", "rohteil": "", "chargen": [], "bestellnr": "", "bestelldatum": "", "einkaeufer": "", "einkaeuferMail": ""}
+	try:
+		entnahmen = json.loads(fb.roh_entnahmen) if fb.roh_entnahmen else []
+	except ValueError:
+		entnahmen = []
+	ids = []
+	for e in entnahmen if isinstance(entnahmen, list) else []:
+		if isinstance(e, dict) and e.get("charge") and e["charge"] not in ids:
+			ids.append(e["charge"])
+	if not ids and fb.roh_charge:
+		ids = [fb.roh_charge]
+	chargen = []
+	for cid in ids[:20]:
+		c = frappe.db.get_value("Rohmaterialcharge", cid, ["name", "interne_nr", "chargennr", "lieferant", "zeugnis", "zeugnis_datei", "abmessung_text", "form"], as_dict=True)
+		if not c:
+			chargen.append({"id": cid, "interneNr": cid, "chargennr": "", "lieferant": "", "zeugnis": "", "zeugnisDatei": "", "abmessung": ""})
+			continue
+		chargen.append({
+			"id": c.name, "interneNr": c.interne_nr or c.name, "chargennr": c.chargennr or "", "zeugnis": c.zeugnis or "", "zeugnisDatei": c.zeugnis_datei or "",
+			"lieferant": (frappe.db.get_value("Lieferant", c.lieferant, "lieferantenname") or c.lieferant) if c.lieferant else "",
+			"abmessung": " ".join(x for x in (c.form, c.abmessung_text) if x),
+		})
+	a = frappe.db.get_value("Auftrag", fb.auftrag, ["kundenbestellnr", "bestelldatum", "kontakt_name", "kontakt_email"], as_dict=True) if fb.auftrag else None
+	a = a or frappe._dict()
+	return {
+		"werkstoff": fb.roh_werkstoff or fb.material or "", "rohteil": fb.roh_info or "", "chargen": chargen,
+		"bestellnr": a.kundenbestellnr or "", "bestelldatum": _iso(a.bestelldatum), "einkaeufer": a.kontakt_name or "", "einkaeuferMail": a.kontakt_email or "",
+	}
+
+
+def charge_text(c):
+	"""„Interne Nr. (Charge 1234, Lieferant, 3.1)“ für Bericht und Listen."""
+	teile = [f"Charge {c['chargennr']}" if c.get("chargennr") else "", c.get("lieferant") or "", c.get("zeugnis") or ""]
+	rest = ", ".join(t for t in teile if t)
+	return f"{c['interneNr']} ({rest})" if rest else c["interneNr"]
+
+
 def _spalten_vorschlag(fb):
 	"""Spalten nach Prüfumfang des Kunden: Seriennummern (bzw. Teil 1, 2 …), bei „Erstes Stück je Los“ nur das erste."""
 	umfang = frappe.db.get_value("Kunde", fb.kunde, "pruefumfang") if fb.kunde else ""
@@ -514,6 +556,7 @@ def lauf_ui(d):
 		"werte": [{"m": w.merkmal, "s": w.spalte, "w": w.wert if not w.gut else None, "g": w.gut or ""} for w in d.werte],
 		"pruefmittel": pm, "pruefmittelInfo": _pruefmittel_ui(pm.values()), "vorschlaege": _pm_vorschlaege(merkmale) if d.status == "Offen" else {},
 		"bewertung": {"einzel": einzel, "zeile": zeile, "gesamt": gesamt, "teile": _je_teil(einzel, len(spalten))},
+		"material": material_angaben(d.fertigungsbauteil),
 		"bericht": frappe.db.get_value("File", {"attached_to_doctype": "Prueflauf", "attached_to_name": d.name, "file_name": _berichtname(d)}, "file_url") or "",
 	}
 
@@ -659,6 +702,23 @@ def lauf_loeschen(id):
 		frappe.db.set_value("Prueflauf", d.vorgaenger, "status", "Abgeschlossen")
 	frappe.delete_doc("Prueflauf", d.name, ignore_permissions=True)
 	return {"ok": True}
+
+
+@frappe.whitelist(methods=["POST"])
+def plaene():
+	"""Alle Prüfpläne für QS → Prüfpläne (zuletzt geändert zuerst), mit Bauteil, Merkmalen und Prüfläufen."""
+	nur_cnc()
+	out = []
+	for p in frappe.get_all("Pruefplan", fields=["name", "bauteil", "revision", "teilenummer", "status", "freigegeben_von", "freigegeben_am", "modified"], order_by="modified desc", limit=500):
+		b = frappe.db.get_value("Bauteil", p.bauteil, ["bezeichnung", "kunde", "teilenummer"], as_dict=True) or frappe._dict()
+		out.append({
+			"id": p.name, "bauteilId": p.bauteil, "revision": p.revision or "", "teilenummer": p.teilenummer or b.teilenummer or "", "name": b.bezeichnung or "",
+			"kundeName": (frappe.db.get_value("Kunde", b.kunde, "kundenname") or "") if b.kunde else "", "status": p.status or "Entwurf",
+			"freigegebenVon": p.freigegeben_von or "", "freigegebenAm": _iso(p.freigegeben_am), "geaendert": _iso(p.modified),
+			"merkmale": frappe.db.count("Pruefmerkmal", {"parent": p.name, "parenttype": "Pruefplan"}),
+			"laeufe": frappe.db.count("Prueflauf", {"pruefplan": p.name, "status": ["!=", "Ersetzt"]}),
+		})
+	return out
 
 
 @frappe.whitelist(methods=["POST"])

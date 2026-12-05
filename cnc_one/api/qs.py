@@ -327,20 +327,28 @@ def pruefberichte():
 
 	kunden = {}
 	out = []
+	from cnc_one.api.pruefplan import charge_text, material_angaben
+
+	# gekennzeichnete Fertigungsbauteile und alle, für die schon ein Prüflauf angelegt wurde
+	mit_lauf = frappe.get_all("Prueflauf", pluck="fertigungsbauteil", distinct=True, limit=1000)
 	for d in frappe.get_all(
-		"Fertigungsbauteil", filters={"pruefbericht": 1},
-		fields=["name", "auftrag", "auftragsposition_key", "bauteil", "revision", "material", "kunde", "kunde_name", "bezeichnung", "teilenummer", "menge", "status", "termin", "fertig_bis", "kunden_serialnr", "serien_von", "serien_bis"],
+		"Fertigungsbauteil", or_filters={"pruefbericht": 1, "name": ["in", mit_lauf or ["-"]]},
+		fields=["name", "pruefbericht", "auftrag", "auftragsposition_key", "bauteil", "revision", "material", "kunde", "kunde_name", "bezeichnung", "teilenummer", "menge", "status", "termin", "fertig_bis", "kunden_serialnr", "serien_von", "serien_bis"],
 		order_by="creation desc", limit=500,
 	):
 		if d.kunde not in kunden:
 			kunden[d.kunde] = frappe.db.get_value("Kunde", d.kunde, ["pruefumfang", "pruefbericht_hinweis"], as_dict=True) or {}
 		k = kunden[d.kunde]
 		lauf = frappe.get_all("Prueflauf", filters={"fertigungsbauteil": d.name, "status": ["!=", "Ersetzt"]}, fields=["name", "status", "ergebnis"], order_by="creation desc", limit=1)
+		mat = material_angaben(d.name)
 		out.append({
 			"id": d.name, "auftragId": d.auftrag, "kundeName": d.kunde_name or "", "name": d.bezeichnung or "", "teilenummer": d.teilenummer or "",
 			"material": d.material or "", "vorschaubild": _bild_fb(d), "menge": d.menge or 0, "status": d.status, "termin": _iso(d.fertig_bis or d.termin),
 			"kundenSerialnr": d.kunden_serialnr or "", "pruefumfang": k.get("pruefumfang") or "", "hinweis": k.get("pruefbericht_hinweis") or "",
 			"lauf": {"id": lauf[0].name, "status": lauf[0].status, "ergebnis": lauf[0].ergebnis or "offen"} if lauf else None,
+			"bauteilId": d.bauteil or "", "revision": d.revision or "", "werkstoff": mat["werkstoff"], "rohteil": mat["rohteil"],
+			"chargen": [{**c, "text": charge_text(c)} for c in mat["chargen"]], "bestellnr": mat["bestellnr"], "einkaeufer": mat["einkaeufer"],
+			"pruefberichtNoetig": bool(d.get("pruefbericht")),
 		})
 	return out
 

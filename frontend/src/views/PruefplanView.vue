@@ -33,6 +33,7 @@ const auswahl = ref('');
 const vorschlag = ref(null); // { m, liest }
 const zeichnung = ref(null);
 const listeEl = ref(null);
+const editorEl = ref(null);
 const speichern = ref(''); // '' | 'laeuft' | 'ok' | 'fehler'
 const verlauf = [];
 let bereit = false;
@@ -197,6 +198,8 @@ function taste(e) {
 onMounted(() => { laden(); if (!qs.geladen) qs.laden(); window.addEventListener('keydown', taste); });
 onBeforeUnmount(() => window.removeEventListener('keydown', taste));
 watch(() => [route.params.bauteil, route.query.rev], laden);
+// neuer Vorschlag oder anderes Merkmal: Bearbeiten wieder von oben zeigen (Übernehmen und Ausschnitt stehen oben)
+watch(() => [vorschlag.value?.m, auswahl.value], () => { if (editorEl.value) editorEl.value.scrollTop = 0; });
 watch(auswahl, (k) => { if (k) setTimeout(() => listeEl.value?.querySelector(`[data-key="${k}"]`)?.scrollIntoView({ block: 'nearest' }), 0); });
 </script>
 
@@ -251,27 +254,9 @@ watch(auswahl, (k) => { if (k) setTimeout(() => listeEl.value?.querySelector(`[d
           @setzen="setzen" @rahmen="rahmen" @waehlen="waehlen" @verschieben="verschieben" />
       </div>
 
-      <aside class="grid min-h-0 grid-rows-[minmax(170px,40%)_minmax(0,1fr)] gap-3">
-        <!-- Liste: immer sichtbar, rollt für sich -->
-        <section class="card flex min-h-0 flex-col overflow-hidden">
-          <div class="flex items-center gap-2 border-b border-line px-4 py-2 text-sm"><span class="font-semibold">Merkmale</span><span class="text-xs text-mute">{{ sortiert.length }}</span>
-            <span v-if="offeneHinweise" class="ml-auto flex items-center gap-1 text-xs text-warn"><AlertTriangle :size="12" /> {{ offeneHinweise }} ohne Grenzen</span>
-          </div>
-          <div ref="listeEl" class="min-h-0 flex-1 overflow-y-auto">
-            <p v-if="!sortiert.length" class="px-4 py-6 text-center text-sm text-mute">Noch keine Merkmale – Rahmen über ein Maß ziehen.</p>
-            <button v-for="m in sortiert" :key="m.key" :data-key="m.key" class="flex w-full items-start gap-2.5 border-b border-line px-3 py-1.5 text-left text-sm last:border-0 hover:bg-surface2" :class="auswahl === m.key ? 'bg-accent-soft/70' : ''" @click="zeigen(m)">
-              <span class="mt-0.5 grid h-6 min-w-6 place-items-center rounded-full border-2 border-accent px-1 text-xs font-bold text-accent">{{ m.nr }}</span>
-              <span class="min-w-0 flex-1">
-                <span class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium [overflow-wrap:anywhere]">{{ m.nennText || m.bezeichnung || '(ohne Maß)' }}</span><span class="text-xs text-mute">{{ m.art }}</span></span>
-                <span class="block text-xs text-mute [overflow-wrap:anywhere]">{{ toleranzText(m, daten.allgKlasse) }}<template v-if="m.bezeichnung && m.bezeichnung !== m.nennText"> · {{ m.bezeichnung }}</template></span>
-                <span v-if="fehltText(m, daten.allgKlasse) && m.toleranz !== 'keine'" class="block text-xs text-warn">{{ fehltText(m, daten.allgKlasse) }}</span>
-              </span>
-            </button>
-          </div>
-        </section>
-
+      <aside class="grid min-h-0 grid-rows-[minmax(0,1fr)_minmax(170px,35%)] gap-3">
         <!-- Bearbeiten -->
-        <div class="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <div ref="editorEl" class="flex min-h-0 flex-col gap-3 overflow-y-auto">
           <p v-if="plan.zeichnungNeu" class="flex flex-wrap items-center gap-2 rounded-xl bg-warn/15 px-3 py-2 text-sm text-warn">
             <AlertTriangle :size="15" /> Die Zeichnung dieser Revision wurde ersetzt.
             <button class="btn ml-auto !py-1 text-xs" @click="neueZeichnung"><RefreshCw :size="13" /> Neue Zeichnung nehmen</button>
@@ -310,6 +295,24 @@ watch(auswahl, (k) => { if (k) setTimeout(() => listeEl.value?.querySelector(`[d
 
           <label class="block"><span class="label mb-1 block">Notiz zum Prüfplan</span><textarea v-model="daten.notiz" rows="2" maxlength="2000" class="field resize-y" /></label>
         </div>
+
+        <!-- Liste unten: immer sichtbar, rollt für sich; das Bearbeiten steht oben -->
+        <section class="card flex min-h-0 flex-col overflow-hidden">
+          <div class="flex items-center gap-2 border-b border-line px-4 py-2 text-sm"><span class="font-semibold">Merkmale</span><span class="text-xs text-mute">{{ sortiert.length }}</span>
+            <span v-if="offeneHinweise" class="ml-auto flex items-center gap-1 text-xs text-warn"><AlertTriangle :size="12" /> {{ offeneHinweise }} ohne Grenzen</span>
+          </div>
+          <div ref="listeEl" class="min-h-0 flex-1 overflow-y-auto">
+            <p v-if="!sortiert.length" class="px-4 py-6 text-center text-sm text-mute">Noch keine Merkmale – Rahmen über ein Maß ziehen.</p>
+            <button v-for="m in sortiert" :key="m.key" :data-key="m.key" class="flex w-full items-start gap-2.5 border-b border-line px-3 py-1.5 text-left text-sm last:border-0 hover:bg-surface2" :class="auswahl === m.key ? 'bg-accent-soft/70' : ''" @click="zeigen(m)">
+              <span class="mt-0.5 grid h-6 min-w-6 place-items-center rounded-full border-2 border-accent px-1 text-xs font-bold text-accent">{{ m.nr }}</span>
+              <span class="min-w-0 flex-1">
+                <span class="flex flex-wrap items-baseline gap-x-2"><span class="font-medium [overflow-wrap:anywhere]">{{ m.nennText || m.bezeichnung || '(ohne Maß)' }}</span><span class="text-xs text-mute">{{ m.art }}</span></span>
+                <span class="block text-xs text-mute [overflow-wrap:anywhere]">{{ toleranzText(m, daten.allgKlasse) }}<template v-if="m.bezeichnung && m.bezeichnung !== m.nennText"> · {{ m.bezeichnung }}</template></span>
+                <span v-if="fehltText(m, daten.allgKlasse) && m.toleranz !== 'keine'" class="block text-xs text-warn">{{ fehltText(m, daten.allgKlasse) }}</span>
+              </span>
+            </button>
+          </div>
+        </section>
       </aside>
     </div>
   </div>

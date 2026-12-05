@@ -3,7 +3,7 @@
 // Prüfberichte (welche Fertigungsbauteile einen brauchen; Ballons und Messwerte folgen) und die Gliederung (Arten).
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Ruler, ClipboardCheck, ListTree, Plus, FileSpreadsheet, Search, X, Pencil, Copy, Trash2, ChevronDown, ChevronRight, AlertTriangle, Check } from '@lucide/vue';
+import { Ruler, ClipboardCheck, ListTree, ScanLine, Plus, FileSpreadsheet, Search, X, Pencil, Copy, Trash2, ChevronDown, ChevronRight, AlertTriangle, Check } from '@lucide/vue';
 import { useQs } from '../stores/qs.js';
 import { datumText, kwText } from '../lib/kw.js';
 import { tageBis } from '../lib/frist.js';
@@ -18,11 +18,17 @@ const qs = useQs();
 const REITER = [
   { id: 'pruefmittel', label: 'Prüfmittel', icon: Ruler },
   { id: 'berichte', label: 'Prüfberichte', icon: ClipboardCheck },
+  { id: 'plaene', label: 'Prüfpläne', icon: ScanLine },
   { id: 'gliederung', label: 'Gliederung', icon: ListTree },
 ];
 const reiter = computed(() => (REITER.some((r) => r.id === route.params.reiter) ? route.params.reiter : 'pruefmittel'));
 onMounted(() => { qs.laden(); });
-watch(reiter, (r) => { if (r === 'berichte') qs.berichteLaden(); }, { immediate: true });
+watch(reiter, (r) => { if (r === 'berichte') qs.berichteLaden(); if (r === 'plaene') qs.plaeneLaden(); }, { immediate: true });
+const planSuche = ref('');
+const plaeneGefiltert = computed(() => {
+  const q = planSuche.value.trim().toLowerCase();
+  return q ? qs.plaene.filter((p) => [p.id, p.teilenummer, p.name, p.kundeName, p.revision].some((x) => (x || '').toLowerCase().includes(q))) : qs.plaene;
+});
 
 // ---- Prüfmittel
 const suche = ref('');
@@ -89,6 +95,7 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
         <component :is="r.icon" :size="15" /> {{ r.label }}
         <span v-if="r.id === 'pruefmittel' && qs.geladen" class="text-xs tnum opacity-70">{{ qs.pruefmittel.filter((p) => p.status !== 'Ausgemustert').length }}</span>
         <span v-if="r.id === 'berichte' && qs.berichte.length" class="text-xs tnum opacity-70">{{ qs.berichte.length }}</span>
+        <span v-if="r.id === 'plaene' && qs.plaene.length" class="text-xs tnum opacity-70">{{ qs.plaene.length }}</span>
       </RouterLink>
     </div>
 
@@ -166,6 +173,14 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
             <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ x.teilenummer }} · {{ x.id }} · {{ x.auftragId }} · {{ x.kundeName }}</div>
             <div v-if="x.kundenSerialnr" class="text-[11px] font-medium text-accent">Kunden-Serialnr. {{ x.kundenSerialnr }}</div>
           </RouterLink>
+          <div class="min-w-[14rem] flex-1 text-xs">
+            <div><span class="text-mute">Bestellnr.</span> {{ x.bestellnr || '—' }} · <span class="text-mute">Einkäufer</span> {{ x.einkaeufer || '—' }}</div>
+            <div class="[overflow-wrap:anywhere]"><span class="text-mute">Werkstoff</span> {{ x.werkstoff || x.material || '—' }}<template v-if="x.rohteil"> · {{ x.rohteil }}</template></div>
+            <div class="[overflow-wrap:anywhere]"><span class="text-mute">Charge</span>
+              <template v-for="(c, i) in x.chargen" :key="c.id"><template v-if="i">; </template><RouterLink :to="{ path: '/lager', query: { gruppe: 'roh', suche: c.interneNr } }" class="text-accent hover:underline">{{ c.text }}</RouterLink><a v-if="c.zeugnisDatei" :href="c.zeugnisDatei" target="_blank" rel="noopener" class="ml-1 text-accent hover:underline">Zeugnis</a></template>
+              <span v-if="!x.chargen.length" class="text-warn">noch keine gewählt</span>
+            </div>
+          </div>
           <div class="text-xs">
             <div class="tnum">{{ x.menge }} Stk<template v-if="x.termin"> · fertig bis {{ datumText(x.termin) }} · {{ kwText(x.termin) }}</template></div>
             <div class="text-mute">{{ UMFANG[x.pruefumfang] || 'Umfang nicht festgelegt' }}<template v-if="x.hinweis"> · {{ x.hinweis }}</template></div>
@@ -173,8 +188,29 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
           <StatusBadge :status="x.status" />
           <RouterLink v-if="x.lauf" :to="`/prueflauf/${x.lauf.id}`" class="rounded-full px-2.5 py-1 text-xs font-medium" :class="x.lauf.status === 'Offen' ? 'bg-warn/15 text-warn' : x.lauf.ergebnis === 'n.i.O.' ? 'bg-accent-soft text-accent' : 'bg-ok/15 text-ok'">{{ x.lauf.id }} · {{ x.lauf.status === 'Offen' ? 'in Arbeit' : x.lauf.ergebnis }}</RouterLink>
           <RouterLink v-else :to="`/fertigung/${x.id}`" class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn">Prüfbericht offen</RouterLink>
-          <button class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Doch kein Prüfbericht nötig" @click="berichtWeg(x)"><X :size="14" /></button>
+          <RouterLink v-if="x.bauteilId" :to="{ path: `/pruefplan/${x.bauteilId}`, query: x.revision ? { rev: x.revision } : {} }" class="rounded-full border border-line px-2.5 py-1 text-xs hover:bg-surface2">Prüfplan</RouterLink>
+          <button v-if="x.pruefberichtNoetig" class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Doch kein Prüfbericht nötig" @click="berichtWeg(x)"><X :size="14" /></button>
         </div>
+      </div>
+    </template>
+
+    <!-- ===== Prüfpläne ===== -->
+    <template v-else-if="reiter === 'plaene'">
+      <div class="mb-3 flex flex-wrap items-center gap-2">
+        <div class="relative"><Search :size="15" class="absolute left-3 top-1/2 -translate-y-1/2 text-mute" /><input v-model="planSuche" class="field !w-72 !pl-9" placeholder="Teilenummer, Bauteil, Kunde …" /></div>
+        <p class="text-xs text-mute">Ein Prüfplan hängt am Bauteil und seiner Revision; anlegen über Bauteil → „Prüfplan öffnen“ oder in der Fertigung.</p>
+      </div>
+      <div v-if="!plaeneGefiltert.length" class="card grid place-items-center px-6 py-14 text-center text-sm text-mute"><ScanLine :size="34" :stroke-width="1.4" class="mb-3" />{{ qs.plaene.length ? 'Keine Treffer' : 'Noch kein Prüfplan angelegt.' }}</div>
+      <div class="space-y-2">
+        <RouterLink v-for="p in plaeneGefiltert" :key="p.id" :to="{ path: `/pruefplan/${p.bauteilId}`, query: p.revision ? { rev: p.revision } : {} }" class="card flex flex-wrap items-center gap-4 p-3 hover:bg-surface2/50">
+          <div class="min-w-[14rem] flex-1">
+            <div class="text-sm font-medium [overflow-wrap:anywhere]">{{ p.name || 'Ohne Bezeichnung' }}</div>
+            <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ p.teilenummer }}<template v-if="p.revision"> · Rev. {{ p.revision }}</template> · {{ p.kundeName }} · {{ p.id }}</div>
+          </div>
+          <div class="text-xs text-mute tnum">{{ p.merkmale }} Merkmale · {{ p.laeufe }} Prüfläufe</div>
+          <div class="text-xs text-mute">geändert {{ datumText(p.geaendert.slice(0, 10)) }}</div>
+          <span class="rounded-full px-2.5 py-1 text-xs font-medium" :class="p.status === 'Freigegeben' ? 'bg-ok/15 text-ok' : 'bg-warn/15 text-warn'">{{ p.status }}<template v-if="p.status === 'Freigegeben' && p.freigegebenVon"> · {{ p.freigegebenVon }}</template></span>
+        </RouterLink>
       </div>
     </template>
 

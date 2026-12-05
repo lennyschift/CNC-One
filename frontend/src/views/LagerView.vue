@@ -2,6 +2,7 @@
 import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
 import { ref, computed, onMounted } from 'vue';
+import { useRoute } from 'vue-router';
 import { Search, Package, Layers, ArrowDownToLine, ArrowUpFromLine, RotateCcw, SlidersHorizontal } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
 import RohmaterialLager from '../components/RohmaterialLager.vue';
@@ -10,7 +11,8 @@ import NumField from '../components/NumField.vue';
 import { useLieferung } from '../stores/lieferung.js';
 
 const l = useLieferung();
-const gruppe = ref('fertig');
+const route = useRoute();
+const gruppe = ref(route.query.gruppe === 'roh' ? 'roh' : 'fertig');
 const suche = ref('');
 const nurMinus = ref(false);
 onMounted(() => l.lagerLaden().catch(() => {}));
@@ -89,7 +91,7 @@ const SPALTEN = [
       </ListenTabelle>
     </template>
 
-    <RohmaterialLager v-else />
+    <RohmaterialLager v-else :suche="typeof route.query.suche === 'string' ? route.query.suche : ''" />
 
     <StammDialog v-if="gewaehlt" :titel="gewaehlt.teil.name || gewaehlt.teil.teilenummer" :untertitel="`Fertigbauteil Lager · Bestand ${gewaehlt.bestand} Stk`" breite="680px" neu speichern-text="Korrektur buchen" :speichert="speichert" :gueltig="!!Math.round(korrektur.menge) && !!korrektur.grund.trim()" @schliessen="gewaehlt = null" @speichern="korrigieren">
       <section>

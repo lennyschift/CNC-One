@@ -64,7 +64,7 @@ def _tabelle(l):
 def pdf_erzeugen(d):
 	from cnc_one.api.belegdruck import _vorlage
 	from cnc_one.api.firma import firma_ui
-	from cnc_one.api.pruefplan import lauf_ui
+	from cnc_one.api.pruefplan import charge_text, lauf_ui
 	from cnc_one.logic import pdf
 
 	l = lauf_ui(d)
@@ -78,6 +78,7 @@ def pdf_erzeugen(d):
 		"l": l, "f": firma, "zeilen": zeilen, "bloecke": bloecke, "fb": fb, "bestellung": bestellung or "",
 		"klasse": f"ISO 2768-{l['allgKlasse']} ({pp.KLASSE_TEXT.get(l['allgKlasse'], '')})", "status_text": STATUS_TEXT,
 		"datum": getdate(d.datum) if d.datum else None,
+		"bestelldatum": getdate(l["material"]["bestelldatum"]) if l["material"]["bestelldatum"] else None, "charge_text": charge_text,
 		"stempel": "ERSETZT" if d.status == "Ersetzt" else ("ENTWURF" if d.status == "Offen" else ""),
 	})
 	return pdf.pdf_a3(html, titel=f"Prüfbericht {d.name}", autor=firma.get("firmenname", ""))
@@ -164,7 +165,7 @@ def excel(d):
 	from openpyxl.styles import Alignment, Font, PatternFill
 	from openpyxl.utils import get_column_letter
 
-	from cnc_one.api.pruefplan import lauf_ui
+	from cnc_one.api.pruefplan import charge_text, lauf_ui
 
 	l = lauf_ui(d)
 	zeilen = _tabelle(l)
@@ -176,6 +177,9 @@ def excel(d):
 		("Teilenummer", l["teilenummer"]), ("Bezeichnung", l["name"]), ("Revision", l["revision"]), ("Allgemeintoleranz", f"ISO 2768-{l['allgKlasse']}"),
 		("Art", l["art"] + (" (Stichprobe)" if l["stichprobe"] else "")), ("Prüfer", l["pruefer"]), ("Datum", getdate(l["datum"]) if l["datum"] else ""),
 		("Ergebnis", l["ergebnis"]), ("Status", l["status"]),
+		("Ihre Bestellnummer", l["material"]["bestellnr"]), ("Einkäufer", l["material"]["einkaeufer"]),
+		("Werkstoff", " · ".join(x for x in (l["material"]["werkstoff"], l["material"]["rohteil"]) if x)),
+		("Materialcharge", "; ".join(charge_text(c) for c in l["material"]["chargen"])),
 	]
 	for i, (k, v) in enumerate(kopf, start=1):
 		ws.cell(i, 1, k).font = Font(bold=True)

@@ -21,7 +21,8 @@ import DatumFeld from './DatumFeld.vue';
 
 const ws = useWerkstoff();
 const ui = useUi();
-const alle = ref(false);
+const props = defineProps({ suche: { type: String, default: '' } }); // Vorbelegung, z. B. Charge aus dem Prüflauf
+const alle = ref(!!props.suche); // gesuchte Charge kann schon verbraucht sein
 const liste = ref([]);
 async function laden() { liste.value = await ws.chargenLaden(true, alle.value); }
 onMounted(async () => {
@@ -30,7 +31,7 @@ onMounted(async () => {
 });
 
 // ---- Filter
-const filter = reactive({ suche: '', werkstoff: '', form: '', abmessung: '', zustand: '', pruefung: '' });
+const filter = reactive({ suche: props.suche, werkstoff: '', form: '', abmessung: '', zustand: '', pruefung: '' });
 const gruppiert = ref(true);
 const eindeutig = (werte) => [...new Set(werte.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'de', { numeric: true }));
 const werkstoffe = computed(() => eindeutig(liste.value.map((c) => c.werkstoff)));
