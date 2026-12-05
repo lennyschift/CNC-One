@@ -1,41 +1,56 @@
-// Anfrage-Tabellen in Mails deuten: welche Spalte ist Teilenummer, Menge, Liefertermin. Zuerst gilt die angelernte
-// Vorlage (Kunde/Kontakt, Spaltenüberschriften), sonst Stichwörter. Werte je Zeile: Menge(n) und Liefertermin.
+// Anfrage-Tabellen in Mails deuten: welche Spalte welches Feld der Workbench ist (Teilenummer, Zeichnungsnummer, Index,
+// Menge, Liefertermin …). Zuerst gilt die angelernte Vorlage (Kunde/Kontakt, Spaltenüberschriften), sonst Stichwörter.
 
 export const ROLLEN = [
   { id: 'teilenummer', label: 'Teilenummer' },
   { id: 'bezeichnung', label: 'Bezeichnung' },
-  { id: 'menge', label: 'Menge' },
+  { id: 'zeichnungsnr', label: 'Zeichnungsnummer' },
+  { id: 'revision', label: 'Index / Revision' },
+  { id: 'zeichnungsdatum', label: 'Zeichnungsdatum' },
+  { id: 'menge', label: 'Menge / Staffel' },
   { id: 'liefertermin', label: 'Liefertermin' },
+  { id: 'werkstoff', label: 'Werkstoff' },
+  { id: 'hinweis', label: 'Bemerkung' },
 ];
 
-const STICHWORT = {
-  teilenummer: /part\s*-?\s*(no|nr|number|num)\b|partnumber|teile?\s*-?\s*(nr|nummer)|sach\s*-?\s*(nr|nummer)|artikel\s*-?\s*(nr|nummer)?|article|item\s*no|material\s*-?\s*(nr|nummer)|zeichnungs\s*-?\s*(nr|nummer)|drawing\s*(no|number)/i,
-  bezeichnung: /^(bezeichnung|benennung|beschreibung|teilebezeichnung|artikelbezeichnung|kurztext|description|desc\.?|designation|part\s*name|teilename|titel|title)\b/i,
-  menge: /^(menge|anzahl|stückzahl|stueckzahl|stk\.?|qty\.?|quantity|pcs\.?|pieces|bestellmenge|anfragemenge)\b/i,
-  liefertermin: /liefer\s*-?\s*(termin|datum|date)|wunsch\s*-?\s*termin|delivery|due\s*date|^termin$|^lt$/i,
-};
+// Reihenfolge zählt: Zeichnungsdatum vor Zeichnungsnummer und Liefertermin, Bezeichnung (enthält „zeichnung“) vor den Nummern
+const STICHWORT = [
+  ['zeichnungsdatum', /zeichnungs?\s*-?\s*(datum|stand)|^mod\.?\s*-?\s*dat|änderungs\s*-?\s*(datum|stand)|ausgabe\s*-?\s*(datum|stand)|revision\s*-?\s*date|drawing\s*date/i],
+  ['liefertermin', /liefer\s*-?\s*(termin|datum|date)|wunsch\s*-?\s*termin|delivery|due\s*date|^termin$|^lt$/i],
+  ['menge', /^(menge|mengen|anzahl|stückzahl|stueckzahl|stk\.?|qty\.?|quantity|quantities|pcs\.?|pieces|bestellmenge|anfragemenge|staffel|losgröße|losgroesse|lot\s*size)\b/i],
+  ['bezeichnung', /^(bezeichnung|benennung|beschreibung|teilebezeichnung|artikelbezeichnung|kurztext|description|desc\.?|designation|part\s*name|teilename|titel|title)\b/i],
+  ['zeichnungsnr', /zeichnungs?\s*-?\s*(nr|nummer|no)|^zeichnung$|drawing\s*-?\s*(no|nr|number)?$/i],
+  ['teilenummer', /part\s*-?\s*(no|nr|number|num)\b|partnumber|teile?\s*-?\s*(nr|nummer)|sach\s*-?\s*(nr|nummer)|artikel\s*-?\s*(nr|nummer)?|article|item\s*no|material\s*-?\s*(nr|nummer|no)|ident\s*-?\s*(nr|nummer|no)|id\.?\s*-?\s*no/i],
+  ['revision', /^(index|idx\.?|rev\.?|revision|änderungs\s*-?\s*index|ä\.?\s*-?\s*index|ai|version|vers\.?)$/i],
+  ['werkstoff', /^(werkstoff|material|materialqualität|werkstoff\s*-?\s*nr\.?|material\s*grade|grade|güte)$/i],
+  ['hinweis', /^(bemerkung|bemerkungen|hinweis|hinweise|anmerkung|kommentar|remark|remarks|comment|comments|note|notes|info)$/i],
+];
 
 export const kopfText = (s) => (s ?? '').toLowerCase().split(/\s+/).filter(Boolean).join(' ');
 const schluessel = (s) => (s ?? '').toLowerCase().replace(/[\s_\-./]+/g, '');
 
 const GEWICHT = { vorlage: 100, stichwort: 10, inhalt: 1 };
-const IST_MENGE = /^\d{1,3}([.,]?\d{3})*\s*(stk\.?|st\.?|pcs\.?|stück)?(\s*[/;,]\s*\d{1,3}([.,]?\d{3})*\s*(stk\.?|st\.?|pcs\.?|stück)?)*$/i;
+// Eine Menge oder eine Staffel: "2", "1.000 Stk", "10/25/50", "5-8-10-12", "5 – 10 – 20"
+const IST_MENGE = /^\d{1,3}([.,]?\d{3})*\s*(stk\.?|st\.?|pcs\.?|stück)?(\s*[/;,\-–+]\s*\d{1,3}([.,]?\d{3})*\s*(stk\.?|st\.?|pcs\.?|stück)?)*$/i;
 
 // Ist der Text ein Wert dieser Rolle (und damit keine Überschrift)?
 function istWert(rolle, text, dateien) {
   if (rolle === 'menge') return IST_MENGE.test(text.trim());
-  if (rolle === 'liefertermin') return !!datumAus(text);
-  return dateien.some((d) => passtZu(text, d));
+  if (rolle === 'liefertermin' || rolle === 'zeichnungsdatum') return !!datumAus(text);
+  if (rolle === 'teilenummer' || rolle === 'zeichnungsnr') return dateien.some((d) => passtZu(text, d));
+  return false;
 }
+const istNummer = (r) => r === 'teilenummer' || r === 'zeichnungsnr';
 
 // Werte einer Spalte (ohne leere Zellen)
 const spalte = (zeilen, i) => zeilen.map((z) => (z[i] ?? '').trim()).filter(Boolean);
 const anteil = (werte, test) => (werte.length ? werte.filter(test).length / werte.length : 0);
 
 // Spaltenrollen aus Kopfzeile (Vorlage, dann Stichwörter) und, wo das nicht reicht, aus dem Inhalt der Datenzeilen:
-// Teilenummer = Spalte, deren Werte zu den Dateien der Mail passen; Menge = Zahlenspalte, die keine laufende Nummer
-// ist; Liefertermin = Datumsspalte, bei mehreren die mit den späteren Daten. Liefert { rollen, quellen }.
-function rollenFuer(kopf, zeilen, vorlage = {}, dateien = []) {
+// Spalte, deren Werte zu den Dateien der Mail passen = Teilenummer (oder Zeichnungsnummer, wenn der Dateiname beim Kunden
+// die Zeichnungsnummer ist, `dateiRolle`); Menge = Zahlenspalte, die keine laufende Nummer ist; Liefertermin =
+// Datumsspalte, bei mehreren die mit den späteren Daten. Liefert { rollen, quellen }.
+function rollenFuer(kopf, zeilen, vorlage = {}, dateien = [], dateiRolle = 'teilenummer') {
   const breite = Math.max(kopf.length, ...zeilen.map((z) => z.length));
   const rollen = Array(breite).fill('');
   const quellen = Array(breite).fill('');
@@ -45,18 +60,18 @@ function rollenFuer(kopf, zeilen, vorlage = {}, dateien = []) {
     const i = v ? kopf.findIndex((c, j) => !rollen[j] && kopfText(c) === v) : -1;
     if (i >= 0) setzen(i, r.id, 'vorlage');
   }
-  for (const r of ROLLEN) {
-    if (rollen.includes(r.id)) continue;
-    const i = kopf.findIndex((c, j) => !rollen[j] && STICHWORT[r.id].test((c ?? '').trim()));
-    if (i >= 0) setzen(i, r.id, 'stichwort');
+  for (const [id, re] of STICHWORT) {
+    if (rollen.includes(id)) continue;
+    const i = kopf.findIndex((c, j) => !rollen[j] && re.test((c ?? '').trim()));
+    if (i >= 0) setzen(i, id, 'stichwort');
   }
   // Bezeichnung über mehrere Spalten (Überschrift nur über der ersten): leere Kopfzellen rechts daneben gehören dazu
   const bez = rollen.indexOf('bezeichnung');
   if (bez >= 0 && kopf.length) for (let i = bez + 1; i < breite && !rollen[i] && !(kopf[i] ?? '').trim() && spalte(zeilen, i).length; i++) setzen(i, 'bezeichnung', quellen[bez]);
   const frei = () => [...Array(breite).keys()].filter((i) => !rollen[i]);
-  if (!rollen.includes('teilenummer') && dateien.length) {
+  if (!rollen.includes(dateiRolle) && dateien.length) {
     const treffer = frei().map((i) => [i, spalte(zeilen, i).filter((w) => dateien.some((d) => passtZu(w, d))).length]).sort((a, b) => b[1] - a[1])[0];
-    if (treffer?.[1]) setzen(treffer[0], 'teilenummer', 'inhalt');
+    if (treffer?.[1]) setzen(treffer[0], dateiRolle, 'inhalt');
   }
   if (!rollen.includes('menge')) {
     const kandidat = frei().map((i) => {
@@ -79,14 +94,14 @@ function rollenFuer(kopf, zeilen, vorlage = {}, dateien = []) {
 // Die passende Tabelle der Mail mit Kopfzeile und Spaltenrollen, oder null. Gebraucht werden die Teilenummer und Menge
 // oder Liefertermin. Als Kopfzeile kommen die ersten drei Zeilen in Frage oder keine (dann zählt nur der Inhalt).
 // `dateien`: Namen der Zeichnungen/Modelle in der Mail (für die Teilenummer-Spalte nach Inhalt).
-export function tabelleDeuten(tabellen, vorlage = {}, dateien = []) {
+export function tabelleDeuten(tabellen, vorlage = {}, dateien = [], dateiRolle = 'teilenummer') {
   let beste = null;
   (tabellen ?? []).forEach((t, ti) => {
     for (let k = -1; k < Math.min(3, t.length - 1); k++) {
       const kopf = k >= 0 ? t[k] : [];
       const zeilen = t.slice(k + 1);
-      const { rollen, quellen } = rollenFuer(kopf, zeilen, vorlage, dateien);
-      if (!rollen.includes('teilenummer') || !(rollen.includes('menge') || rollen.includes('liefertermin'))) continue;
+      const { rollen, quellen } = rollenFuer(kopf, zeilen, vorlage, dateien, dateiRolle);
+      if (!rollen.some(istNummer) || !(rollen.includes('menge') || rollen.includes('liefertermin'))) continue;
       // Eine Kopfzeile, deren Zellen in den erkannten Spalten selbst keine Werte sind, ist wahrscheinlich die Überschrift
       const wieKopf = k >= 0 && rollen.every((r, i) => !r || !istWert(r, kopf[i] ?? '', dateien));
       const wert = quellen.reduce((s, q) => s + (GEWICHT[q] ?? 0), 0) + (wieKopf ? 0.5 : 0);
@@ -99,11 +114,11 @@ export function tabelleDeuten(tabellen, vorlage = {}, dateien = []) {
 }
 
 // Spaltenrollen für eine selbst gewählte Kopfzeile (k = -1: keine Kopfzeile)
-export function rollenMitKopf(tabelle, k, vorlage = {}, dateien = []) {
-  return rollenFuer(k >= 0 ? tabelle[k] : [], tabelle.slice(k + 1), vorlage, dateien);
+export function rollenMitKopf(tabelle, k, vorlage = {}, dateien = [], dateiRolle = 'teilenummer') {
+  return rollenFuer(k >= 0 ? tabelle[k] : [], tabelle.slice(k + 1), vorlage, dateien, dateiRolle);
 }
 
-// Menge(n) aus einer Zelle: "2", "1.000 Stk", "10/25/50" (= Staffel)
+// Menge(n) aus einer Zelle: "2", "1.000 Stk", "10/25/50" oder "5-8-10-12" (= Staffel)
 export function mengenAus(text) {
   const werte = (text ?? '').split(/[^\d.]+/).map((x) => Number(x.replace(/\./g, ''))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e7);
   return [...new Set(werte)].sort((a, b) => a - b);
@@ -124,8 +139,18 @@ export function datumAus(text) {
 
 // Werte einer Datenzeile nach den Spaltenrollen
 export function zeileWerte(zeile, rollen) {
-  const zelle = (rolle) => { const i = rollen.indexOf(rolle); return i >= 0 ? (zeile[i] ?? '') : ''; };
-  return { teilenummer: zelle('teilenummer').trim(), bezeichnung: rollen.map((r, i) => (r === 'bezeichnung' ? (zeile[i] ?? '').trim() : '')).filter(Boolean).join(' ').replace(/\s+/g, ' '), menge: mengenAus(zelle('menge')), liefertermin: datumAus(zelle('liefertermin')) };
+  const zelle = (rolle) => { const i = rollen.indexOf(rolle); return i >= 0 ? String(zeile[i] ?? '').trim() : ''; };
+  return {
+    teilenummer: zelle('teilenummer'),
+    bezeichnung: rollen.map((r, i) => (r === 'bezeichnung' ? String(zeile[i] ?? '').trim() : '')).filter(Boolean).join(' ').replace(/\s+/g, ' '),
+    zeichnungsnr: zelle('zeichnungsnr'),
+    revision: zelle('revision'),
+    zeichnungsdatum: datumAus(zelle('zeichnungsdatum')),
+    menge: mengenAus(zelle('menge')),
+    liefertermin: datumAus(zelle('liefertermin')),
+    werkstoff: zelle('werkstoff'),
+    hinweis: zelle('hinweis'),
+  };
 }
 
 // Passt eine Teilenummer aus der Tabelle zu einem Dateinamen (Bauteil aus der Mail)?

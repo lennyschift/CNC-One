@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { MapPin, UserRound, Hash, Eye, FilePlus2, Send, Check, Loader, AlertTriangle, Inbox, Lock, ClipboardList, LogOut, Layers, ShoppingCart, FileText } from '@lucide/vue';
+import { MapPin, UserRound, Hash, Eye, FilePlus2, Send, Check, Loader, AlertTriangle, Inbox, Lock, ClipboardList, LogOut, Layers, ShoppingCart, FileText, Paperclip } from '@lucide/vue';
 import { useBelege } from '../stores/belege.js';
 import AnfrageDialog from '../components/AnfrageDialog.vue';
 import MaterialAnfrageDialog from '../components/MaterialAnfrageDialog.vue';
@@ -10,6 +10,7 @@ import AngebotAnfragen from '../components/AngebotAnfragen.vue';
 import BestellungImportDialog from '../components/BestellungImportDialog.vue';
 import AuftragDialog from '../components/AuftragDialog.vue';
 import BelegLink from '../components/BelegLink.vue';
+import NachgereichtDialog from '../components/NachgereichtDialog.vue';
 import { useAnfragen } from '../stores/anfragen.js';
 import { fremdPositionen } from '../lib/anfrage.js';
 import { useUi } from '../stores/ui.js';
@@ -138,6 +139,14 @@ async function ansichtVerlassen() {
         <span class="min-w-0 truncate">Aus der Mail-Anfrage von <strong>{{ a.mailAnfrage.vonName || a.mailAnfrage.vonEmail }}</strong>: {{ a.mailAnfrage.betreff }}</span>
         <span class="ml-auto shrink-0 text-xs text-accent">Mail ansehen</span>
       </RouterLink>
+      <!-- Im Mail-Verlauf nachgeschickte Zeichnungen/Modelle -->
+      <div v-if="a.mailAnfrage?.nachgereicht" class="-mt-2 mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-accent/40 px-3.5 py-2 text-sm">
+        <Paperclip :size="15" class="shrink-0 text-accent" />
+        <span><strong>{{ a.mailAnfrage.nachgereicht }} Datei{{ a.mailAnfrage.nachgereicht === 1 ? '' : 'en' }}</strong> im Mail-Verlauf nachgeschickt, noch nicht zugeordnet.</span>
+        <button v-if="!a.nurAnsicht" class="btn btn-primary ml-auto !py-1 text-sm" @click="a.nachgereichtLaden()">Zuordnen</button>
+        <span v-else class="ml-auto text-xs text-mute">Das Angebot ist versendet: zum Ergänzen eine neue Fassung anlegen.</span>
+      </div>
+      <NachgereichtDialog v-if="a.nachgereicht && a.nachgereicht.mailId === a.mailAnfrage?.id && !a.nurAnsicht" @schliessen="a.nachgereichtZeigen(null, [])" />
       <div class="grid gap-5 lg:grid-cols-[1fr_auto]">
         <fieldset :disabled="!!a.nurAnsicht" class="m-0 grid min-w-0 gap-4 border-0 p-0 md:grid-cols-[minmax(240px,1.2fr)_1fr_120px_1fr]">
           <CustomerCombobox v-model="a.kopf.kundeId" />

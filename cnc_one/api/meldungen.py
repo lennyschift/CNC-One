@@ -27,6 +27,7 @@ ARTEN = [
 	("mailfehler", "Fehler beim Mail-Abruf", "Postfach für Anfragen oder Rechnungen nicht erreichbar"),
 	("anfragen", "Neue Anfragen", "Anfragen im Posteingang ohne Angebot"),
 	("angebotsfrist", "Angebotsfrist", "Angebot muss bald raus (2 Tage vorher)"),
+	("nachgereicht", "Nachgeschickte Dateien", "Zeichnung oder Modell kam im Mail-Verlauf einer Anfrage nach"),
 	("fertigung", "Fertigung überfällig", "Fertig-bis-Termin überschritten"),
 	("lieferant", "Antworten der Lieferanten", "neue Antwort auf eine Lieferantenanfrage"),
 	("eingangsrechnung", "Neue Eingangsrechnungen", "noch nicht geprüft"),
@@ -113,6 +114,31 @@ def _anfragen(heute):
 				"wichtig" if x["angebotsfrist"] <= str(heute) else "hinweis", x["angebotsfrist"],
 			))
 	return out, frist
+
+
+def _nachgereicht(heute):
+	"""Anfragen der letzten 60 Tage mit Angebot, in deren Verlauf Zeichnungen/Modelle nachkamen, die noch fehlen."""
+	from cnc_one.api.mail import nachgereicht_liste
+
+	if not _darf("Mail Anfrage"):
+		return []
+	namen = frappe.get_all(
+		"Mail Anfrage", filters={"angebot": ["is", "set"], "status": ["!=", "Keine Anfrage"], "letzte_nachricht": [">=", add_days(heute, -60)]},
+		pluck="name", order_by="letzte_nachricht desc", limit=MAX_JE_ART,
+	)
+	out = []
+	for n in namen:
+		d = frappe.get_doc("Mail Anfrage", n)
+		neu = nachgereicht_liste(d)
+		if not neu:
+			continue
+		wer = d.kunde_name or d.von_name or d.von_email
+		out.append(_m(
+			f"nachgereicht:{n}", "nachgereicht", f"{len(neu)} Datei{'' if len(neu) == 1 else 'en'} nachgeschickt: {wer}",
+			f"{d.angebot} – " + ", ".join(x["name"] for x in neu[:4]) + (" …" if len(neu) > 4 else ""), f"/posteingang/{n}",
+			neu[-1]["datum"][:10], "wichtig", hashlib.sha1(",".join(sorted(x["url"] for x in neu)).encode()).hexdigest()[:12],
+		))
+	return out
 
 
 def _fertigung(heute, bilder):
@@ -211,6 +237,7 @@ def berechnen(z, bilder=False):
 		"erinnerung": lambda: _erinnerungen(z, heute),
 		"mailfehler": lambda: _mailfehler(heute),
 		"anfragen": lambda: _anfragen(heute),
+		"nachgereicht": lambda: _nachgereicht(heute),
 		"fertigung": lambda: _fertigung(heute, bilder),
 		"lieferant": _lieferanten,
 		"eingangsrechnung": _eingangsrechnungen,

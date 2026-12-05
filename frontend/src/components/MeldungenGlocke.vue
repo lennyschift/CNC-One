@@ -5,7 +5,7 @@ import { ref, computed, onMounted, onBeforeUnmount } from 'vue';
 import { useRouter } from 'vue-router';
 import { onClickOutside } from '@vueuse/core';
 import {
-  Bell, Check, Clock, RotateCcw, Settings2, Plus, X, StickyNote, MailWarning, Inbox, Hourglass, Factory, Send, FileInput, Receipt, Ruler, ClipboardCheck, CheckCheck,
+  Bell, Check, Clock, RotateCcw, Settings2, Plus, X, StickyNote, MailWarning, Inbox, Hourglass, Factory, Send, FileInput, Receipt, Ruler, ClipboardCheck, CheckCheck, Paperclip,
 } from '@lucide/vue';
 import { useMeldungen } from '../stores/meldungen.js';
 import { datumMitKw, alsIso } from '../lib/kw.js';
@@ -30,7 +30,7 @@ function umschalten() {
   if (offen.value) { ansicht.value = 'liste'; m.laden(true); }
 }
 
-const SYMBOL = { erinnerung: StickyNote, mailfehler: MailWarning, anfragen: Inbox, angebotsfrist: Hourglass, fertigung: Factory, lieferant: Send, eingangsrechnung: FileInput, rechnung: Receipt, pruefmittel: Ruler, pruefbericht: ClipboardCheck };
+const SYMBOL = { erinnerung: StickyNote, mailfehler: MailWarning, anfragen: Inbox, angebotsfrist: Hourglass, nachgereicht: Paperclip, fertigung: Factory, lieferant: Send, eingangsrechnung: FileInput, rechnung: Receipt, pruefmittel: Ruler, pruefbericht: ClipboardCheck };
 const zahl = computed(() => m.stand.wichtig);
 const hinweise = computed(() => m.stand.offen.length - m.stand.wichtig);
 const liste = computed(() => m.stand[reiter.value] ?? []);

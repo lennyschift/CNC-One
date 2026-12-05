@@ -90,6 +90,7 @@ const nummerHinweis = computed(() => {
   if (!String(props.teil.teilenummer ?? '').trim()) return { warn: true, text: 'Teilenummer fehlt: ohne sie entsteht kein Bauteil' };
   if (props.teil.nummerQuelle === 'Dateiname') return { warn: true, text: 'Aus dem Dateinamen, bitte prüfen' };
   if (props.teil.nummerQuelle === 'Tabelle') return { warn: false, text: 'Aus der Anfragetabelle' };
+  if (props.teil.nummerQuelle === 'Mail') return { warn: false, text: 'Bei der Übernahme der Anfrage eingetragen' };
   if (props.teil.nummerQuelle === 'Zeichnung') return { warn: false, text: 'Aus der Zeichnung' };
   return null;
 });
@@ -105,11 +106,12 @@ const groesse = (b) => (b > 1e6 ? `${zahl(b / 1e6, 1)} MB` : `${zahl(b / 1e3, 0)
         <PartImage iso :teil="teil" :groesse="104" />
         <div class="min-w-[260px] flex-1">
           <input v-model="teil.name" class="w-full bg-transparent text-2xl font-semibold tracking-tight outline-none placeholder:text-mute" placeholder="Bezeichnung des Bauteils" />
-          <div class="mt-3 grid max-w-2xl grid-cols-[1fr_1fr_90px] gap-3">
+          <div class="mt-3 grid max-w-3xl grid-cols-2 gap-3 md:grid-cols-[1fr_1fr_90px_170px]">
             <label class="block"><span class="label mb-1 block">Teilenummer</span><input v-model="teil.teilenummer" class="field" :class="nummerHinweis?.warn ? '!border-warn !bg-warn/10' : ''" :disabled="bestand" placeholder="z. B. F31.683.122" @input="teil.nummerQuelle = 'Hand'" />
               <span v-if="nummerHinweis" class="mt-0.5 block text-[11px]" :class="nummerHinweis.warn ? 'text-warn' : 'text-mute'">{{ nummerHinweis.text }}</span></label>
             <label class="block"><span class="label mb-1 block">Zeichnungsnummer</span><input v-model="teil.zeichnungsnr" class="field" placeholder="optional" /></label>
             <label class="block"><span class="label mb-1 block">Revision</span><input v-model="teil.revision" class="field" placeholder="–" /></label>
+            <label class="block"><span class="label mb-1 block">Zeichnungsdatum</span><DatumFeld v-model="teil.zeichnungsdatum" /></label>
           </div>
           <div class="mt-3 grid max-w-2xl gap-3 md:grid-cols-2">
             <label class="block"><span class="label mb-1 block">Beschreibung für den Kunden <span class="font-normal normal-case text-mute">(steht im Angebot)</span></span>

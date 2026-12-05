@@ -471,14 +471,20 @@ class TestTabellenvorlage(IntegrationTestCase):
 		d = mail.verarbeiten(zz_html_mail(mid="<zz-t1@zz-kunde.de>"))
 		ui = mail_api.anfrage_ui(frappe.get_doc("Mail Anfrage", d.name))
 		self.assertEqual(ui["tabellen"][0][0], ["Nr.", "Partnumber", "Description", "Quantity"])
-		self.assertEqual(ui["tabellenVorlage"], {"spalten": {}, "quelle": ""})
-		v = mail_api.tabellenvorlage_lernen(d.name, {"teilenummer": " Partnumber ", "menge": "Quantity", "liefertermin": "", "fremd": "x"})
-		self.assertEqual(v, {"spalten": {"teilenummer": "partnumber", "menge": "quantity"}, "quelle": "Kontakt"})
+		self.assertEqual(ui["tabellenVorlage"], {"spalten": {}, "quelle": "", "dateiname": "teilenummer"})
+		v = mail_api.tabellenvorlage_lernen(d.name, {"teilenummer": " Partnumber ", "menge": "Quantity", "liefertermin": "", "fremd": "x", "revision": "Index"})
+		self.assertEqual(v, {"spalten": {"teilenummer": "partnumber", "revision": "index", "menge": "quantity"}, "quelle": "Kontakt", "dateiname": "teilenummer"})
 		self.assertEqual(mail_api.tabellenvorlage(self.kunde, "ZWEI@zz-kunde.de")["quelle"], "Kunde")
 		self.assertEqual(mail_api.tabellenvorlage(self.kunde, "zwei@zz-kunde.de")["spalten"]["menge"], "quantity")
 		with self.assertRaises(frappe.ValidationError):
 			mail_api.tabellenvorlage_lernen(d.name, {"menge": "Quantity"})
-		self.assertEqual(mail_api.tabellenvorlage_vergessen(d.name), {"spalten": {}, "quelle": ""})
+		# nur die Zeichnungsnummer als Nummernspalte genügt auch (Kunde, bei dem der Dateiname die Zeichnungsnummer ist)
+		self.assertEqual(mail_api.tabellenvorlage_lernen(d.name, {"zeichnungsnr": "Zeichnungs-Nr.", "menge": "Menge"})["spalten"], {"zeichnungsnr": "zeichnungs-nr.", "menge": "menge"})
+		self.assertEqual(mail_api.dateiname_setzen(d.name, "zeichnungsnr")["dateiname"], "zeichnungsnr")
+		self.assertEqual(mail_api.tabellenvorlage(self.kunde, "")["dateiname"], "zeichnungsnr")
+		with self.assertRaises(frappe.ValidationError):
+			mail_api.dateiname_setzen(d.name, "fremd")
+		self.assertEqual(mail_api.tabellenvorlage_vergessen(d.name), {"spalten": {}, "quelle": "", "dateiname": "zeichnungsnr"})
 
 	def test_lieferzeit_bleibt_wie_eingegeben(self):
 		"""Die Liefertermine je Position sind intern (Auftrag, Fertigung); die Lieferzeit im Kopf ändert sich nicht."""
@@ -600,3 +606,83 @@ class TestZipAnhang(IntegrationTestCase):
 		utf8 = SimpleNamespace(flag_bits=0, filename="Gehäuse.pdf".encode("utf-8").decode("cp437"))
 		dos = SimpleNamespace(flag_bits=0, filename="Gehäuse.pdf".encode("cp850").decode("cp437"))
 		self.assertEqual((mail._zip_name(utf8), mail._zip_name(dos)), ("Gehäuse.pdf", "Gehäuse.pdf"))
+
+
+def zz_tif(seiten=1, dpi=300):
+	import io
+
+	from PIL import Image
+
+	bilder = [Image.new("1", (600, 400), 1) for _i in range(seiten)]
+	b = io.BytesIO()
+	bilder[0].save(b, "TIFF", compression="group4", dpi=(dpi, dpi), save_all=True, append_images=bilder[1:])
+	return b.getvalue()
+
+
+class TestTifUndNachgereicht(IntegrationTestCase):
+	"""Gescannte TIF-Zeichnungen werden PDFs; im Verlauf nachgeschickte Zeichnungen/Modelle werden gemeldet."""
+
+	def setUp(self):
+		self._dateien = dateien_vorher()
+		frappe.set_user("Administrator")
+		self.kunde = frappe.get_doc({"doctype": "Kunde", "kundenname": "ZZ Nachreichkunde", "kontakte": [{"nachname": "Einkauf", "email": "einkauf@zz-nach.de"}]}).insert().name
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		eigene_dateien_loeschen(self._dateien)
+		frappe.db.rollback()
+
+	def test_tif_wird_pdf_in_originalgroesse(self):
+		from pypdf import PdfReader
+		import io
+
+		pdf = mail.tif_zu_pdf(zz_tif(seiten=2, dpi=300))
+		r = PdfReader(io.BytesIO(pdf))
+		self.assertEqual(len(r.pages), 2)
+		self.assertAlmostEqual(float(r.pages[0].mediabox.width), 600 / 300 * 72, places=0)  # 2 Zoll breit
+		d = mail.verarbeiten(zz_mail(von="einkauf@zz-nach.de", mid="<zz-tif1@zz>", anhaenge=[("ZZ-4711 Welle.tif", zz_tif())]))
+		a = mail_api._anhaenge(d.nachrichten[0])
+		self.assertEqual([(x["name"], x.get("tif", "")) for x in a], [("ZZ-4711 Welle.tif", ""), ("ZZ-4711 Welle.pdf", "ZZ-4711 Welle.tif")])
+		self.assertEqual(mail_api._art("x.TIFF"), "TIF")
+		r = mail_api.angebot_anlegen(d.name)
+		self.assertEqual([(x["name"], x["art"]) for x in r["dateien"]], [("ZZ-4711 Welle.pdf", "Zeichnung")])
+
+	def test_alte_mail_mit_tif_bekommt_das_pdf_beim_uebernehmen(self):
+		d = mail.verarbeiten(zz_mail(von="einkauf@zz-nach.de", mid="<zz-tif2@zz>", anhaenge=[("ZZ-4712.tif", zz_tif())]))
+		z = d.nachrichten[0]
+		nur_tif = [x for x in mail_api._anhaenge(z) if x["name"].endswith(".tif")]
+		z.db_set("anhaenge", frappe.as_json(nur_tif))  # wie vor der Umwandlung beim Abholen
+		r = mail_api.angebot_anlegen(d.name)
+		self.assertEqual([x["name"] for x in r["dateien"]], ["ZZ-4712.pdf"])
+		self.assertEqual(len(mail_api._anhaenge(frappe.get_doc("Mail Anfrage", d.name).nachrichten[0])), 2)
+		mail_api.angebot_anlegen(d.name)  # kein zweites PDF
+		self.assertEqual(len(mail_api._anhaenge(frappe.get_doc("Mail Anfrage", d.name).nachrichten[0])), 2)
+
+	def test_nachgeschicktes_modell_im_verlauf(self):
+		from cnc_one.api import meldungen
+
+		d = mail.verarbeiten(zz_mail(von="einkauf@zz-nach.de", mid="<zz-n1@zz>", anhaenge=[("ZZ-5001.pdf", leeres_pdf("zz-5001"))]))
+		r = mail_api.angebot_anlegen(d.name)
+		angebot = r["angebot"]["id"]
+		self.assertEqual(mail_api.nachgereicht_liste(frappe.get_doc("Mail Anfrage", d.name)), [])
+		# der Einkäufer schickt das Modell im selben Verlauf hinterher
+		mail.verarbeiten(zz_mail(von="einkauf@zz-nach.de", mid="<zz-n2@zz>", antwort_auf="<zz-n1@zz>", text="Hier noch das Modell", anhaenge=[("ZZ-5001.stp", b"ISO-10303-21; zz-5001")]))
+		m = frappe.get_doc("Mail Anfrage", d.name)
+		neu = mail_api.nachgereicht_liste(m)
+		self.assertEqual([(x["name"], x["art"]) for x in neu], [("ZZ-5001.stp", "STEP")])
+		self.assertEqual(mail_api.zu_angebot(angebot)["nachgereicht"], 1)
+		self.assertEqual(mail_api.angebot_anlegen(d.name)["nachgereicht"][0]["name"], "ZZ-5001.stp")
+		self.assertIn(f"nachgereicht:{d.name}", [x["key"] for x in meldungen.berechnen(meldungen._zustand())])
+		e = mail_api.nachgereicht_uebernehmen(d.name, [neu[0]["url"]])
+		self.assertEqual([(x["name"], x["art"]) for x in e], [("ZZ-5001.stp", "STEP")])
+		self.assertTrue(frappe.db.exists("File", {"name": e[0]["id"], "attached_to_doctype": "Angebot", "attached_to_name": angebot}))
+		self.assertEqual(mail_api.nachgereicht_liste(frappe.get_doc("Mail Anfrage", d.name)), [])
+		# noch eine Zeichnung, die nicht gebraucht wird: bewusst verwerfen
+		mail.verarbeiten(zz_mail(von="einkauf@zz-nach.de", mid="<zz-n3@zz>", antwort_auf="<zz-n1@zz>", anhaenge=[("ZZ-5001-alt.pdf", leeres_pdf("zz-alt"))]))
+		neu = mail_api.nachgereicht_liste(frappe.get_doc("Mail Anfrage", d.name))
+		self.assertEqual(len(neu), 1)
+		self.assertEqual(mail_api.nachgereicht_ignorieren(d.name, [neu[0]["url"]])["liste"], [])
+		# versendetes Angebot: erst neue Fassung
+		frappe.db.set_value("Angebot", angebot, "status", "Gesendet")
+		with self.assertRaises(frappe.ValidationError):
+			mail_api.nachgereicht_uebernehmen(d.name, [neu[0]["url"]])

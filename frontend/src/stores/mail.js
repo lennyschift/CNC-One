@@ -124,6 +124,23 @@ export const useMail = defineStore('mail', () => {
     try { await call('cnc_one.api.mail.tabellenvorlage_lernen', { id, spalten }); } catch (e) { ui.toast(`Spalten nicht gemerkt: ${e.message}`, 'warn'); }
   }
 
+  // Was der Dateiname der Zeichnungen beim Kunden ist ("teilenummer" oder "zeichnungsnr")
+  async function dateinameSetzen(id, wert) {
+    try { await call('cnc_one.api.mail.dateiname_setzen', { id, wert }); } catch (e) { ui.toast(`Nicht gemerkt: ${e.message}`, 'warn'); }
+  }
+
+  // Nachgeschickte Dateien bewusst nicht übernehmen
+  async function nachgereichtIgnorieren(id, urls) {
+    try {
+      await call('cnc_one.api.mail.nachgereicht_ignorieren', { id, urls });
+      ui.toast('Hinweis entfernt, die Dateien bleiben an der Mail', 'ok');
+      return true;
+    } catch (e) {
+      ui.toast(e.message, 'warn');
+      return false;
+    }
+  }
+
   // Umsortieren (Anfrage, Bestellung, Rechnung, Lieferant, Sonstiges), erledigt, Lieferant zuordnen
   async function aktion(methode, args, meldung) {
     try {
@@ -153,5 +170,5 @@ export const useMail = defineStore('mail', () => {
     }
   }
 
-  return { stand, liste, anzahl, geladen, ruft, details, laden, zaehlen, abrufen, detail, kundeZuordnen, keineAnfrage, angebotAnlegen, tabellenvorlageLernen, kategorieSetzen, erledigt, lieferantZuordnen, eingangsrechnung, wichtigSetzen, eintragen };
+  return { stand, liste, anzahl, geladen, ruft, details, laden, zaehlen, abrufen, detail, kundeZuordnen, keineAnfrage, angebotAnlegen, tabellenvorlageLernen, dateinameSetzen, nachgereichtIgnorieren, kategorieSetzen, erledigt, lieferantZuordnen, eingangsrechnung, wichtigSetzen, eintragen };
 });

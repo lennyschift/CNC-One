@@ -19,6 +19,7 @@ export function neuesTeil(name = 'Neues Bauteil') {
     teilenummer: '',
     zeichnungsnr: '',
     revision: '',
+    zeichnungsdatum: '', // Stand der Zeichnung laut Anfrage (zur Information)
     menge: 10,
     maschine: '',
     satzRuest: 0,
@@ -56,6 +57,8 @@ export function dateiArt(name) {
   const ext = (/\.([^.]+)$/.exec(name)?.[1] ?? '').toLowerCase();
   return ['step', 'stp'].includes(ext) ? 'STEP' : ext === 'pdf' ? 'Zeichnung' : ext.toUpperCase() || 'Datei';
 }
+// Gescannte Zeichnung als TIF: wird beim Hochladen zum PDF
+export const istTif = (name) => /\.tiff?$/i.test(name ?? '');
 
 const dateiname = (url) => decodeURIComponent(url.split('/').pop() ?? url);
 
@@ -104,6 +107,8 @@ export const useAngebot = defineStore('angebot', () => {
   const angebotId = ref(null);
   // Mail-Anfrage, aus der das Angebot entstanden ist: { id, betreff, vonName, vonEmail } oder null
   const mailAnfrage = ref(null);
+  // Im Mail-Verlauf nachgeschickte Zeichnungen/Modelle, die zugeordnet werden sollen: { mailId, liste } oder null
+  const nachgereicht = ref(null);
   // Zuordnung zu den Stammdaten je Workbench-Bauteil: { [teilId]: { bauteilId, herkunft: 'neu' | 'bestand', seriennummern } }
   const zuordnung = ref({});
   // 'gespeichert' | 'offen' | 'speichert' | 'fehler'
@@ -409,7 +414,7 @@ export const useAngebot = defineStore('angebot', () => {
     } else {
       const { gruppieren } = await import('../lib/zuordnung.js');
       const vorhandene = teile.value.map((t) => ({ id: t.id, name: t.name, dateien: t.dateien }));
-      const gruppen = gruppieren(files.map((f) => ({ name: f.name, art: dateiArt(f.name), paket: 'ablage', datei: f })), { vorhandene });
+      const gruppen = gruppieren(files.map((f) => ({ name: istTif(f.name) ? f.name.replace(/\.tiff?$/i, '.pdf') : f.name, art: istTif(f.name) ? 'Zeichnung' : dateiArt(f.name), paket: 'ablage', datei: f })), { vorhandene });
       let neu = 0;
       for (const g of gruppen) {
         // über das reaktive Array holen, sonst bemerkt das Speichern die hochgeladenen Dateien nicht
@@ -432,7 +437,12 @@ export const useAngebot = defineStore('angebot', () => {
     for (const { teil, datei } of auftraege) await (async () => {
       try {
         const f = await hochladenNacheinander(datei, { doctype: 'Angebot', docname: angebotId.value });
-        const eintrag = { id: f.name, name: datei.name, art: dateiArt(datei.name), groesse: datei.size, url: f.file_url };
+        let eintrag = { id: f.name, name: datei.name, art: dateiArt(datei.name), groesse: datei.size, url: f.file_url };
+        // gescannte TIF-Zeichnung: auf dem Server zum PDF (dann wie jede Zeichnung ansehen, messen, schwärzen)
+        if (istTif(datei.name)) {
+          const pdf = await call('cnc_one.api.mail.tif_als_pdf', { file_url: f.file_url, doctype: 'Angebot', docname: angebotId.value });
+          eintrag = { id: pdf.id, name: pdf.name, art: 'Zeichnung', groesse: pdf.groesse, url: pdf.url };
+        }
         teil.dateien.push(eintrag);
         // eine geschwärzte Fassung neben dem Original ist nur ein Bild: dort wird nichts gelesen
         if (eintrag.art === 'Zeichnung' && (!istGeschwaerzt(eintrag) || hauptZeichnung(teil.dateien)?.url === eintrag.url)) erkennenFuer(teil, eintrag);
@@ -447,8 +457,10 @@ export const useAngebot = defineStore('angebot', () => {
   }
 
   // Angebot aus einer Mail-Anfrage (cnc_one.api.mail.angebot_anlegen): Entwurf laden, je Zeichnung/Modell-Paar ein Bauteil
-  // mit den schon hochgeladenen Dateien, Mengen aus dem Mailtext (mehrere = Staffel), danach die Zeichnungen erkennen.
-  async function ausMailAnfrage({ angebot, dateien = [], text = '', zeilen = [] }) {
+  // mit den schon hochgeladenen Dateien, danach die Zeichnungen erkennen. `bauteile`: in der Übernahme-Maske bestätigte
+  // Angaben je Bauteil [{ pfade, werte, nummerQuelle }] (nicht gewählte Bauteile entstehen nicht); ohne Maske Mengen aus
+  // dem Mailtext (mehrere = Staffel).
+  async function ausMailAnfrage({ angebot, dateien = [], text = '', zeilen = [], bauteile = null }) {
     if (speicherStand.value === 'offen') await speichern();
     belege.einsetzen(angebot);
     await ausAngebot(angebot);
@@ -457,9 +469,15 @@ export const useAngebot = defineStore('angebot', () => {
     // dieselbe Datei nur einmal (ältere Anfragen mit zwei gleichen ZIPs liefern sie doppelt)
     const gruppen = gruppieren(dateien.filter((d, i) => !d.url || dateien.findIndex((x) => x.url === d.url) === i));
     for (const g of gruppen) {
+      const b = bauteile ? bauteile.find((x) => g.dateien.some((d) => x.pfade.includes(dateiPfad(d)))) : null;
+      if (bauteile && !b) continue;
       const id = hinzufuegen(g.basis).id;
       const t = teile.value.find((x) => x.id === id);
       t.dateien = g.dateien.map((d) => ({ id: d.id, name: d.name, art: d.art, groesse: d.groesse, url: d.url }));
+      if (b) {
+        angabenSetzen(t, b);
+        continue;
+      }
       // bestätigte Zeile der Tabelle (Menge, Liefertermin), sonst Mengen aus dem Text
       const zeile = zeilen.find((z) => g.dateien.some((d) => (z.datei ? dateiPfad(d) === z.datei : passtZu(z.teilenummer, dateiPfad(d)))));
       // Teilenummer und Name: aus der Tabelle, sonst aus dem Dateinamen getrennt (die Zeichnung kann es danach bestätigen)
@@ -475,7 +493,81 @@ export const useAngebot = defineStore('angebot', () => {
       const z = hauptZeichnung(t.dateien);
       if (z) erkennenFuer(t, z);
     }
-    ui.toast(`${gruppen.length} Bauteil${gruppen.length === 1 ? '' : 'e'} aus der Anfrage übernommen`, 'ok');
+    const anzahl = bauteile ? teile.value.length : gruppen.length;
+    ui.toast(`${anzahl} Bauteil${anzahl === 1 ? '' : 'e'} aus der Anfrage übernommen`, 'ok');
+  }
+
+  // Angaben aus der Übernahme-Maske ans Bauteil. Eine Teilenummer nur aus dem Dateinamen bleibt als solche markiert (die
+  // Zeichnung darf sie ersetzen); leer = kommt aus dem Schriftfeld der Zeichnung.
+  function angabenSetzen(t, { werte, nummerQuelle }) {
+    const w = (k) => String(werte[k] ?? '').trim();
+    t.teilenummer = w('teilenummer');
+    t.nummerQuelle = t.teilenummer ? nummerQuelle || 'Mail' : '';
+    if (w('name')) t.name = w('name');
+    t.zeichnungsnr = w('zeichnungsnr');
+    t.revision = w('revision');
+    t.zeichnungsdatum = w('zeichnungsdatum');
+    if (w('liefertermin')) t.liefertermin = w('liefertermin');
+    if (w('werkstoff')) t.material = w('werkstoff');
+    if (w('hinweis')) t.notizIntern = [t.notizIntern, `Aus der Anfrage: ${w('hinweis')}`].filter(Boolean).join('\n');
+    const mengen = werte.menge ?? [];
+    if (mengen.length) t.menge = mengen[0];
+    if (mengen.length > 1) t.staffel = { aktiv: true, stufen: mengen.map((menge) => ({ menge, extra: 0 })) };
+  }
+
+  // ---- Im Mail-Verlauf nachgeschickte Zeichnungen/Modelle (Angebot gibt es schon)
+  function nachgereichtZeigen(mailId, liste) {
+    nachgereicht.value = liste?.length ? { mailId, liste } : null;
+  }
+  async function nachgereichtLaden() {
+    if (!mailAnfrage.value?.id) return;
+    try {
+      const r = await call('cnc_one.api.mail.nachgereicht', { id: mailAnfrage.value.id });
+      nachgereichtZeigen(mailAnfrage.value.id, r.liste);
+      if (!r.liste.length) ui.toast('Keine neuen Dateien im Mail-Verlauf', 'ok');
+    } catch (e) { ui.toast(e.message, 'warn'); }
+  }
+  // wahl: [{ url, ziel }] mit ziel = Bauteil-ID der Workbench, 'neu' (neues Bauteil, Zeichnung/Modell gepaart) oder
+  // 'nein' (nicht übernehmen, der Hinweis verschwindet)
+  async function nachgereichtUebernehmen(wahl) {
+    const n = nachgereicht.value;
+    if (!n || gesperrt()) return;
+    try {
+      const nein = wahl.filter((x) => x.ziel === 'nein').map((x) => x.url);
+      if (nein.length) await call('cnc_one.api.mail.nachgereicht_ignorieren', { id: n.mailId, urls: nein });
+      const rein = wahl.filter((x) => x.ziel !== 'nein');
+      if (rein.length) {
+        if (speicherStand.value === 'offen') await speichern();
+        const eintraege = await call('cnc_one.api.mail.nachgereicht_uebernehmen', { id: n.mailId, urls: rein.map((x) => x.url) });
+        const neue = [];
+        for (const x of rein) {
+          const e = eintraege.find((y) => y.url === x.url);
+          if (!e) continue;
+          const datei = { id: e.id, name: e.name, art: e.art, groesse: e.groesse, url: e.url };
+          if (x.ziel === 'neu') { neue.push({ name: e.name, art: e.art, ordner: e.ordner, aus: e.aus, datei }); continue; }
+          const t = teile.value.find((y) => y.id === x.ziel);
+          if (!t) continue;
+          t.dateien.push(datei);
+          if (datei.art === 'STEP') t.vorschaubild = '';
+          if (datei.art === 'Zeichnung' && hauptZeichnung(t.dateien)?.url === datei.url) erkennenFuer(t, datei);
+        }
+        if (neue.length) {
+          const { gruppieren } = await import('../lib/zuordnung.js');
+          for (const g of gruppieren(neue)) {
+            const id = hinzufuegen(g.basis).id;
+            const t = teile.value.find((y) => y.id === id);
+            t.dateien = g.dateien.map((d) => d.datei);
+            nummerSetzen(t, g.basis);
+            const z = hauptZeichnung(t.dateien);
+            if (z) erkennenFuer(t, z);
+          }
+        }
+        await speichern();
+        ui.toast(`${rein.length} nachgeschickte Datei${rein.length === 1 ? '' : 'en'} übernommen`, 'ok');
+      }
+      nachgereicht.value = null;
+      if (mailAnfrage.value) mailAnfrage.value = { ...mailAnfrage.value, nachgereicht: 0 };
+    } catch (e) { ui.toast(e.message, 'warn'); }
   }
 
   // Workbench aus einer Bestellung des Kunden (BestellungImportDialog): neuer Entwurf, Projekt = Bestellnummer, je
@@ -806,5 +898,5 @@ export const useAngebot = defineStore('angebot', () => {
     ui.toast('Beispiel-Bauteile eingefügt');
   }
 
-  return { nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, anlernPunkt, erkennungUebernehmen, vorlageVergessen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
+  return { nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, anlernPunkt, erkennungUebernehmen, vorlageVergessen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
 });

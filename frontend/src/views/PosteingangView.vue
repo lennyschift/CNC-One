@@ -5,7 +5,7 @@
 import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward } from '@lucide/vue';
+import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward, FileImage } from '@lucide/vue';
 import MailAntwortDialog from '../components/MailAntwortDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import { repo } from '../data/repo.js';
@@ -15,7 +15,7 @@ import StatusBadge from '../components/StatusBadge.vue';
 import CustomerCombobox from '../components/CustomerCombobox.vue';
 import MailHtml from '../components/MailHtml.vue';
 import BelegLink from '../components/BelegLink.vue';
-import TabelleDialog from '../components/TabelleDialog.vue';
+import UebernahmeDialog from '../components/UebernahmeDialog.vue';
 import { useMail } from '../stores/mail.js';
 import { useAnfragen } from '../stores/anfragen.js';
 import { benutzer } from '../data/repo.js';
@@ -189,24 +189,32 @@ async function zuordnen() {
   ordnet.value = false;
 }
 
-// ---- In die Workbench: Angebotsentwurf mit Kunde, Bauteile aus Zeichnungen und Modellen, Mengen aus dem Mailtext
-// Steht eine Tabelle in der Mail, werden Menge und Liefertermin vorher in der Tabellen-Maske bestätigt.
+// ---- In die Workbench: Angebotsentwurf mit Kunde, Bauteile aus Zeichnungen und Modellen. Vorher zeigt die
+// Übernahme-Maske je Bauteil alle Angaben (aus der Tabelle der Mail, dem Mailtext und dem Dateinamen) zum Prüfen.
 const uebernimmt = ref(false);
 const tabelleOffen = ref(false);
 function inWorkbench() {
-  if (!d.value.angebotId && d.value.tabellen?.length) { tabelleOffen.value = true; return; }
+  if (!d.value.angebotId) { tabelleOffen.value = true; return; }
   uebernehmen();
 }
-async function uebernehmen({ zeilen = [], spalten = null } = {}) {
+async function uebernehmen({ bauteile = null, spalten = null, dateiRolle = '' } = {}) {
   tabelleOffen.value = false;
   uebernimmt.value = true;
   if (spalten) await mail.tabellenvorlageLernen(d.value.id, spalten);
+  if (dateiRolle) await mail.dateinameSetzen(d.value.id, dateiRolle);
   const r = await mail.angebotAnlegen(d.value.id);
   uebernimmt.value = false;
   if (!r) return;
   if (r.angebot.status !== 'Entwurf') { router.push(`/angebote/${r.angebot.id}`); return; }
-  await draft.ausMailAnfrage({ ...r, zeilen });
+  await draft.ausMailAnfrage({ ...r, bauteile });
+  if (r.nachgereicht?.length) draft.nachgereichtZeigen(d.value.id, r.nachgereicht);
   router.push('/workbench');
+}
+
+// ---- Im Verlauf nachgeschickte Zeichnungen/Modelle (Angebot gibt es schon): in der Workbench zuordnen oder verwerfen
+const nachgereicht = computed(() => (d.value?.angebotId ? d.value.nachgereicht ?? [] : []));
+async function nachgereichtVerwerfen() {
+  if (await mail.nachgereichtIgnorieren(d.value.id, nachgereicht.value.map((x) => x.url))) mail.detail(d.value.id);
 }
 
 // ---- Einordnen: Art ändern, erledigt, Lieferant zuordnen
@@ -252,7 +260,7 @@ async function verwerfen(sperren = false) {
 
 // ---- Anhänge
 const vorschau = ref(null);
-const ICON = { Zeichnung: FileText, STEP: Box, Tabelle: Table2, ZIP: FileArchive, Datei: File };
+const ICON = { Zeichnung: FileText, STEP: Box, Tabelle: Table2, ZIP: FileArchive, TIF: FileImage, Datei: File };
 const groesse = (b) => (!b ? '' : b > 1e6 ? `${zahl(b / 1e6, 1)} MB` : `${zahl(b / 1e3, 0)} KB`);
 const ansehbar = (a) => a.art === 'Zeichnung' || a.art === 'STEP';
 const anhangGruppen = (n) => bauteilGruppen(n.anhaenge);
@@ -398,7 +406,7 @@ const kurzZeit = (iso) => {
       <!-- Mail -->
       <div v-if="id && !d" class="card p-6 text-sm text-mute">Wird geladen …</div>
       <div v-else-if="d" class="space-y-4">
-        <TabelleDialog v-if="tabelleOffen" :anfrage="d" @schliessen="tabelleOffen = false" @uebernehmen="uebernehmen" />
+        <UebernahmeDialog v-if="tabelleOffen" :anfrage="d" @schliessen="tabelleOffen = false" @uebernehmen="uebernehmen" />
         <BestellungDialog v-if="bestellung" :datei="bestellung" :kunde-id="d.kundeId" @schliessen="bestellung = null" @fertig="bestellungFertig" />
         <section class="card p-5">
           <RouterLink to="/posteingang" class="mb-2 inline-block text-xs text-mute hover:text-ink lg:hidden">← Alle Anfragen</RouterLink>
@@ -437,6 +445,15 @@ const kurzZeit = (iso) => {
             <ShieldAlert :size="16" class="mt-0.5 shrink-0 text-warn" />
             <div><strong>Absender nicht bestätigt.</strong> Die Prüfung des Postfachs ist fehlgeschlagen ({{ d.absenderPruefung }}); die Mail könnte gefälscht sein.
               Sie wurde deshalb keinem Kunden oder Lieferanten zugeordnet. Anhänge nur öffnen, wenn sie erwartet werden.</div>
+          </div>
+          <div v-if="nachgereicht.length" class="mt-4 flex flex-wrap items-center gap-2 rounded-xl border border-accent/40 bg-accent-soft/50 px-3.5 py-2.5 text-sm">
+            <Paperclip :size="15" class="shrink-0 text-accent" />
+            <span><strong>{{ nachgereicht.length }} Datei{{ nachgereicht.length === 1 ? '' : 'en' }} nachgeschickt</strong> (noch nicht im Angebot {{ d.angebotId }}):
+              {{ nachgereicht.map((x) => x.name).join(', ') }}</span>
+            <span class="ml-auto flex gap-2">
+              <button class="btn btn-primary !py-1 text-sm" :disabled="uebernimmt" @click="uebernehmen()"><Calculator :size="14" /> In der Workbench zuordnen</button>
+              <button class="btn !py-1 text-sm !text-mute" title="Hinweis entfernen; die Dateien bleiben an der Mail" @click="nachgereichtVerwerfen">Nicht übernehmen</button>
+            </span>
           </div>
           <div v-if="d.eingangsrechnungen?.length" class="mt-4 flex flex-wrap items-center gap-2 rounded-xl bg-ok/10 px-3.5 py-2.5 text-sm">
             <Receipt :size="15" class="text-ok" /> Eingangsrechnung
@@ -537,7 +554,7 @@ const kurzZeit = (iso) => {
                         <template v-for="(x, art) in { pdf: g.pdf, step: g.step }" :key="art">
                           <button v-if="x" type="button" class="kachel" :class="vorschau?.url === x.url ? 'kachel-aktiv' : ''" :title="x.aus ? `${x.name}\naus ${x.aus}` : x.name" @click="vorschau = vorschau?.url === x.url ? null : x">
                             <component :is="art === 'pdf' ? FileText : Box" :size="15" class="shrink-0" />
-                            <span class="min-w-0"><span class="block text-[11px] font-semibold">{{ art === 'pdf' ? 'Zeichnung' : '3D-Modell' }}</span><span class="block truncate text-[10px] opacity-70 tnum">{{ groesse(x.groesse) }}{{ x.aus ? ' · ZIP' : '' }}</span></span>
+                            <span class="min-w-0"><span class="block text-[11px] font-semibold">{{ art === 'pdf' ? 'Zeichnung' : '3D-Modell' }}</span><span class="block truncate text-[10px] opacity-70 tnum">{{ groesse(x.groesse) }}{{ x.aus ? ' · ZIP' : '' }}{{ x.tif ? ' · aus TIF' : '' }}</span></span>
                           </button>
                           <div v-else class="kachel kachel-fehlt" :title="art === 'pdf' ? 'Keine Zeichnung zu diesem Bauteil' : 'Kein 3D-Modell zu diesem Bauteil'">
                             <component :is="art === 'pdf' ? FileText : Box" :size="15" class="shrink-0" />

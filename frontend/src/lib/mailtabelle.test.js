@@ -10,13 +10,13 @@ const anfrage = [
 ];
 
 describe('Anfrage-Tabelle deuten', () => {
-  it('Kopfzeile und Spalten über Stichwörter (MOD Date ist kein Liefertermin)', () => {
+  it('Kopfzeile und Spalten über Stichwörter (MOD Date ist das Zeichnungsdatum, kein Liefertermin)', () => {
     const t = tabelleDeuten([[['Firma', 'Telefon'], ['ZZ', '0711']], anfrage]);
     expect(t.tabelle).toBe(1);
-    expect(t.rollen).toEqual(['', 'teilenummer', 'bezeichnung', 'bezeichnung', '', 'menge', 'liefertermin']);
+    expect(t.rollen).toEqual(['', 'teilenummer', 'bezeichnung', 'bezeichnung', 'zeichnungsdatum', 'menge', 'liefertermin']);
     expect(t.zeilen.length).toBe(3);
-    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-00-X-003', bezeichnung: 'PLATE MOUNT_RAIL', menge: [2], liefertermin: '2026-11-20' });
-    expect(zeileWerte(t.zeilen[1], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-90-1-001', bezeichnung: 'PLATE MOUNT_SUPPORT', menge: [10, 25], liefertermin: '2026-12-04' });
+    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: 'ZZ-00011-00-X-003', bezeichnung: 'PLATE MOUNT_RAIL', zeichnungsnr: '', revision: '', zeichnungsdatum: '2026-06-26', menge: [2], liefertermin: '2026-11-20', werkstoff: '', hinweis: '' });
+    expect(zeileWerte(t.zeilen[1], t.rollen)).toMatchObject({ teilenummer: 'ZZ-00011-90-1-001', bezeichnung: 'PLATE MOUNT_SUPPORT', menge: [10, 25], liefertermin: '2026-12-04' });
   });
 
   it('angelernte Vorlage geht vor: eigene Überschriften des Kunden', () => {
@@ -25,7 +25,7 @@ describe('Anfrage-Tabelle deuten', () => {
     const t = tabelleDeuten([kunde], { teilenummer: 'kunden-ident', menge: 'bedarf', liefertermin: 'wann' });
     expect(t.rollen).toEqual(['', 'teilenummer', 'menge', 'liefertermin']);
     expect(vorlageAus(t.kopfzeile, t.rollen)).toEqual({ teilenummer: 'kunden-ident', menge: 'bedarf', liefertermin: 'wann' });
-    expect(zeileWerte(t.zeilen[0], t.rollen)).toEqual({ teilenummer: '4711-22', bezeichnung: '', menge: [50], liefertermin: '2027-01-19' });
+    expect(zeileWerte(t.zeilen[0], t.rollen)).toMatchObject({ teilenummer: '4711-22', bezeichnung: '', menge: [50], liefertermin: '2027-01-19' });
   });
 
   it('ohne bekannte Überschriften: Spalten aus dem Inhalt (Dateinamen, Zahlen ohne laufende Nummer, spätere Daten)', () => {
@@ -48,7 +48,7 @@ describe('Anfrage-Tabelle deuten', () => {
     ];
     const d = tabelleDeuten([t]);
     expect(d.kopf).toBe(1);
-    expect(d.rollen).toEqual(['', 'teilenummer', 'bezeichnung', 'bezeichnung', '', 'menge', 'liefertermin']);
+    expect(d.rollen).toEqual(['', 'teilenummer', 'bezeichnung', 'bezeichnung', 'zeichnungsdatum', 'menge', 'liefertermin']);
     expect(rollenMitKopf(t, 1).rollen).toEqual(d.rollen);
   });
 
@@ -67,5 +67,33 @@ describe('Anfrage-Tabelle deuten', () => {
     expect(passtZu('ZZ-00011-90-1-001', 'ZZ 00011-90-1-001_PLATE.step')).toBe(true);
     expect(passtZu('TEST', 'ZZ-00011-00-X-003.pdf')).toBe(false);
     expect(passtZu('', 'x.pdf')).toBe(false);
+  });
+
+  it('alle Felder der Workbench: Zeichnungsnummer, Material-Nr. als Teilenummer, Index, Staffel mit Bindestrich', () => {
+    const t = [
+      ['Benennung', 'Zeichnungs-Nr.', 'Material-Nr. / Id.-No.', 'Index', 'Werkstoff', 'Quantity', 'Bemerkung'],
+      ['Auswerferstange', '1 - N 001 005 608', '9308954', '-', '1.2343', '5-8-10-12', 'gehärtet'],
+    ];
+    const d = tabelleDeuten([t]);
+    expect(d.rollen).toEqual(['bezeichnung', 'zeichnungsnr', 'teilenummer', 'revision', 'werkstoff', 'menge', 'hinweis']);
+    expect(zeileWerte(d.zeilen[0], d.rollen)).toEqual({
+      teilenummer: '9308954', bezeichnung: 'Auswerferstange', zeichnungsnr: '1 - N 001 005 608', revision: '-', zeichnungsdatum: '',
+      menge: [5, 8, 10, 12], liefertermin: '', werkstoff: '1.2343', hinweis: 'gehärtet',
+    });
+    expect(vorlageAus(d.kopfzeile, d.rollen)).toMatchObject({ zeichnungsnr: 'zeichnungs-nr.', teilenummer: 'material-nr. / id.-no.' });
+  });
+
+  it('Staffel in einer Zelle', () => {
+    expect(mengenAus('5-8-10-12')).toEqual([5, 8, 10, 12]);
+    expect(mengenAus('5 – 10 – 20 Stk')).toEqual([5, 10, 20]);
+  });
+
+  it('Dateiname ist die Zeichnungsnummer: die passende Spalte wird Zeichnungsnummer', () => {
+    const t = [
+      ['Pos', 'Nummer', 'Menge'],
+      ['1', 'N001005608', '5-8-10-12'],
+    ];
+    const d = tabelleDeuten([t], {}, ['N001005608.pdf'], 'zeichnungsnr');
+    expect(d.rollen).toEqual(['', 'zeichnungsnr', 'menge']);
   });
 });

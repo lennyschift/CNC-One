@@ -2,6 +2,7 @@
 // die Menge steht oft im Mailtext ("ZZ-3D-001 Flansch, 10 Stück" oder "je 10/25/50 Stk").
 
 export { gruppieren } from './zuordnung.js';
+import { datumAus } from './mailtabelle.js';
 
 const schluessel = (s) => s.toLowerCase().replace(/[\s_\-./]+/g, '');
 
@@ -9,8 +10,9 @@ const schluessel = (s) => s.toLowerCase().replace(/[\s_\-./]+/g, '');
 export const dateiPfad = (d) => (d.ordner ? `${d.ordner}/${d.name}` : d.name);
 
 const EINHEIT = String.raw`(?:stück|stueck|stk\.?|st\.|pcs\.?|pieces|pc\.?)`;
-const ZAHLEN = new RegExp(String.raw`((?:\d[\d.]*\s*(?:,|/|;|\+|und|u\.|oder|bzw\.?)\s*)*\d[\d.]*)\s*${EINHEIT}(?![a-zäöü])`, 'gi');
-const MENGE = /(?:menge|anzahl|stückzahl|qty|quantity)\s*[:=]?\s*((?:\d[\d.]*\s*(?:,|\/|;|und)\s*)*\d[\d.]*)/gi;
+// Trenner einer Staffel: "10/25/50", "10, 25 und 50", "5-8-10-12", "5 – 10 – 20"
+const ZAHLEN = new RegExp(String.raw`((?:\d[\d.]*\s*(?:,|/|;|\+|-|–|und|u\.|oder|bzw\.?)\s*)*\d[\d.]*)\s*${EINHEIT}(?![a-zäöü])`, 'gi');
+const MENGE = /(?:menge|mengen|anzahl|stückzahl|qty|quantity|quantities|staffel)\s*[:=]?\s*((?:\d[\d.]*\s*(?:,|\/|;|-|–|und)\s*)*\d[\d.]*)/gi;
 
 const zahlen = (s) => s.split(/[^\d.]+/).map((x) => Number(x.replace(/\./g, ''))).filter((n) => Number.isInteger(n) && n > 0 && n < 1e7);
 
@@ -33,4 +35,17 @@ export function mengenAusText(text, name, { einziges = false } = {}) {
     for (const r of z.matchAll(MENGE)) gefunden.push(...zahlen(r[1]));
   }
   return [...new Set(gefunden)].sort((a, b) => a - b);
+}
+
+// Liefertermin zum Bauteil aus dem Mailtext ("Liefertermin: 20.03.2027", "benötigt bis 20.3.27", "delivery 2027-03-20"):
+// zuerst in den Zeilen, die das Bauteil nennen; sonst gilt ein Termin, wenn die Mail genau einen nennt (für alle Bauteile).
+const TERMIN = /(liefer\s*-?\s*(termin|datum)|wunsch\s*-?\s*termin|benötigt|bedarf|spätestens|bis\s+zum|bis\s+(?=\d)|delivery|due|required)/i;
+export function terminAusText(text, name) {
+  const zeilen = (text ?? '').split(/\n/);
+  const m = merkmale(name);
+  const termine = (liste) => [...new Set(liste.filter((z) => TERMIN.test(z)).map((z) => datumAus(z.slice(z.search(TERMIN)))).filter(Boolean))];
+  const eigene = termine(zeilen.filter((z) => m.some((k) => schluessel(z).includes(k))));
+  if (eigene.length === 1) return eigene[0];
+  const alle = termine(zeilen);
+  return alle.length === 1 ? alle[0] : '';
 }

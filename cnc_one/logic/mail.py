@@ -59,7 +59,8 @@ MONATE = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", 
 MAX_TEXT = 200_000
 MAX_HTML = 500_000
 # Aus ZIP-Anhängen werden Zeichnungen und CAD-Dateien übernommen, der Rest bleibt in der ZIP
-AUS_ZIP = ("pdf", "stp", "step", "igs", "iges", "dxf", "dwg")
+AUS_ZIP = ("pdf", "stp", "step", "igs", "iges", "dxf", "dwg", "tif", "tiff")
+TIF = ("tif", "tiff")
 ZIP_MAX_DATEIEN = 500
 ZIP_MAX_MB = 500
 ZIP_BALLAST = (".ds_store", "thumbs.db", "desktop.ini")
@@ -843,6 +844,42 @@ def zip_auspacken(name, inhalt, tiefe=0):
 	return out, hinweise
 
 
+def ist_tif(name):
+	return (name or "").rsplit(".", 1)[-1].lower() in TIF and "." in (name or "")
+
+
+def tif_zu_pdf(daten):
+	"""Gescannte TIF-Zeichnung (auch mehrseitig, auch Fax-Kompression) als PDF in Originalgröße: die Auflösung kommt aus
+	der Datei, fehlt sie, gelten 200 dpi. So lässt sich die Zeichnung überall wie ein PDF ansehen, messen und schwärzen
+	(Text zum Erkennen hat sie nicht, nur das Bild)."""
+	from PIL import Image, ImageSequence
+
+	bild = Image.open(io.BytesIO(daten))
+	dpi = bild.info.get("dpi") or (0, 0)
+	aufloesung = float(dpi[0]) if dpi and dpi[0] and float(dpi[0]) >= 50 else 200.0
+	seiten = []
+	for s in ImageSequence.Iterator(bild):
+		s = s.copy()
+		if s.mode not in ("1", "L", "RGB"):
+			s = s.convert("L" if s.mode in ("I;16", "I", "F", "LA") else "RGB")
+		seiten.append(s)
+	if not seiten:
+		raise ValueError(_("keine Seite im TIF"))
+	out = io.BytesIO()
+	seiten[0].save(out, "PDF", save_all=True, append_images=seiten[1:], resolution=aufloesung)
+	return out.getvalue()
+
+
+def tif_als_pdf_ablegen(doc, dateiname, daten, herkunft=None, ablage=None):
+	"""Legt zur TIF-Zeichnung ein PDF gleichen Namens am Beleg ab; liefert den Anhang-Eintrag (mit `tif` = Originalname)."""
+	pdf = tif_zu_pdf(daten)
+	pdf_name = dateiname.rsplit(".", 1)[0] + ".pdf"
+	ablage_pdf = (ablage or dateiname).rsplit(".", 1)[0] + ".pdf"
+	f = frappe.get_doc({"doctype": "File", "file_name": ablage_pdf, "attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_private": 1, "content": pdf})
+	f.insert(ignore_permissions=True)
+	return {"name": pdf_name, "url": f.file_url, "groesse": len(pdf), **(herkunft or {}), "tif": dateiname}
+
+
 def _ids(*werte):
 	return [x for w in werte if w for x in re.findall(r"<[^>]+>", str(w))]
 
@@ -1093,6 +1130,14 @@ def _dateien_ablegen(msg, doc, mid):
 			except Exception as e:  # zu groß, beschädigtes PDF usw.: die Anfrage kommt trotzdem
 				frappe.clear_messages()
 				hinweise.append(_("{0} nicht übernommen: {1}").format(dateiname, frappe.utils.strip_html(str(e))[:200]))
+				continue
+			# Gescannte TIF-Zeichnung: ein PDF daneben (außer es kam schon eines mit gleichem Namen mit)
+			if ist_tif(dateiname) and dateiname.rsplit(".", 1)[0].lower() + ".pdf" not in namen:
+				try:
+					anhaenge.append(tif_als_pdf_ablegen(doc, dateiname, daten, herkunft, ablage))
+				except Exception as e:
+					frappe.clear_messages()
+					hinweise.append(_("{0}: als PDF nicht lesbar ({1})").format(dateiname, frappe.utils.strip_html(str(e))[:150]))
 	roh = _roh_html(msg)
 	bilder = {}
 	if roh:

@@ -23,7 +23,7 @@ def _iso(d):
 
 def _art(name):
 	n = (name or "").lower()
-	return "Zeichnung" if n.endswith(".pdf") else "STEP" if n.endswith((".stp", ".step")) else "Tabelle" if n.endswith((".xlsx", ".xls", ".csv")) else "ZIP" if n.endswith(".zip") else "Datei"
+	return "Zeichnung" if n.endswith(".pdf") else "STEP" if n.endswith((".stp", ".step")) else "TIF" if n.endswith((".tif", ".tiff")) else "Tabelle" if n.endswith((".xlsx", ".xls", ".csv")) else "ZIP" if n.endswith(".zip") else "Datei"
 
 
 def kontakt_vorschlag(name):
@@ -86,6 +86,7 @@ def anfrage_ui(d):
 		"kontaktVorschlag": kontakt_vorschlag(d.von_name),
 		"tabellen": [t for n in d.nachrichten if n.richtung == "Eingang" for t in mail.tabellen(n.html)],
 		"tabellenVorlage": tabellenvorlage(d.kunde, d.von_email),
+		"nachgereicht": nachgereicht_liste(d),
 		"nachrichten": [
 			{
 				"id": n.name, "richtung": n.richtung, "datum": _iso(n.datum), "vonEmail": n.von_email or "", "vonName": n.von_name or "",
@@ -287,7 +288,126 @@ def anfrage_nummer(betreff):
 	return t.group(1).rstrip(".") if t else ""
 
 
-def _dateien_ans_angebot(d, angebot):
+def _tif_nachholen(d):
+	"""Ältere Anfragen: gescannte TIF-Zeichnungen ohne PDF jetzt umwandeln (neue Mails bekommen es schon beim Abholen)."""
+	for n in d.nachrichten:
+		if n.richtung != "Eingang":
+			continue
+		liste = _anhaenge(n)
+		pdfs = {(a.get("ordner") or "", a["name"].rsplit(".", 1)[0].lower()) for a in liste if (a.get("name") or "").lower().endswith(".pdf")}
+		neu, hinweise = [], []
+		for a in liste:
+			if not mail.ist_tif(a.get("name")) or ((a.get("ordner") or "", a["name"].rsplit(".", 1)[0].lower()) in pdfs):
+				continue
+			quelle = frappe.db.get_value("File", {"file_url": a.get("url"), "attached_to_doctype": "Mail Anfrage", "attached_to_name": d.name}, "name")
+			if not quelle:
+				continue
+			try:
+				with open(frappe.get_doc("File", quelle).get_full_path(), "rb") as f:
+					daten = f.read()
+				herkunft = {k: a[k] for k in ("aus", "ordner") if a.get(k)}
+				neu.append(mail.tif_als_pdf_ablegen(d, a["name"], daten, herkunft))
+			except Exception as e:
+				frappe.clear_messages()
+				hinweise.append(_("{0}: als PDF nicht lesbar ({1})").format(a["name"], frappe.utils.strip_html(str(e))[:150]))
+		if neu or hinweise:
+			n.db_set({"anhaenge": json.dumps(liste + neu, ensure_ascii=False), "hinweis": "\n".join(x for x in [n.hinweis or "", *hinweise] if x)}, update_modified=False)
+			n.anhaenge = json.dumps(liste + neu, ensure_ascii=False)
+
+
+def _uebernommene_urls(d):
+	"""Dateien der Anfrage, die schon am Angebot (auch an späteren Fassungen) oder an dessen Bauteilen hängen. Die Kopien
+	zeigen auf dieselbe Datei auf der Platte, deshalb genügt der Vergleich der Adresse."""
+	if not d.angebot:
+		return set()
+	angebote = [d.angebot, *frappe.get_all("Angebot", filters={"ursprung": d.angebot}, pluck="name")]
+	bauteile = [b for b in frappe.get_all("Angebotsposition", filters={"parent": ["in", angebote], "parenttype": "Angebot"}, pluck="bauteil") if b]
+	urls = set(frappe.get_all("File", filters={"attached_to_doctype": "Angebot", "attached_to_name": ["in", angebote]}, pluck="file_url"))
+	if bauteile:
+		urls |= set(frappe.get_all("File", filters={"attached_to_doctype": "Bauteil", "attached_to_name": ["in", bauteile]}, pluck="file_url"))
+	return urls
+
+
+def nachgereicht_liste(d):
+	"""Zeichnungen und Modelle, die im Verlauf einer Anfrage nach dem Anlegen des Angebots kamen (z. B. das Modell zur
+	schon geschickten Zeichnung) und noch nicht am Angebot hängen; ohne die, die jemand bewusst nicht übernommen hat."""
+	if not d.angebot or not frappe.db.exists("Angebot", d.angebot):
+		return []
+	schon = _uebernommene_urls(d)
+	out, urls = [], set()
+	for n in sorted(d.nachrichten, key=lambda x: (x.datum or d.datum, x.idx)):
+		if n.richtung != "Eingang":
+			continue
+		for a in _anhaenge(n):
+			if _art(a.get("name")) not in ("Zeichnung", "STEP") or a.get("ignoriert") or a.get("url") in schon or a.get("url") in urls:
+				continue
+			urls.add(a.get("url"))
+			out.append({"name": a["name"], "art": _art(a["name"]), "url": a["url"], "groesse": a.get("groesse") or 0, "ordner": a.get("ordner") or "",
+				"aus": a.get("aus") or "", "tif": a.get("tif") or "", "nachricht": n.name, "datum": _iso(n.datum), "von": n.von_name or n.von_email or ""})
+	return out
+
+
+@frappe.whitelist(methods=["POST"])
+def nachgereicht(id):
+	"""Nachgeschickte Dateien einer Anfrage mit dem Angebot, zu dem sie gehören."""
+	nur_cnc()
+	d = _geladen(id)
+	_tif_nachholen(d)
+	return {"liste": nachgereicht_liste(d), "angebot": d.angebot or "", "angebotStatus": frappe.db.get_value("Angebot", d.angebot, "status") if d.angebot else ""}
+
+
+@frappe.whitelist(methods=["POST"])
+def nachgereicht_uebernehmen(id, urls):
+	"""Die gewählten nachgeschickten Dateien ans Angebot (Entwurf) hängen; die Workbench ordnet sie den Bauteilen zu."""
+	nur_cnc()
+	d = _geladen(id)
+	if not d.angebot:
+		frappe.throw(_("Zu dieser Anfrage gibt es noch kein Angebot."))
+	if frappe.db.get_value("Angebot", d.angebot, "status") != "Entwurf":
+		frappe.throw(_("Das Angebot {0} ist kein Entwurf mehr. Bitte zuerst eine neue Fassung anlegen.").format(d.angebot))
+	frappe.get_doc("Angebot", d.angebot).check_permission("write")
+	urls = set(frappe.parse_json(urls) if isinstance(urls, str) else urls or [])
+	return _dateien_ans_angebot(d, d.angebot, nur=urls)
+
+
+@frappe.whitelist(methods=["POST"])
+def nachgereicht_ignorieren(id, urls):
+	"""Nachgeschickte Dateien bewusst nicht übernehmen (Hinweis verschwindet; die Dateien bleiben an der Mail)."""
+	nur_cnc()
+	d = _geladen(id)
+	urls = set(frappe.parse_json(urls) if isinstance(urls, str) else urls or [])
+	for n in d.nachrichten:
+		liste = _anhaenge(n)
+		if any(a.get("url") in urls for a in liste):
+			for a in liste:
+				if a.get("url") in urls:
+					a["ignoriert"] = 1
+			n.db_set("anhaenge", json.dumps(liste, ensure_ascii=False), update_modified=False)
+	return {"liste": nachgereicht_liste(_geladen(id))}
+
+
+@frappe.whitelist(methods=["POST"])
+def tif_als_pdf(file_url, doctype, docname):
+	"""Eine in die Workbench gezogene TIF-Zeichnung als PDF ablegen (am selben Beleg); die TIF-Datei entfällt."""
+	nur_cnc()
+	frappe.get_doc(doctype, docname).check_permission("write")
+	quelle = frappe.db.get_value("File", {"file_url": file_url, "attached_to_doctype": doctype, "attached_to_name": docname}, "name")
+	if not quelle or not mail.ist_tif(file_url):
+		frappe.throw(_("Die TIF-Datei wurde nicht gefunden."))
+	f = frappe.get_doc("File", quelle)
+	with open(f.get_full_path(), "rb") as x:
+		daten = x.read()
+	try:
+		eintrag = mail.tif_als_pdf_ablegen(frappe.get_doc(doctype, docname), f.file_name, daten)
+	except Exception as e:
+		frappe.clear_messages()
+		frappe.throw(_("{0} lässt sich nicht als Zeichnung lesen ({1}).").format(f.file_name, frappe.utils.strip_html(str(e))[:150]))
+	f.delete(ignore_permissions=True)
+	eintrag["id"] = frappe.db.get_value("File", {"file_url": eintrag["url"], "attached_to_doctype": doctype, "attached_to_name": docname}, "name")
+	return eintrag
+
+
+def _dateien_ans_angebot(d, angebot, nur=None):
 	"""Zeichnungen und Modelle der Anfrage ans Angebot hängen: je Datei ein eigener Dateieintrag, der auf dieselbe Datei
 	auf der Platte zeigt (gleicher Prüfwert, so löscht keiner der beiden Einträge die Datei des anderen). Die Einträge
 	wandern später ans Bauteil, die Mail behält ihre."""
@@ -297,7 +417,7 @@ def _dateien_ans_angebot(d, angebot):
 			continue
 		for a in json.loads(n.anhaenge) if isinstance(n.anhaenge, str) and n.anhaenge else n.anhaenge or []:
 			# gleiche Datei zweimal (Frappe legt gleichen Inhalt nur einmal ab, z. B. aus zwei ZIPs): nur einmal ans Angebot
-			if _art(a.get("name")) not in ("Zeichnung", "STEP") or a.get("url") in urls:
+			if _art(a.get("name")) not in ("Zeichnung", "STEP") or a.get("url") in urls or (nur is not None and a.get("url") not in nur):
 				continue
 			urls.add(a.get("url"))
 			quelle = frappe.db.get_value("File", {"file_url": a["url"], "attached_to_doctype": "Mail Anfrage", "attached_to_name": d.name}, "name")
@@ -317,8 +437,9 @@ def angebot_anlegen(id):
 	from cnc_one.api.angebot import angebot_ui
 
 	d = _geladen(id)
+	_tif_nachholen(d)
 	if d.angebot and frappe.db.exists("Angebot", d.angebot):
-		return {"angebot": angebot_ui(frappe.get_doc("Angebot", d.angebot)), "dateien": [], "text": "", "neu": False}
+		return {"angebot": angebot_ui(frappe.get_doc("Angebot", d.angebot)), "dateien": [], "text": "", "neu": False, "nachgereicht": nachgereicht_liste(d)}
 	if not d.kunde:
 		frappe.throw(_("Bitte zuerst den Kunden zuordnen."))
 	# Ansprechpartner = Absender der Anfrage (Name wie beim Kunden hinterlegt, sonst aus der Mail)
@@ -366,7 +487,13 @@ def angebotsfrist_erkennen(angebot):
 def zu_angebot(angebot):
 	"""Die Anfrage, aus der ein Angebot entstanden ist: { id, betreff, vonName, vonEmail } oder None."""
 	r = frappe.get_all("Mail Anfrage", filters={"angebot": angebot}, fields=["name", "betreff", "von_name", "von_email"], limit=1) if angebot else []
-	return {"id": r[0].name, "betreff": r[0].betreff or "", "vonName": r[0].von_name or "", "vonEmail": r[0].von_email or ""} if r else None
+	if not r:
+		return None
+	try:
+		neu = len(nachgereicht_liste(frappe.get_doc("Mail Anfrage", r[0].name)))
+	except Exception:
+		neu = 0
+	return {"id": r[0].name, "betreff": r[0].betreff or "", "vonName": r[0].von_name or "", "vonEmail": r[0].von_email or "", "nachgereicht": neu}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1128,7 +1255,7 @@ def rechnung_senden(rechnung, an, cc="", betreff="", text=""):
 
 
 # ----------------------------------------------------------------- Tabellen in Anfragen
-TABELLEN_ROLLEN = ("teilenummer", "menge", "liefertermin")
+TABELLEN_ROLLEN = ("teilenummer", "bezeichnung", "zeichnungsnr", "revision", "zeichnungsdatum", "menge", "liefertermin", "werkstoff", "hinweis")
 
 
 def _kopf(text):
@@ -1139,19 +1266,21 @@ def _kopf(text):
 def _tabellenvorlage_roh(kunde):
 	roh = frappe.db.get_value("Kunde", kunde, "tabellenvorlage") if kunde else None
 	v = json.loads(roh) if isinstance(roh, str) and roh else (roh or {})
-	return {"kontakte": dict(v.get("kontakte") or {}), "kunde": dict(v.get("kunde") or {})}
+	return {"kontakte": dict(v.get("kontakte") or {}), "kunde": dict(v.get("kunde") or {}), "dateiname": v.get("dateiname") or ""}
 
 
 def tabellenvorlage(kunde, kontakt):
 	"""Angelernte Spalten { rolle: überschrift } für Kunde und Kontakt: zuerst die des Kontakts, sonst die zuletzt beim
 	Kunden angelernte. `quelle`: "Kontakt", "Kunde" oder "" (dann gilt die allgemeine Erkennung)."""
 	v = _tabellenvorlage_roh(kunde)
+	# `dateiname`: was der Dateiname der Zeichnung beim Kunden ist ("teilenummer" oder "zeichnungsnr")
+	dateiname = v["dateiname"] or "teilenummer"
 	eigene = v["kontakte"].get((kontakt or "").lower())
 	if eigene:
-		return {"spalten": eigene, "quelle": "Kontakt"}
+		return {"spalten": eigene, "quelle": "Kontakt", "dateiname": dateiname}
 	if v["kunde"]:
-		return {"spalten": v["kunde"], "quelle": "Kunde"}
-	return {"spalten": {}, "quelle": ""}
+		return {"spalten": v["kunde"], "quelle": "Kunde", "dateiname": dateiname}
+	return {"spalten": {}, "quelle": "", "dateiname": dateiname}
 
 
 @frappe.whitelist(methods=["POST"])
@@ -1165,11 +1294,26 @@ def tabellenvorlage_lernen(id, spalten):
 	if isinstance(spalten, str):
 		spalten = frappe.parse_json(spalten)
 	sauber = {r: _kopf(spalten[r]) for r in TABELLEN_ROLLEN if (spalten or {}).get(r) and _kopf(spalten[r])}
-	if "teilenummer" not in sauber:
-		frappe.throw(_("Bitte die Spalte mit der Teilenummer angeben."))
+	if "teilenummer" not in sauber and "zeichnungsnr" not in sauber:
+		frappe.throw(_("Bitte die Spalte mit der Teilenummer oder der Zeichnungsnummer angeben."))
 	v = _tabellenvorlage_roh(d.kunde)
 	v["kontakte"][(d.von_email or "").lower()] = sauber
 	v["kunde"] = sauber
+	frappe.db.set_value("Kunde", d.kunde, "tabellenvorlage", json.dumps(v, ensure_ascii=False))
+	return tabellenvorlage(d.kunde, d.von_email)
+
+
+@frappe.whitelist(methods=["POST"])
+def dateiname_setzen(id, wert):
+	"""Merkt beim Kunden der Anfrage, was der Dateiname seiner Zeichnungen ist: "teilenummer" oder "zeichnungsnr"."""
+	nur_cnc()
+	if wert not in ("teilenummer", "zeichnungsnr"):
+		frappe.throw(_("Unbekannte Angabe {0}.").format(wert))
+	d = _geladen(id)
+	if not d.kunde:
+		frappe.throw(_("Bitte zuerst den Kunden zuordnen."))
+	v = _tabellenvorlage_roh(d.kunde)
+	v["dateiname"] = wert
 	frappe.db.set_value("Kunde", d.kunde, "tabellenvorlage", json.dumps(v, ensure_ascii=False))
 	return tabellenvorlage(d.kunde, d.von_email)
 
