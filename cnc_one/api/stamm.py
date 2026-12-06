@@ -78,15 +78,30 @@ def arbeitsgang_ui(r):
 		"anfrageId": r.anfrage or "",
 		"serie": bool(r.serie),
 		"hinweis": r.get("hinweis") or "",
-		"verfahren": r.get("verfahren") or "",
-		"farbe": r.get("farbe") or "",
-		"schicht": r.get("schicht") or "",
+		"eigenschaften": ag_eigenschaften(r.get("eigenschaften")),
 	}
 
 
-def ag_text(name, verfahren="", farbe="", schicht=""):
-	"""Arbeitsgang als Text für Anfragen, Lieferscheine usw.: „Oberfläche: Eloxieren schwarz 20 µm“."""
-	details = " ".join(x for x in (verfahren, farbe, schicht) if (x or "").strip())
+def ag_eigenschaften(wert):
+	"""Gewählte Eigenschaften eines Arbeitsgangs (Behandlung): { Farbe: schwarz, Schichtdicke: 20 µm }, bereinigt."""
+	if isinstance(wert, str):
+		try:
+			wert = frappe.parse_json(wert) if wert.strip() else {}
+		except Exception:
+			wert = {}
+	if not isinstance(wert, dict):
+		return {}
+	aus = {}
+	for k, v in list(wert.items())[:20]:
+		k, v = str(k or "").strip()[:60], str(v or "").strip()[:140]
+		if k and v:
+			aus[k] = v
+	return aus
+
+
+def ag_text(name, eigenschaften=None):
+	"""Arbeitsgang als Text für Anfragen, Lieferscheine usw.: „Eloxieren: schwarz, 20 µm“."""
+	details = ", ".join(ag_eigenschaften(eigenschaften).values())
 	return f"{name}: {details}" if name and details else (name or details)
 
 
@@ -120,9 +135,7 @@ def arbeitsgang_zeile(a):
 		# ob der Arbeitsgang Seriennummern anbringt, ergibt sich allein aus der Arbeitsgangart (dem Namen)
 		"serie": 1 if ist_serienart(a.get("name")) else 0,
 		"hinweis": str(a.get("hinweis") or "").strip()[:1000],
-		"verfahren": str(a.get("verfahren") or "").strip()[:140],
-		"farbe": str(a.get("farbe") or "").strip()[:140],
-		"schicht": str(a.get("schicht") or "").strip()[:140],
+		"eigenschaften": frappe.as_json(ag_eigenschaften(a.get("eigenschaften"))) if ag_eigenschaften(a.get("eigenschaften")) else None,
 	}
 
 
@@ -167,8 +180,37 @@ def vorlage_ui(d):
 	}
 
 
+def _json(wert, leer):
+	if isinstance(wert, str):
+		try:
+			return frappe.parse_json(wert) if wert.strip() else leer
+		except Exception:
+			return leer
+	return wert if wert is not None else leer
+
+
+def eigenschaften_liste(wert):
+	"""Eigenschaften einer Behandlung: [{ name: Farbe, werte: [natur, schwarz] }, …], bereinigt, Namen eindeutig."""
+	aus, namen = [], set()
+	for e in _json(wert, []) or []:
+		if not isinstance(e, dict):
+			continue
+		n = str(e.get("name") or "").strip()[:60]
+		if not n or n.lower() in namen:
+			continue
+		namen.add(n.lower())
+		werte = list(dict.fromkeys(str(x).strip()[:60] for x in (e.get("werte") or []) if str(x).strip()))[:60]
+		aus.append({"name": n, "werte": werte})
+	return aus[:20]
+
+
+def schreibweisen_liste(wert):
+	return list(dict.fromkeys(str(x).strip()[:80] for x in (_json(wert, []) or []) if str(x).strip()))[:60]
+
+
 def verfahren_liste(wert):
-	"""Verfahren einer Arbeitsgangart: [{ name, farben: [], schichten: [] }], bereinigt."""
+	"""Verfahren einer Arbeitsgangart: [{ name, farben: [], schichten: [], schreibweisen: [] }], bereinigt. Schreibweisen:
+	wie das Verfahren auf Zeichnungen steht (z. B. Eloxal, anodisiert), für die Zeichnungserkennung."""
 	if isinstance(wert, str):
 		try:
 			wert = frappe.parse_json(wert) if wert.strip() else []
@@ -179,12 +221,40 @@ def verfahren_liste(wert):
 		if not isinstance(v, dict) or not str(v.get("name") or "").strip():
 			continue
 		liste = lambda k: [str(x).strip()[:60] for x in (v.get(k) or []) if str(x).strip()][:40]
-		out.append({"name": str(v["name"]).strip()[:80], "farben": liste("farben"), "schichten": liste("schichten")})
+		out.append({"name": str(v["name"]).strip()[:80], "farben": liste("farben"), "schichten": liste("schichten"), "schreibweisen": liste("schreibweisen")})
 	return out[:60]
 
 
+def leistungen_liste(wert):
+	"""Was ein Lieferant liefert bzw. macht: { behandlungen: [{ art, werte: { Farbe: [schwarz] } }], iso: [], werkstoffe: [] }.
+	Art = Behandlung (z. B. Eloxieren); Werte schränken je Eigenschaft ein, fehlt eine Eigenschaft, gilt alles. Für Rohmaterial: ISO-Gruppen
+	(alle Werkstoffe der Gruppe) und/oder einzelne Werkstoffe. Dient dem Vorschlag passender Lieferanten bei Anfragen."""
+	if isinstance(wert, str):
+		try:
+			wert = frappe.parse_json(wert) if wert.strip() else {}
+		except Exception:
+			wert = {}
+	wert = wert if isinstance(wert, dict) else {}
+	text = lambda x, n=80: str(x or "").strip()[:n]
+	beh = []
+	for b in wert.get("behandlungen") or []:
+		if isinstance(b, dict) and text(b.get("art")):
+			werte = {}
+			for k, v in (b.get("werte") or {}).items() if isinstance(b.get("werte"), dict) else []:
+				liste = [text(x, 60) for x in (v or []) if text(x, 60)][:40]
+				if text(k, 60) and liste:
+					werte[text(k, 60)] = liste
+			beh.append({"art": text(b.get("art")), "werte": werte})
+	iso = [g for g in ("P", "M", "K", "N", "S", "H", "O") if g in (wert.get("iso") or [])]
+	werkstoffe = list(dict.fromkeys(text(w, 140) for w in (wert.get("werkstoffe") or []) if text(w)))[:200]
+	return {"behandlungen": beh[:100], "iso": iso, "werkstoffe": werkstoffe}
+
+
 def art_ui(d):
-	return {"id": d.name, "name": d.bezeichnung, "typ": typ_ui(d.typ), "serie": bool(d.serie), "verfahren": verfahren_liste(d.get("verfahren"))}
+	return {
+		"id": d.name, "name": d.bezeichnung, "typ": typ_ui(d.typ), "serie": bool(d.serie),
+		"eigenschaften": eigenschaften_liste(d.get("eigenschaften")), "schreibweisen": schreibweisen_liste(d.get("schreibweisen")),
+	}
 
 
 # ----------------------------------------------------------------- Lesen
@@ -224,8 +294,8 @@ def stammdaten():
 	return {
 		"kunden": [kunde_ui(frappe.get_doc("Kunde", n)) for n in _namen("Kunde", {"aktiv": 1})],
 		"lieferanten": [
-			{"id": r.name, "name": r.name, "leistung": r.leistung or ""}
-			for r in frappe.get_list("Lieferant", filters={"aktiv": 1}, fields=["name", "leistung"], order_by="name asc", limit_page_length=0)
+			{"id": r.name, "name": r.name, "leistung": r.leistung or "", "leistungen": leistungen_liste(r.leistungen)}
+			for r in frappe.get_list("Lieferant", filters={"aktiv": 1}, fields=["name", "leistung", "leistungen"], order_by="name asc", limit_page_length=0)
 		],
 		"maschinen": [
 			{"name": r.name, "satz": r.satz or 0, "arbeitsgaenge": schreibweisen(r.arbeitsgaenge), "automation": bool(r.automation), "stundenTag": r.stunden_tag or 8}
@@ -246,7 +316,7 @@ def stammdaten():
 
 # ----------------------------------------------------------------- Arbeitsgangarten
 @frappe.whitelist(methods=["POST"])
-def art_speichern(name, typ="intern", id=None, verfahren=None):
+def art_speichern(name, typ="intern", id=None, eigenschaften=None, schreibweisen=None):
 	nur_cnc()
 	if id:
 		doc = frappe.get_doc("Arbeitsgangart", id)
@@ -254,8 +324,10 @@ def art_speichern(name, typ="intern", id=None, verfahren=None):
 		doc = frappe.new_doc("Arbeitsgangart")
 	doc.bezeichnung = name
 	doc.typ = typ_db(typ)
-	if verfahren is not None:
-		doc.verfahren = frappe.as_json(verfahren_liste(verfahren))
+	if eigenschaften is not None:
+		doc.eigenschaften = frappe.as_json(eigenschaften_liste(eigenschaften))
+	if schreibweisen is not None:
+		doc.schreibweisen = frappe.as_json(schreibweisen_liste(schreibweisen))
 	doc.save() if id else doc.insert()
 	return art_ui(doc)
 

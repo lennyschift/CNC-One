@@ -7,7 +7,7 @@ from frappe import _
 from cnc_one.api import auftrag as auftrag_api
 from cnc_one.api import bauteil as bauteil_api
 from cnc_one.api.werkstoff import roh_angaben
-from cnc_one.api.stamm import arbeitsgang_ui, arbeitsgang_zeile, ist_serienart, nur_cnc, serienart_namen, typ_db, typ_ui
+from cnc_one.api.stamm import ag_eigenschaften, arbeitsgang_ui, arbeitsgang_zeile, ist_serienart, nur_cnc, serienart_namen, typ_db, typ_ui
 from frappe.utils import now_datetime
 
 from cnc_one.logic import checkliste as check
@@ -764,9 +764,9 @@ def felder_speichern(id, felder):
 		if "fremdEinmal" in neu:
 			ag.fremd_einmal = neu.get("fremdEinmal") or 0
 		ag.bestellung = neu.get("bestellung") or ""
-		for feld in ("verfahren", "farbe", "schicht"):
-			if feld in neu:
-				ag.set(feld, str(neu.get(feld) or "").strip()[:140])
+		if "eigenschaften" in neu:
+			e = ag_eigenschaften(neu.get("eigenschaften"))
+			ag.eigenschaften = frappe.as_json(e) if e else None
 		ag.serie = 1 if ist_serienart(ag.bezeichnung, serienarten) else 0
 		if "hinweis" in neu:
 			text = str(neu.get("hinweis") or "").strip()[:1000]
@@ -774,14 +774,19 @@ def felder_speichern(id, felder):
 				hinweise[(ag.bezeichnung or "").strip().lower()] = text
 			ag.hinweis = text
 	doc.save()
-	_hinweise_ans_bauteil(doc, hinweise)
+	# der Lieferant, der eine Fremdvergabe (Behandlung) wirklich macht, steht fürs nächste Mal am Bauteil – als Vorschlag
+	zuletzt = {(a.bezeichnung or "").strip().lower(): a.lieferant for a in doc.arbeitsgaenge if a.typ == "Fremd" and a.lieferant}
+	_hinweise_ans_bauteil(doc, hinweise, zuletzt)
 	return _antwort(doc)
 
 
-def _hinweise_ans_bauteil(doc, hinweise):
+def _hinweise_ans_bauteil(doc, hinweise, zuletzt=None):
 	"""Geänderte Hinweise je Arbeitsgang gelten für das Bauteil: in dessen Arbeitsplan beim gleichnamigen Arbeitsgang
-	übernehmen (künftige Aufträge). Steht der Arbeitsgang dort nicht, bleibt es bei „Am Bauteil speichern“."""
-	if not hinweise or not doc.bauteil:
+	übernehmen (künftige Aufträge). Steht der Arbeitsgang dort nicht, bleibt es bei „Am Bauteil speichern“.
+	`zuletzt`: Lieferant je Fremdvergabe, der sie in der Fertigung macht; kommt beim gleichnamigen Arbeitsgang an den
+	Arbeitsplan des Bauteils (nächstes Mal vorgeschlagen, nicht fest: in der Anfrage nur „zuletzt beauftragt“)."""
+	zuletzt = zuletzt or {}
+	if not (hinweise or zuletzt) or not doc.bauteil:
 		return
 	b = frappe.get_doc("Bauteil", doc.bauteil)
 	geaendert = False
@@ -789,6 +794,9 @@ def _hinweise_ans_bauteil(doc, hinweise):
 		k = (r.bezeichnung or "").strip().lower()
 		if k in hinweise and (r.hinweis or "") != hinweise[k]:
 			r.hinweis = hinweise[k]
+			geaendert = True
+		if k in zuletzt and r.typ == "Fremd" and r.lieferant != zuletzt[k]:
+			r.lieferant = zuletzt[k]
 			geaendert = True
 	if geaendert:
 		b.save(ignore_permissions=True)

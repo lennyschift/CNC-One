@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   querschnitt, kgJeMeter, kgJeQm, masText, artikelText, chargePruefen, reichtFuer, ausfuehrungenFuer, formenVon, rohAusAbmessung,
-  abmessungVorschlag, anforderungenMit, zeugnisMax, materialBedarf, anforderungenVon, anforderungenText, zeugnisKurz, chargenBuendeln, interneChargennr,
+  abmessungVorschlag, anforderungenMit, zeugnisMax, materialBedarf, anforderungenVon, anforderungenText, zeugnisKurz, chargenBuendeln, interneChargennr, chargeGewicht,
 } from './werkstoffbaum.js';
 import { rohVolumen, rohText } from './rohmaterial.js';
 
@@ -123,5 +123,15 @@ describe('Rohmaterial-Lager: Chargen', () => {
     expect(g[0].reicht).toBe(110);
     expect(g[0].pruefungen).toEqual(['Ultraschallgeprüft']);
     expect([g[1].ok, g[1].fehlt]).toEqual([false, ['Zeugnis 3.1']]);
+  });
+});
+
+describe('Gewicht einer Charge', () => {
+  it('Stangen und Platten', () => {
+    // 3 Stangen Ø60 × 3000 mm Alu 2,81 g/cm³ ≈ 71,5 kg
+    expect(chargeGewicht('Rund', 60, 0, 2.81, 3000, 0, 3)).toBeCloseTo(71.5, 1);
+    // Platte 20 mm × 1000 × 500, 2,7 g/cm³ = 27 kg
+    expect(chargeGewicht('Platte', 20, 0, 2.7, 1000, 500, 1)).toBeCloseTo(27, 5);
+    expect(chargeGewicht('Rund', 60, 0, 0, 3000, 0, 1)).toBe(0);
   });
 });

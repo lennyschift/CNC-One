@@ -13,6 +13,9 @@ import { isoGruppe } from '../lib/iso.js';
 import { useWerkstoff } from '../stores/werkstoff.js';
 import NumField from './NumField.vue';
 import VorlagenChips from './VorlagenChips.vue';
+import LieferantenWahl from './LieferantenWahl.vue';
+import { behandlungFinden } from '../lib/behandlung.js';
+import { useStamm } from '../stores/stamm.js';
 import { repo } from '../data/repo.js';
 import { EINHEITEN, materialAbmessung } from '../lib/anfrage.js';
 import { useAnfragen } from '../stores/anfragen.js';
@@ -29,10 +32,10 @@ const materialien = ref([]);
 const gewaehlt = reactive(Object.fromEntries((props.aendern ?? []).map((x) => [x.lieferantId, true])));
 const notiz = ref(erste?.notiz ?? '');
 const grund = ref('');
-const leer = () => ({ name: '', material: '', abmessung: '', anforderungen: '', einheit: 'Stk', mengen: [1], roh: null, laenge: 0, breite: 0, orig: null });
+const leer = () => ({ name: '', material: '', abmessung: '', anforderungen: '', bemerkung: '', einheit: 'Stk', mengen: [1], roh: null, laenge: 0, breite: 0, orig: null });
 // Position einer bestehenden Anfrage zum Ändern; Bezug zu Bauteil/Arbeitsgang (Workbench) bleibt in `orig`
 const ausAnfrage = (p) => ({
-  name: p.teil.name, material: p.teil.material, abmessung: p.abmessung, anforderungen: p.anforderungen, einheit: p.einheit || 'Stk',
+  name: p.teil.name, material: p.teil.material, abmessung: p.abmessung, anforderungen: p.anforderungen, bemerkung: p.bemerkung ?? '', einheit: p.einheit || 'Stk',
   mengen: [...p.mengen], roh: p.roh ? { ...p.roh } : null, laenge: p.roh?.laenge ?? 0, breite: p.roh?.breite ?? 0,
   orig: { teilId: p.teilId, agId: p.agId, agName: p.agName, teil: { teilenummer: p.teil.teilenummer, zeichnungsnr: p.teil.zeichnungsnr } },
 });
@@ -69,6 +72,16 @@ onMounted(async () => {
 });
 
 const auswahl = computed(() => lieferanten.value.filter((l) => gewaehlt[l.id]));
+// Was angefragt wird: Rohmaterial (Werkstoff mit ISO-Gruppe) oder eine Behandlung (aus Arbeitsgang bzw. Bezeichnung);
+// daraus passende Lieferanten laut ihren Leistungen vorschlagen
+const stamm = useStamm();
+const bedarfe = computed(() => positionen.map((p) => {
+  if (p.roh?.werkstoff) return { werkstoff: p.roh.werkstoff, iso: isoVon(p)?.code ?? '' };
+  const text = [p.orig?.agName, p.name].filter(Boolean).join(' ');
+  const b = behandlungFinden(text, stamm.arten);
+  const a = stamm.arten.find((x) => x.typ === 'fremd' && text.toLowerCase().startsWith(x.name.toLowerCase()));
+  return b ?? (a ? { art: a.name, werte: {} } : null);
+}).filter(Boolean));
 const sauber = (p) => [...new Set(p.mengen.map((m) => Math.floor(Number(m)) || 0).filter((m) => m > 0))].sort((a, b) => a - b);
 const gueltig = computed(() => positionen.filter((p) => p.name.trim() && sauber(p).length));
 const bereit = computed(() => auswahl.value.length && gueltig.value.length === positionen.length);
@@ -76,7 +89,7 @@ const bereit = computed(() => auswahl.value.length && gueltig.value.length === p
 const ausgabe = (p) => ({
   ...(p.orig ?? {}),
   teil: { ...(p.orig?.teil ?? {}), name: p.name.trim(), material: p.material.trim() },
-  abmessung: p.abmessung.trim(), anforderungen: p.anforderungen, einheit: p.einheit, mengen: sauber(p),
+  abmessung: p.abmessung.trim(), anforderungen: p.anforderungen, bemerkung: (p.bemerkung ?? '').trim(), einheit: p.einheit, mengen: sauber(p),
   roh: p.roh ? { ...p.roh, laenge: Number(p.laenge) || 0, breite: Number(p.breite) || 0 } : null,
 });
 
@@ -140,7 +153,10 @@ async function anlegen() {
                             <template v-if="istPlatte(p)"><span class="pb-2 text-mute">×</span><div class="w-40"><NumField v-model="p.breite" label="Breite" unit="mm" :decimals="0" @update:model-value="materialText(p)" /></div></template>
                             <span class="pb-2 text-[11px] text-mute">{{ istPlatte(p) ? 'Plattendicke kommt aus der Abmessung' : Number(p.laenge) > 0 ? '' : 'leer = Lagerlänge des Lieferanten' }}</span>
                           </div>
-                          <p v-if="p.abmessung" class="text-[11px] text-mute">In der Anfrage: <span class="text-ink">{{ p.abmessung }}</span></p>
+                          <div class="grid gap-2 sm:grid-cols-2">
+                            <label class="block"><span class="label mb-1 block">Werkstoff in der Anfrage</span><input v-model="p.material" class="field" list="freie-anfrage-werkstoffe" placeholder="frei, z. B. 1.4305 oder Sonderlegierung" /></label>
+                            <label class="block"><span class="label mb-1 block">Abmessung in der Anfrage</span><input v-model="p.abmessung" class="field" placeholder="frei, z. B. Ø 50 × 3000 mm" /></label>
+                          </div>
                         </template>
                         <template v-else>
                           <input v-model="p.name" class="field" placeholder="Bezeichnung der Leistung" />
@@ -149,6 +165,7 @@ async function anlegen() {
                             <input v-model="p.abmessung" class="field" placeholder="Abmessung, z. B. Ø 50 x 3000 mm" />
                           </div>
                         </template>
+                        <label class="block"><span class="label mb-1 block">Bemerkung (eigene Spalte in der Mail)</span><input v-model="p.bemerkung" class="field" placeholder="z. B. gesägt auf Fixlänge, Toleranz +0,5 mm …" /></label>
                       </div>
                       <button v-if="positionen.length > 1" class="mt-1.5 grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Position entfernen" @click="positionen.splice(n, 1)"><Trash2 :size="15" /></button>
                     </div>
@@ -169,12 +186,7 @@ async function anlegen() {
               <div>
                 <div class="label mb-2">An welche Lieferanten?</div>
                 <VorlagenChips v-model:notiz="notiz" class="mb-2" :kontext="kontext" :lieferanten="lieferanten" :gewaehlt="gewaehlt" />
-                <div class="grid gap-1.5 sm:grid-cols-2">
-                  <label v-for="l in lieferanten" :key="l.id" class="flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition" :class="gewaehlt[l.id] ? 'border-accent bg-accent-soft' : 'border-line hover:border-mute'">
-                    <input v-model="gewaehlt[l.id]" type="checkbox" class="accent-[var(--accent)]" />
-                    <span class="min-w-0 flex-1 truncate">{{ l.name }}</span><span class="truncate text-xs text-mute">{{ l.leistung }}</span>
-                  </label>
-                </div>
+                <LieferantenWahl :lieferanten="lieferanten" :gewaehlt="gewaehlt" :bedarfe="bedarfe" spalten />
                 <p v-if="!lieferanten.length" class="text-sm text-mute">Noch keine Lieferanten angelegt (Stammdaten → Lieferanten).</p>
               </div>
 

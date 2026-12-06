@@ -1,11 +1,12 @@
 // Die Bereiche unter "Stammdaten". Menü im Seitenstreifen, Übersicht und Reiter nutzen dieselbe Liste.
-import { Users, Package, Truck, Cog, Layers, ListTree, Building2, Mail, Archive, ListChecks, FileCode2, Network, ShieldCheck, ClipboardCheck, UserCog, ScanText } from '@lucide/vue';
+import { Users, Package, Truck, Cog, Layers, ListTree, Building2, Mail, Archive, ListChecks, FileCode2, Network, ShieldCheck, ClipboardCheck, UserCog, ScanText, Paintbrush } from '@lucide/vue';
 
 export const STAMM_PUNKTE = [
   { id: 'kunden', label: 'Kunden', icon: Users, to: '/stammdaten/kunden', text: 'Firmen mit Adressen, Ansprechpartnern und Steuerdaten', zaehler: 'kunden' },
   { id: 'bauteile', label: 'Bauteile', icon: Package, to: '/stammdaten/bauteile', text: 'Bauteile der Kunden mit gespeichertem Arbeitsplan', zaehler: 'bauteile' },
   { id: 'teilefamilien', label: 'Teilefamilien', icon: Network, to: '/stammdaten/teilefamilien', text: 'Varianten eines Teils verknüpfen, mit Vorschlägen', zaehler: null },
   { id: 'lieferanten', label: 'Lieferanten', icon: Truck, to: '/stammdaten/lieferanten', text: 'Für Fremdvergabe und Lieferantenanfragen', zaehler: 'lieferanten' },
+  { id: 'behandlungen', label: 'Behandlungen', icon: Paintbrush, to: '/stammdaten/behandlungen', text: 'Oberfläche, Härten, Beschichten …: Verfahren mit Farben, Schichtdicken und Schreibweisen', zaehler: null },
   { id: 'anfragevorlagen', label: 'Anfragevorlagen', icon: ListChecks, to: '/stammdaten/anfragevorlagen', text: 'Welche Lieferanten bei welchem Werkstoff angefragt werden', zaehler: null },
   { id: 'maschinen', label: 'Maschinen', icon: Cog, to: '/stammdaten/maschinen', text: 'Maschinen mit Stundensatz für die Kalkulation', zaehler: 'maschinen' },
   { id: 'materialien', label: 'Rohmaterial', icon: Layers, to: '/stammdaten/materialien', text: 'Werkstoffe nach ISO-Gruppe mit Zuständen, Formen, Ausführungen, Abmessungen und Anforderungen', zaehler: 'materialien' },

@@ -10,10 +10,11 @@ import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import RohmaterialKarte from './RohmaterialKarte.vue';
 import FremdAngebote from './FremdAngebote.vue';
-import VerfahrenWahl from './VerfahrenWahl.vue';
+import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import { eur, zahl } from '../lib/format.js';
 import { kostenTabelle, festerPreis, hatPlan, materialProStueck, ruestKosten } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
+import { vorgaenge } from '../lib/vergleich.js';
 
 const props = defineProps({
   teil: { type: Object, required: true },
@@ -70,6 +71,11 @@ const mindestBreite = computed(() => 250 + 150 * 2 + t.value.spalten.length * 11
 
 // Angebote einer Fremdvergabe vergleichen (aufgeklappt je Arbeitsgang); Betrag für die Stückzahl der Hauptspalte
 const angeboteOffen = reactive({});
+// aufgeklappt, sobald es zu dem Arbeitsgang Anfragen oder Angebote gibt (von Hand zuklappbar)
+const offen = (ag) => angeboteOffen[ag.id] ?? (anfragenZu(ag).length > 0 || (ag.angebote?.length ?? 0) > 0);
+// Anfragen dieses Arbeitsgangs je Nummer (eine Anfrage an mehrere Lieferanten)
+const anfrageGruppen = (ag) => vorgaenge(anfragenZu(ag).filter((a) => a.status !== 'Ersetzt'));
+const lieferantWahl = reactive({});
 const hauptMenge = computed(() => Number(t.value.spalten[t.value.haupt]?.menge) || Number(props.teil.menge) || 1);
 const angeboteAnzahl = (ag) => anfragenZu(ag).filter((a) => a.antwort).length + (ag.angebote?.length ?? 0);
 
@@ -216,7 +222,7 @@ function bedarfText(menge) {
                     <select class="field min-w-0 flex-1 !py-1 !text-xs" :value="ag.maschine" @change="maschineWechsel(ag, $event.target.value)"><option value="">Maschine (optional) …</option><option v-for="m in maschinenFuerAg(ag)" :key="m.name" :value="m.name">{{ m.name }}</option></select>
                     <NumField v-model="ag.satz" unit="€/h" class="mikro w-[84px] shrink-0" :class="ag.ruestDirekt && ag.stueckDirekt ? 'opacity-50' : ''" />
                   </div>
-                  <VerfahrenWahl :ag="ag" klein class="mt-1.5 pl-7" />
+                  <EigenschaftenWahl :ag="ag" klein class="mt-1.5 pl-7" />
                   <p v-if="stamm.istSerienart(ag.name)" class="mt-1 flex items-center gap-1 pl-7 text-[11px] text-accent"><Hash :size="11" /> bringt die Seriennummern an</p>
                 </div>
                 <div v-for="sp in SPALTEN" :key="sp.art">
@@ -256,18 +262,30 @@ function bedarfText(menge) {
                       <button type="button" :class="ag.typ === 'fremd' ? 'aktiv' : ''" title="Extern (Fremdvergabe)" @click="typSetzen(ag, 'fremd')">extern</button>
                     </span>
                   </div>
-                  <VerfahrenWahl :ag="ag" klein class="mt-1.5 pl-7" />
-                  <div class="mt-1.5 pl-7">
-                    <select v-model="ag.lieferant" class="field !py-1 !text-xs"><option value="">Lieferant …</option><option v-for="l in lieferanten" :key="l.id" :value="l.name">{{ l.name }}</option></select>
+                  <EigenschaftenWahl :ag="ag" klein class="mt-1.5 pl-7" />
+                  <!-- Lieferant: ergibt sich aus den Angeboten; vorher offen bzw. nur Vorschlag (zuletzt beauftragt) -->
+                  <div class="mt-1.5 flex flex-wrap items-center gap-1.5 pl-7 text-[11px]">
+                    <template v-if="lieferantWahl[ag.id]">
+                      <select v-model="ag.lieferant" class="field !w-auto !py-0.5 !text-xs" @change="lieferantWahl[ag.id] = false"><option value="">– noch offen –</option><option v-for="l in lieferanten" :key="l.id" :value="l.name">{{ l.name }}</option></select>
+                    </template>
+                    <template v-else-if="ag.lieferant">
+                      <span class="text-mute">Lieferant</span><span class="font-medium">{{ ag.lieferant }}</span>
+                      <span v-if="ag.anfrageId" class="rounded-full bg-ok/10 px-1.5 text-ok">aus Angebot {{ ag.anfrageId }}</span>
+                      <span v-else class="rounded-full bg-surface2 px-1.5 text-mute" title="Kommt aus dem Arbeitsplan des Bauteils (zuletzt beauftragt) oder wurde von Hand gewählt">Vorschlag, noch nicht angefragt</span>
+                      <button v-if="!nurAnsicht" type="button" class="text-mute underline-offset-2 hover:text-accent hover:underline" @click="lieferantWahl[ag.id] = true">ändern</button>
+                    </template>
+                    <template v-else>
+                      <span class="text-warn">Lieferant noch offen</span>
+                      <button v-if="!nurAnsicht" type="button" class="text-mute underline-offset-2 hover:text-accent hover:underline" @click="lieferantWahl[ag.id] = true">direkt wählen</button>
+                    </template>
                   </div>
                   <div class="mt-1.5 flex flex-wrap items-center gap-1.5 pl-7 text-[11px]">
-                    <button type="button" class="mini" :class="angeboteOffen[ag.id] ? '!border-accent !text-accent' : ''" @click="angeboteOffen[ag.id] = !angeboteOffen[ag.id]"><Scale :size="11" /> Angebote vergleichen<span v-if="angeboteAnzahl(ag)" class="tnum">({{ angeboteAnzahl(ag) }})</span></button>
-                    <button v-if="!nurAnsicht" type="button" class="mini" @click="emit('anfrage', ag)"><Send :size="11" /> Anfrage</button>
-                    <template v-for="a in anfragenZu(ag)" :key="a.id">
-                      <RouterLink :to="`/anfragen/${a.id}`" class="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 hover:border-accent/50"><FileText :size="11" class="text-mute" /><span class="tnum">{{ a.id }}</span><span :class="farbe[a.status]">{{ a.status }}</span></RouterLink>
-                      <button v-if="a.antwort" type="button" class="mini" @click="preisUebernehmen(ag, a)"><Euro :size="11" /> Preis übernehmen</button>
-                    </template>
-                    <span v-if="ag.anfrageId" class="text-mute">Preis aus {{ ag.anfrageId }}</span>
+                    <button v-if="!nurAnsicht" type="button" class="mini !border-accent !text-accent" @click="emit('anfrage', ag)"><Send :size="11" /> Lieferanten anfragen</button>
+                    <RouterLink v-for="g in anfrageGruppen(ag)" :key="g.vorgang" :to="`/anfragen/vergleich/${g.vorgang}`" class="inline-flex items-center gap-1 rounded-full border border-line bg-surface px-2 py-0.5 hover:border-accent/50" :title="g.anfragen.map((a) => `${a.lieferantName}: ${a.antwort ? 'Angebot da' : a.status}`).join(' · ')">
+                      <FileText :size="11" class="text-mute" /><span class="tnum">{{ g.vorgang }}</span><span class="text-mute">{{ g.anfragen.length }} Lieferant{{ g.anfragen.length === 1 ? '' : 'en' }}</span>
+                      <span :class="g.anfragen.some((a) => a.antwort) ? 'text-ok' : 'text-warn'">{{ g.anfragen.filter((a) => a.antwort).length }} Angebot{{ g.anfragen.filter((a) => a.antwort).length === 1 ? '' : 'e' }}</span>
+                    </RouterLink>
+                    <button type="button" class="mini" :class="offen(ag) ? '!border-accent !text-accent' : ''" @click="angeboteOffen[ag.id] = !offen(ag)"><Scale :size="11" /> Angebote{{ offen(ag) ? ' ausblenden' : ' vergleichen' }}<span v-if="angeboteAnzahl(ag)" class="tnum">({{ angeboteAnzahl(ag) }})</span></button>
                   </div>
                 </div>
                 <div>
@@ -285,7 +303,7 @@ function bedarfText(menge) {
                   <button type="button" class="weg" title="Entfernen" @click="weg(i)"><Trash2 :size="13" /></button>
                 </div>
               </div>
-              <div v-if="ag.typ === 'fremd' && angeboteOffen[ag.id]" class="px-4 pb-3 pl-10">
+              <div v-if="ag.typ === 'fremd' && offen(ag)" class="px-4 pb-3 pl-10">
                 <FremdAngebote :ag="ag" :anfragen="anfragenZu(ag)" :menge="hauptMenge" :lieferanten="lieferanten" :nur-ansicht="nurAnsicht" @anfrage="emit('anfrage', $event)" />
               </div>
             </template>

@@ -10,8 +10,9 @@ import StammDialog from './StammDialog.vue';
 import NumField from './NumField.vue';
 import FormSymbol from './FormSymbol.vue';
 import RohmaterialWahl from './RohmaterialWahl.vue';
+import RohmaterialPillen from './RohmaterialPillen.vue';
 import { isoGruppe } from '../lib/iso.js';
-import { ZEUGNISSE, artikelText, interneChargennr, lagerFiltern, lagerGruppen } from '../lib/werkstoffbaum.js';
+import { ZEUGNISSE, artikelText, interneChargennr, lagerFiltern, lagerGruppen, chargeGewicht } from '../lib/werkstoffbaum.js';
 import { zahl } from '../lib/format.js';
 import { call } from '../data/api.js';
 import { stammdatenRoh } from '../data/repo.js';
@@ -33,22 +34,26 @@ onMounted(async () => {
 // ---- Filter
 const filter = reactive({ suche: props.suche, werkstoff: '', form: '', abmessung: '', zustand: '', pruefung: '' });
 const gruppiert = ref(true);
+// Pillen wie in den Stammdaten: ISO-Gruppen und Formen (mehrere wählbar, leer = alle)
+const isoWahl = ref([]);
+const formWahl = ref([]);
+const isoCode = (c) => iso(c)?.code ?? '';
+const vorgefiltert = computed(() => liste.value.filter((c) => (!isoWahl.value.length || isoWahl.value.includes(isoCode(c))) && (!formWahl.value.length || formWahl.value.includes(c.form))));
 const eindeutig = (werte) => [...new Set(werte.filter(Boolean))].sort((a, b) => String(a).localeCompare(String(b), 'de', { numeric: true }));
-const werkstoffe = computed(() => eindeutig(liste.value.map((c) => c.werkstoff)));
-const formen = computed(() => eindeutig(liste.value.filter((c) => !filter.werkstoff || c.werkstoff === filter.werkstoff).map((c) => c.form)));
+const werkstoffe = computed(() => eindeutig(vorgefiltert.value.map((c) => c.werkstoff)));
 const abmessungen = computed(() => {
   const m = new Map();
-  for (const c of liste.value) if ((!filter.werkstoff || c.werkstoff === filter.werkstoff) && (!filter.form || c.form === filter.form)) m.set(c.abmessung, c.abmessungText);
+  for (const c of vorgefiltert.value) if (!filter.werkstoff || c.werkstoff === filter.werkstoff) m.set(c.abmessung, c.abmessungText);
   return [...m].sort((a, b) => String(a[1]).localeCompare(String(b[1]), 'de', { numeric: true }));
 });
 const zustaende = computed(() => eindeutig(liste.value.filter((c) => !filter.werkstoff || c.werkstoff === filter.werkstoff).map((c) => c.zustand)));
 const pruefungen = computed(() => eindeutig(liste.value.flatMap((c) => c.pruefungen ?? [])));
 watch(() => filter.werkstoff, () => { filter.form = ''; filter.abmessung = ''; filter.zustand = ''; });
-watch(() => filter.form, () => { filter.abmessung = ''; });
-const gefiltert = computed(() => lagerFiltern(liste.value, filter));
+watch(() => formWahl.value.length, () => { filter.abmessung = ''; });
+const gefiltert = computed(() => lagerFiltern(vorgefiltert.value, filter));
 const gruppen = computed(() => lagerGruppen(gefiltert.value));
-const aktiv = computed(() => Object.values(filter).some(Boolean));
-function zuruecksetzen() { Object.assign(filter, { suche: '', werkstoff: '', form: '', abmessung: '', zustand: '', pruefung: '' }); }
+const aktiv = computed(() => Object.values(filter).some(Boolean) || isoWahl.value.length > 0 || formWahl.value.length > 0);
+function zuruecksetzen() { Object.assign(filter, { suche: '', werkstoff: '', form: '', abmessung: '', zustand: '', pruefung: '' }); isoWahl.value = []; formWahl.value = []; }
 
 const iso = (c) => isoGruppe(c.werkstoff, ws.werkstoff(c.werkstoff)?.isoGruppe ?? '');
 const bestand = (c) => (c.form === 'Platte' ? `${c.stueck > 1 ? `${c.stueck} × ` : ''}${zahl(c.breite, 0)} × ${zahl(c.laenge, 0)} mm` : `${c.stueck} × ${zahl(c.laenge, 0)} mm`);
@@ -86,7 +91,7 @@ function eingang() {
   Object.assign(wahl, { werkstoff: filter.werkstoff || '', zustand: filter.zustand || '', form: filter.form || 'Rund', ausfuehrung: '', abmessungId: filter.abmessung || '' });
   datei.value = null;
   nrVonHand.value = false;
-  bearbeitet.value = { id: '', interneNr: '', chargennr: '', lieferant: '', eingang: new Date().toISOString().slice(0, 10), laenge: 3000, breite: 0, stueck: 1, zeugnis: '3.1', pruefungen: [], lagerplatz: '', bemerkung: '', status: 'Vorrätig' };
+  bearbeitet.value = { id: '', interneNr: '', chargennr: '', lieferant: '', eingang: new Date().toISOString().slice(0, 10), laenge: 3000, breite: 0, stueck: 1, gewichtKg: 0, preis: 0, zeugnis: '3.1', pruefungen: [], lagerplatz: '', bemerkung: '', status: 'Vorrätig' };
   nrVorschlagen();
 }
 function oeffnen(c) { datei.value = null; nrVonHand.value = true; bearbeitet.value = JSON.parse(JSON.stringify(c)); }
@@ -97,10 +102,22 @@ function nrVorschlagen() {
 watch(() => [bearbeitet.value?.lieferant, bearbeitet.value?.eingang], nrVorschlagen);
 const platte = computed(() => (neu.value ? wahl.form : bearbeitet.value?.form) === 'Platte');
 const gueltig = computed(() => !neu.value || (!!wahl.werkstoff && !!wahl.abmessungId && bearbeitet.value.laenge > 0 && (!platte.value || bearbeitet.value.breite > 0)));
+// Gewicht der Lieferung: Vorschlag aus Abmessung, Länge, Stück und Dichte; mit dem Preis ergibt das €/kg für die
+// Liste „Letzte Einkäufe“ am Werkstoff
+const gewichtVorschlag = computed(() => {
+  const b = bearbeitet.value;
+  if (!b) return 0;
+  const w = neu.value ? wahl.werkstoff : b.werkstoff;
+  const abm = ws.baum.abmessungen.find((a) => a.id === (neu.value ? wahl.abmessungId : b.abmessung));
+  return abm ? chargeGewicht(abm.form, abm.m1, abm.m2, ws.werkstoff(w)?.dichte, b.laenge, b.breite, b.stueck) : 0;
+});
+const gewicht = computed(() => bearbeitet.value?.gewichtKg || gewichtVorschlag.value);
+const preisKg = computed(() => (gewicht.value && bearbeitet.value?.preis ? bearbeitet.value.preis / gewicht.value : 0));
 const pruefung = (p) => { const l = bearbeitet.value.pruefungen; bearbeitet.value.pruefungen = l.includes(p) ? l.filter((x) => x !== p) : [...l, p]; };
 async function speichern() {
   speichert.value = true;
   const d = { ...bearbeitet.value };
+  if (d.preis && !d.gewichtKg) d.gewichtKg = Math.round(gewichtVorschlag.value * 10) / 10;
   if (neu.value) Object.assign(d, { werkstoff: wahl.werkstoff, zustand: wahl.zustand, abmessung: wahl.abmessungId, ausfuehrung: wahl.ausfuehrung });
   const c = await ws.chargeSpeichern(d, datei.value);
   speichert.value = false;
@@ -122,9 +139,9 @@ async function speichern() {
     </div>
 
     <!-- Filter -->
+    <RohmaterialPillen class="mb-3" :iso="isoWahl" :formen="formWahl" />
     <div class="mb-4 flex flex-wrap items-end gap-2 rounded-2xl border border-line bg-surface px-3 py-2.5">
       <label class="block"><span class="label mb-1 block">Werkstoff</span><select v-model="filter.werkstoff" class="field !w-48 !py-1.5 text-sm"><option value="">alle</option><option v-for="w in werkstoffe" :key="w">{{ w }}</option></select></label>
-      <label class="block"><span class="label mb-1 block">Form</span><select v-model="filter.form" class="field !w-32 !py-1.5 text-sm"><option value="">alle</option><option v-for="f in formen" :key="f">{{ f }}</option></select></label>
       <label class="block"><span class="label mb-1 block">Abmessung</span><select v-model="filter.abmessung" class="field !w-36 !py-1.5 text-sm"><option value="">alle</option><option v-for="[id, t] in abmessungen" :key="id" :value="id">{{ t }}</option></select></label>
       <label class="block"><span class="label mb-1 block">Zustand</span><select v-model="filter.zustand" class="field !w-32 !py-1.5 text-sm"><option value="">alle</option><option v-for="z in zustaende" :key="z">{{ z }}</option></select></label>
       <label class="block"><span class="label mb-1 block">Nachweis</span><select v-model="filter.pruefung" class="field !w-48 !py-1.5 text-sm"><option value="">alle</option><option value="zeugnis31">Zeugnis 3.1 oder 3.2</option><option v-for="p in pruefungen" :key="p">{{ p }}</option></select></label>
@@ -227,6 +244,10 @@ async function speichern() {
         <NumField v-if="platte" v-model="bearbeitet.breite" label="Breite" unit="mm" :decimals="0" />
         <NumField v-model="bearbeitet.laenge" :label="platte ? 'Länge' : 'Länge je Stange'" unit="mm" :decimals="0" />
         <NumField v-model="bearbeitet.stueck" :label="platte ? 'Platten' : 'Stangen'" unit="Stk" :decimals="0" />
+        <div><NumField v-model="bearbeitet.gewichtKg" label="Gewicht der Lieferung" unit="kg" :decimals="1" />
+          <span v-if="gewichtVorschlag" class="mt-0.5 block text-[11px] text-mute">gerechnet {{ zahl(gewichtVorschlag, 1) }} kg<button v-if="Math.abs((bearbeitet.gewichtKg || 0) - gewichtVorschlag) > 0.05" type="button" class="ml-1 text-accent hover:underline" @click="bearbeitet.gewichtKg = Math.round(gewichtVorschlag * 10) / 10">übernehmen</button></span></div>
+        <div><NumField v-model="bearbeitet.preis" label="Einkaufspreis (netto, gesamt)" unit="€" :decimals="2" />
+          <span class="mt-0.5 block text-[11px] text-mute">{{ preisKg ? `${zahl(preisKg)} €/kg bei ${zahl(gewicht, 1)} kg` : 'für „Letzte Einkäufe“ am Werkstoff' }}</span></div>
         <label class="block"><span class="label mb-1 block">Lagerplatz</span><input v-model="bearbeitet.lagerplatz" class="field" placeholder="z. B. R-03" /></label>
         <label v-if="!neu" class="block"><span class="label mb-1 block">Status</span><select v-model="bearbeitet.status" class="field"><option>Vorrätig</option><option>Aufgebraucht</option></select></label>
       </div>

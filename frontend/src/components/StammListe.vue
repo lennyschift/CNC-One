@@ -24,6 +24,10 @@ const props = defineProps({
   spalten: { type: Array, required: true },
   nav: { type: Boolean, default: true }, // Reiter der Stammdaten oben (aus, wenn die Seite eigene Reiter hat)
   dialogBreite: { type: String, default: '640px' },
+  // zusätzlicher Filter der Seite (x) => true/false, z. B. Pillen über der Liste (Slot „filter“)
+  vorfilter: { type: Function, default: null },
+  // Spaltenköpfe für Spalten ohne Feld (eigene Zellen über den Slot „zelle“)
+  kopfnamen: { type: Object, default: () => ({}) },
 });
 
 const store = useStammdaten();
@@ -37,7 +41,7 @@ const zeilen = ref([]);
 const beschriftungen = computed(() => ({ name: 'Name', aktiv: 'Aktiv', ...Object.fromEntries(props.felder.map((f) => [f.key, f.label])) }));
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
-  return liste.value.filter((x) => (inaktive.value || x.aktiv) && (!q || Object.values(x).some((v) => typeof v === 'string' && v.toLowerCase().includes(q))));
+  return liste.value.filter((x) => (inaktive.value || x.aktiv) && (!props.vorfilter || props.vorfilter(x)) && (!q || Object.values(x).some((v) => typeof v === 'string' && v.toLowerCase().includes(q))));
 });
 
 const leer = () => ({ id: '', name: '', aktiv: true, ...Object.fromEntries(props.felder.map((f) => [f.key, f.typ === 'zahl' || f.typ === 'euro' ? 0 : f.typ === 'mehrfach' ? [] : ''])) });
@@ -66,7 +70,7 @@ const anzeige = (x, key) => {
   if (f?.typ === 'mehrfach') return v?.length ? v.join(', ') : '–';
   return v || '–';
 };
-const kopf = (key) => (key === 'name' ? 'Name' : props.felder.find((g) => g.key === key)?.label ?? key);
+const kopf = (key) => (props.kopfnamen[key] ?? (key === 'name' ? 'Name' : props.felder.find((g) => g.key === key)?.label ?? key));
 </script>
 
 <template>
@@ -82,15 +86,16 @@ const kopf = (key) => (key === 'name' ? 'Name' : props.felder.find((g) => g.key 
       <button v-if="darf" class="btn btn-primary" @click="oeffnen()"><Plus :size="16" /> Neu</button>
     </div>
 
+    <slot name="filter" />
     <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" :modul="`stamm-${art}`" :beschriftungen="beschriftungen" />
     <div class="card overflow-hidden">
       <div class="grid items-center gap-4 border-b border-line bg-surface2 px-5 py-2.5 text-xs font-medium text-mute" :style="{ gridTemplateColumns: `minmax(180px,1.4fr) repeat(${spalten.length}, minmax(80px,1fr))` }">
-        <span>Name</span><span v-for="s in spalten" :key="s">{{ kopf(s) }}</span>
+        <span>{{ kopf('name') }}</span><span v-for="s in spalten" :key="s">{{ kopf(s) }}</span>
       </div>
       <div v-auto-animate>
         <button v-for="x in zeilen" :key="x.id" class="grid w-full items-center gap-4 border-b border-line px-5 py-3 text-left text-sm transition last:border-0 hover:bg-surface2" :style="{ gridTemplateColumns: `minmax(180px,1.4fr) repeat(${spalten.length}, minmax(80px,1fr))` }" @click="oeffnen(x)">
-          <span class="flex items-center gap-2.5 font-medium"><component :is="icon" :size="16" class="text-mute" />{{ x.name }}<span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span>
-          <span v-for="s in spalten" :key="s" class="truncate text-mute tnum">{{ anzeige(x, s) }}</span>
+          <span class="flex items-center gap-2.5 font-medium"><slot name="name" :x="x"><component :is="icon" :size="16" class="text-mute" />{{ x.name }}</slot><span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span>
+          <span v-for="s in spalten" :key="s" class="min-w-0 break-words text-mute tnum"><slot name="zelle" :x="x" :s="s">{{ anzeige(x, s) }}</slot></span>
         </button>
       </div>
       <p v-if="!zeilen.length" class="px-6 py-12 text-center text-sm text-mute">{{ store.listen[art] === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : `Noch keine ${einzahl}-Einträge.` }}</p>

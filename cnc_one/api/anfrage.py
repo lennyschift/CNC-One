@@ -75,6 +75,7 @@ def anfrage_ui(d):
 				"abmessung": p.abmessung or "",
 				"roh": als_json(p.roh) if p.roh else None,
 				"anforderungen": p.anforderungen or "",
+				"bemerkung": p.get("bemerkung") or "",
 				"liefertermin": datum(p.liefertermin) if p.liefertermin else "",
 				"einheit": p.einheit or "Stk",
 				"mengen": als_json(p.mengen) if p.mengen else [],
@@ -102,7 +103,9 @@ def _mengen(werte):
 
 @frappe.whitelist(methods=["POST"])
 def anlegen(angebot="", lieferanten=None, positionen=None, notiz="", art=""):
-	"""Legt je Lieferant eine Anfrage mit allen Positionen an und liefert die neuen Anfragen.
+	"""Eine Anfrage (eine Nummer, der Vorgang) an alle gewählten Lieferanten. Intern bekommt jeder Lieferant einen eigenen
+	Datensatz (für seine Antwort und Preise): der erste trägt die Nummer, die weiteren dieselbe mit .2, .3 … Liefert die
+	neuen Anfragen.
 
 	Mit `angebot` (aus der Workbench): `positionen` = [{ teilId, teil: {name, teilenummer, zeichnungsnr, material}, agId, agName, mengen }].
 	Ohne `angebot` (freie Anfrage, z. B. Material): [{ teil: {name, material}, agName, abmessung, anforderungen, einheit, mengen }].
@@ -116,7 +119,7 @@ def anlegen(angebot="", lieferanten=None, positionen=None, notiz="", art=""):
 
 	neu = []
 	vorgang = None  # alle Anfragen dieses Aufrufs gehören zusammen: Nummer der ersten
-	for l in lieferanten:
+	for i, l in enumerate(lieferanten, 1):
 		doc = frappe.new_doc("Lieferantenanfrage")
 		doc.lieferant = l
 		doc.angebot = ang.name if ang else None
@@ -126,12 +129,28 @@ def anlegen(angebot="", lieferanten=None, positionen=None, notiz="", art=""):
 		for z in zeilen:
 			doc.append("positionen", dict(z))
 		doc.vorgang = vorgang
-		doc.insert()
+		_einfuegen(doc, vorgang, i)
 		if not vorgang:
 			vorgang = doc.name
 			doc.db_set("vorgang", vorgang, update_modified=False)
 		neu.append(anfrage_ui(doc))
 	return neu
+
+
+def _name_im_vorgang(vorgang, i):
+	"""Name des i-ten Lieferanten-Datensatzes eines Vorgangs: LA-2026-0025, LA-2026-0025.2, LA-2026-0025.3 …"""
+	return vorgang if i == 1 else f"{vorgang}.{i}"
+
+
+def _einfuegen(doc, vorgang, i):
+	"""Datensatz eines Lieferanten einfügen: der erste bekommt die nächste Nummer, die weiteren die Nummer des Vorgangs mit .i."""
+	if not vorgang:
+		doc.insert()
+		return
+	n = i
+	while frappe.db.exists("Lieferantenanfrage", _name_im_vorgang(vorgang, n)):
+		n += 1
+	doc.insert(set_name=_name_im_vorgang(vorgang, n))
 
 
 def _eingabe(lieferanten, positionen):
@@ -209,6 +228,7 @@ def _zeilen(ang, art, positionen):
 			"abmessung": (p.get("abmessung") or "").strip()[:140],
 			"roh": _roh(p.get("roh")),
 			"anforderungen": (p.get("anforderungen") or "").strip()[:140],
+			"bemerkung": (p.get("bemerkung") or "").strip()[:500],
 			"liefertermin": _termin(p.get("liefertermin")),
 			"einheit": einheit,
 			"mengen": json.dumps(mengen),
@@ -237,7 +257,7 @@ def aendern(vorgang, lieferanten=None, positionen=None, notiz="", grund=""):
 	neuer_vorgang = f"{wurzel}-{nr}"
 	je = {d.lieferant: d for d in alte}
 	neu = []
-	for l in lieferanten:
+	for i, l in enumerate(lieferanten, 1):
 		vorher = je.get(l)
 		doc = frappe.new_doc("Lieferantenanfrage")
 		doc.update({
@@ -247,8 +267,7 @@ def aendern(vorgang, lieferanten=None, positionen=None, notiz="", grund=""):
 		})
 		for z in zeilen:
 			doc.append("positionen", dict(z))
-		name = f"{vorgang_stamm(vorher.name)}-{nr}" if vorher else None
-		doc.insert(set_name=name) if name and not frappe.db.exists("Lieferantenanfrage", name) else doc.insert()
+		_einfuegen(doc, neuer_vorgang, i)
 		neu.append(doc)
 	for d in alte:
 		nachfolger = next((n for n in neu if n.vorgaenger == d.name), None)
@@ -281,7 +300,7 @@ def lieferant_dazu(vorgang, lieferant):
 	weg = {"name", "parent", "parenttype", "parentfield", "idx", "doctype", "owner", "creation", "modified", "modified_by", "docstatus"}
 	for p in erste.positionen:
 		doc.append("positionen", {k: v for k, v in p.as_dict().items() if k not in weg})
-	doc.insert()
+	_einfuegen(doc, erste.vorgang or erste.name, len(docs) + 1)
 	return anfrage_ui(doc)
 
 
@@ -481,7 +500,7 @@ def _doppelt(bezeichnung, werkstoff, abmessung):
 # Spalten der Tabelle: (Schlüssel, Überschrift); Spalten, die in keiner Zeile etwas enthalten, fallen weg
 SPALTEN = (
 	("pos", "Pos"), ("leistung", "Leistung"), ("was", "Bezeichnung"), ("teilenummer", "Teilenummer"), ("zeichnung", "Zeichnung"),
-	("werkstoff", "Werkstoff"), ("masse", "Abmessung"), ("anforderungen", "Anforderungen"), ("menge", "Menge"), ("termin", "Liefertermin"),
+	("werkstoff", "Werkstoff"), ("masse", "Abmessung"), ("anforderungen", "Anforderungen"), ("bemerkung", "Bemerkung"), ("menge", "Menge"), ("termin", "Liefertermin"),
 )
 
 
@@ -499,7 +518,7 @@ def tabelle(doc):
 		reihen.append({
 			"pos": str(i), "leistung": p.ag_name or "", "was": was.strip(), "teilenummer": p.teilenummer or "",
 			"zeichnung": (p.zeichnungsnr or "") + (f" Rev. {rev}" if p.zeichnungsnr and rev else ""),
-			"werkstoff": werkstoff, "masse": abmessung, "anforderungen": getattr(p, "anforderungen", "") or "",
+			"werkstoff": werkstoff, "masse": abmessung, "anforderungen": getattr(p, "anforderungen", "") or "", "bemerkung": getattr(p, "bemerkung", "") or "",
 			"menge": _mengen_text(p), "termin": formatdate(termin, "dd.MM.yyyy") if termin else "",
 		})
 	spalten = [(k, t) for k, t in SPALTEN if k in ("pos", "menge") or any(r[k] for r in reihen)]
@@ -682,6 +701,7 @@ def mail_muster(art="", notiz="", positionen=None, vorgang=""):
 			bezeichnung=(p.get("teil") or {}).get("name") or "", teilenummer=(p.get("teil") or {}).get("teilenummer") or "",
 			zeichnungsnr=(p.get("teil") or {}).get("zeichnungsnr") or "", material=(p.get("teil") or {}).get("material") or "",
 			ag_name=p.get("agName") or "", abmessung=p.get("abmessung") or "", anforderungen=(p.get("anforderungen") or "").strip(), einheit=p.get("einheit") or "Stk",
+			bemerkung=(p.get("bemerkung") or "").strip(),
 			liefertermin=_termin(p.get("liefertermin")),
 			mengen=json.dumps(_mengen(p.get("mengen"))),
 		)

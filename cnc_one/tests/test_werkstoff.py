@@ -102,3 +102,31 @@ class TestWerkstoffbaum(IntegrationTestCase):
 		}])
 		p = neu[0]["positionen"][0]
 		self.assertEqual((p["key"], p["anforderungen"], p["einheit"], p["mengen"]), ("frei:1", "Zeugnis 3.1, Ultraschallgeprüft", "m", [3, 6]))
+
+	def test_letzte_einkaeufe_mit_menge(self):
+		from cnc_one.api import anfrage
+
+		w = werkstoff.werkstoff_anlegen("ZZ AlTest", "N", dichte=2.7, preisKg=9)
+		abm = werkstoff.abmessung_hinzu("Rund", 40)
+		werkstoff.charge_speichern({"werkstoff": w["name"], "abmessung": abm["id"], "laenge": 3000, "stueck": 1, "gewichtKg": 20, "preis": 200, "eingang": "2026-11-01"})
+		werkstoff.charge_speichern({"werkstoff": w["name"], "abmessung": abm["id"], "laenge": 3000, "stueck": 1})  # ohne Preis: zählt nicht
+		if not frappe.db.exists("Lieferant", "ZZ Metallhandel"):
+			frappe.get_doc({"doctype": "Lieferant", "lieferantenname": "ZZ Metallhandel", "aktiv": 1}).insert()
+		neu = anfrage.anlegen(lieferanten=["ZZ Metallhandel"], art="Material", positionen=[{
+			"teil": {"name": "ZZ AlTest Rund Ø40"}, "einheit": "m", "mengen": [3, 6],
+			"roh": {"werkstoff": w["name"], "form": "Rund", "abmessungId": abm["id"], "abmessung": "Ø40"},
+		}])
+		a = neu[0]
+		anfrage.antwort_erfassen(a["id"], {"preise": [{"posKey": "frei:1", "menge": 3, "proStk": 12}, {"posKey": "frei:1", "menge": 6, "proStk": 10}]})
+		self.assertEqual(werkstoff.einkaeufe(w["name"]), [x for x in werkstoff.einkaeufe(w["name"]) if x["quelle"] == "Wareneingang"])  # ohne Zuschlag nur der Wareneingang
+		anfrage.zuschlag(a["id"])
+		e = werkstoff.einkaeufe(w["name"])
+		self.assertEqual(len(e), 3)
+		charge = next(x for x in e if x["quelle"] == "Wareneingang")
+		self.assertEqual((charge["mengeKg"], charge["preisKg"], charge["text"]), (20, 10, "Rund Ø40"))
+		# 3 m Ø40 Alu = 3 × 3,393 kg; 36 € → 3,54 €/kg
+		drei = next(x for x in e if x["quelle"] == "Zuschlag" and x["mengeKg"] < 15)
+		self.assertEqual((drei["mengeKg"], drei["preisKg"], drei["lieferant"]), (10.2, 3.54, "ZZ Metallhandel"))
+		self.assertEqual(werkstoff.letzte_einkaeufe()[w["name"]]["quelle"], "Zuschlag")  # neuer als der Wareneingang
+		self.assertAlmostEqual(werkstoff.kg_je_einheit("Platte", 20, 0, 2.7, "Platten", 1000, 500), 27)
+		self.assertEqual(werkstoff.kg_je_einheit("Platte", 20, 0, 2.7, "m"), 0)

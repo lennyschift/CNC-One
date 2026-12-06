@@ -10,6 +10,8 @@ import { useAngebot } from '../stores/angebot.js';
 import { repo } from '../data/repo.js';
 import { materialFinden, kundeFinden, rohmaterialName } from '../lib/erkennung.js';
 import { datumAus } from '../lib/mailtabelle.js';
+import { behandlungFinden, behandlungText } from '../lib/behandlung.js';
+import { useStamm } from '../stores/stamm.js';
 
 const props = defineProps({ teil: { type: Object, required: true } });
 const angebot = useAngebot();
@@ -54,6 +56,10 @@ watch(e, (x) => {
 }, { immediate: true });
 
 const info = computed(() => []);
+// Oberfläche und Wärmebehandlung: passende Behandlung aus den Stammdaten (Verfahren, Farbe, Schicht) als Arbeitsgang einplanen
+const stamm = useStamm();
+const istBehandlung = (r) => r.feld === 'oberflaeche' || r.feld === 'waermebehandlung';
+const behandlung = (r) => (istBehandlung(r) && r.wert.trim() ? behandlungFinden(r.wert, stamm.arten) : null);
 // Rohmaterial der Werkstoff-Zeile: von Hand gewählt, sonst über Schreibweise bzw. Werkstoffnummer gefunden
 const material = (r) => (r.materialWahl ? materialien.value.find((m) => m.name === r.materialWahl) : materialFinden(r.wert, materialien.value)) ?? null;
 async function rohmaterialAnlegen(r) {
@@ -81,7 +87,10 @@ function uebernehmen() {
     }
     else if (r.ziel === 'kundeId') werte.kundeId = kunde(r).id;
     else if (r.ziel.startsWith('kontakt:')) continue;
-    else if (angabe(r.ziel)) werte.angaben = { ...(werte.angaben ?? {}), [angabe(r.ziel)]: r.wert.trim() };
+    else if (angabe(r.ziel)) {
+      werte.angaben = { ...(werte.angaben ?? {}), [angabe(r.ziel)]: r.wert.trim() };
+      if (behandlung(r) && r.einplanen !== false) (werte.behandlungen ??= []).push(behandlung(r));
+    }
     else if (r.ziel === 'zeichnungsdatum') werte.zeichnungsdatum = datumAus(r.wert) || '';
     else werte[r.ziel] = r.wert.trim();
   }
@@ -157,6 +166,10 @@ const titel = { hoch: 'sicher erkannt', mittel: 'wahrscheinlich', niedrig: 'nur 
               <template v-if="r.ziel === 'material' && r.wert">
                 <span v-if="material(r) && !r.waehlen">→ Rohmaterial <strong>{{ material(r).name }}</strong><template v-if="r.materialWahl"> (Schreibweise wird gemerkt)</template> <button class="ml-1 underline-offset-2 hover:text-accent hover:underline" @click="r.waehlen = true">ändern</button></span>
                 <span v-else-if="!material(r)">Kein passendes Rohmaterial in den Stammdaten:</span>
+              </template>
+              <template v-else-if="istBehandlung(r) && r.wert.trim()">
+                <label v-if="behandlung(r)" class="inline-flex cursor-pointer items-center gap-1"><input type="checkbox" class="h-3 w-3 accent-[var(--accent)]" :checked="r.einplanen !== false" @change="r.einplanen = $event.target.checked" /> als Arbeitsgang einplanen: <strong>{{ behandlungText(behandlung(r)) }}</strong> </label>
+                <span v-else>keine passende Behandlung in den Stammdaten (Stammdaten › Behandlungen, Schreibweise ergänzen) </span>
               </template>
               <template v-else-if="r.feld === 'konstrukteur' && r.wert && angebot.kopf.kundeId">
                 <span>→ wird Ansprechpartner „Konstruktion“ beim Kunden (mit Telefon und Abteilung, falls erkannt) </span>

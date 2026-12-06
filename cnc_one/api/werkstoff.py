@@ -5,6 +5,9 @@ Alles ist Auswahl aus Stammdaten; in jeder Stufe lässt sich direkt ein neuer Ei
 alle gilt. Formen sind feste Geometrien (für Gewicht und Rohteil), ein Werkstoff schränkt nur ein, welche es gibt.
 """
 
+import json
+import math
+
 import frappe
 from frappe import _
 from frappe.utils import flt, cint, getdate, today
@@ -245,6 +248,7 @@ def charge_ui(d):
 		"laenge": d.laenge or 0, "breite": d.breite or 0, "stueck": d.stueck or 0, "zeugnis": d.zeugnis or "", "pruefungen": zeilen(d.pruefungen),
 		"zeugnisDatei": d.zeugnis_datei or "", "lagerplatz": d.lagerplatz or "", "status": d.status or "Vorrätig", "bemerkung": d.bemerkung or "",
 		"rest": (d.bemerkung or "").startswith("Reststück"),
+		"gewichtKg": d.gewicht_kg or 0, "preis": d.preis or 0,
 	}
 
 
@@ -302,6 +306,10 @@ def charge_speichern(daten):
 			doc.set(k, max(0, flt(d.get(k))))
 	if "stueck" in d:
 		doc.stueck = max(0, cint(d.get("stueck")))
+	if "gewichtKg" in d:
+		doc.gewicht_kg = max(0, flt(d.get("gewichtKg"), 3))
+	if "preis" in d:
+		doc.preis = max(0, flt(d.get("preis"), 2))
 	if "zeugnis" in d:
 		doc.zeugnis = d.get("zeugnis") if d.get("zeugnis") in ZEUGNISSE else ""
 	if "pruefungen" in d:
@@ -387,3 +395,128 @@ def roh_angaben(teil):
 	charge = roh.get("charge") or ""
 	platz = frappe.db.get_value("Rohmaterialcharge", charge, "lagerplatz") if charge and frappe.db.exists("Rohmaterialcharge", charge) else ""
 	return " · ".join(teile)[:140], charge, platz or ""
+
+
+# ----------------------------------------------------------------- Letzte Einkäufe (€/kg immer mit Menge)
+# Kein Preisverlauf: der Preis je kg hängt stark an der Menge (Zuschnitt, Mindermenge, Fracht). Deshalb eine Liste der
+# Einkäufe mit Menge, aus dem Wareneingang (Charge mit Gewicht und Preis) und aus Zuschlägen auf Materialanfragen.
+
+def _querschnitt(form, m1, m2=0):
+	"""Querschnitt in mm² (wie lib/werkstoffbaum.js); Platte: 0."""
+	m1, m2 = max(flt(m1), 0), max(flt(m2), 0)
+	if form == "Rund":
+		return math.pi / 4 * m1 ** 2
+	if form == "Vierkant":
+		return m1 ** 2
+	if form == "Flach":
+		return m1 * m2
+	if form == "Sechskant":
+		return math.sqrt(3) / 2 * m1 ** 2
+	if form == "Rohr":
+		di = max(m1 - 2 * m2, 0)
+		return math.pi / 4 * (m1 ** 2 - di ** 2)
+	return 0
+
+
+def kg_je_einheit(form, m1, m2, dichte, einheit, laenge=0, breite=0):
+	"""Gewicht einer Mengeneinheit einer Materialposition in kg; 0, wenn es sich nicht rechnen lässt."""
+	dichte = flt(dichte)
+	if einheit == "kg":
+		return 1.0
+	if not dichte:
+		return 0.0
+	if form == "Platte":
+		if einheit in ("Stk", "Platten", "Zuschnitte") and flt(laenge) and flt(breite):
+			return flt(m1) * flt(laenge) * flt(breite) * dichte / 1e6
+		return 0.0
+	q = _querschnitt(form, m1, m2)
+	if einheit == "m":
+		return q * dichte / 1000
+	if einheit in ("Stk", "Stangen", "Zuschnitte") and flt(laenge):
+		return q * flt(laenge) * dichte / 1e6
+	return 0.0
+
+
+def _eintrag(**k):
+	k["preisKg"] = round(k["preis"] / k["mengeKg"], 2) if k["mengeKg"] else 0
+	k["mengeKg"] = round(k["mengeKg"], 1)
+	k["preis"] = round(k["preis"], 2)
+	return k
+
+
+def _aus_chargen(werkstoff=None):
+	f = {"preis": [">", 0], "gewicht_kg": [">", 0]}
+	if werkstoff:
+		f["material"] = werkstoff
+	felder = ["name", "interne_nr", "material", "zustand", "form", "abmessung_text", "ausfuehrung", "lieferant", "eingang", "gewicht_kg", "preis", "creation"]
+	return [
+		_eintrag(
+			quelle="Wareneingang", beleg=c.interne_nr or c.name, werkstoff=c.material, datum=str(c.eingang or getdate(c.creation)),
+			text=" · ".join(x for x in (f"{c.form} {c.abmessung_text or ''}".strip(), c.zustand, c.ausfuehrung) if x),
+			lieferant=c.lieferant or "", mengeKg=flt(c.gewicht_kg), preis=flt(c.preis),
+		)
+		for c in frappe.get_all("Rohmaterialcharge", filters=f, fields=felder, order_by="eingang desc", limit_page_length=0)
+	]
+
+
+def _aus_zuschlaegen(werkstoff=None):
+	"""Zuschläge auf Materialanfragen: jede Staffelmenge, für die der Lieferant einen Preis genannt hat."""
+	from cnc_one.api.anfrage import _zuschlag_fuer
+
+	aus = []
+	dichten, masse = {}, {}
+	for name in frappe.get_all("Lieferantenanfrage", filters={"art": "Material", "zuschlag": 1}, pluck="name", limit_page_length=0):
+		d = frappe.get_doc("Lieferantenanfrage", name)
+		keys = set(_zuschlag_fuer(d)["zuschlagPositionen"])
+		datum = str(getdate(d.versendet_am or d.creation))
+		for p in d.positionen:
+			if p.position_key not in keys or not p.roh:
+				continue
+			try:
+				roh = json.loads(p.roh)
+			except ValueError:
+				continue
+			w = roh.get("werkstoff") or ""
+			if not w or (werkstoff and w != werkstoff):
+				continue
+			if w not in dichten:
+				dichten[w] = flt(frappe.db.get_value("Material", w, "dichte"))
+			aid = roh.get("abmessungId") or ""
+			if aid not in masse:
+				masse[aid] = frappe.db.get_value("Rohmaterial Abmessung", aid, ["mass1", "mass2"]) if aid else None
+			if not masse[aid]:
+				continue
+			m1, m2 = masse[aid]
+			kg = kg_je_einheit(roh.get("form"), m1, m2, dichten[w], p.einheit, roh.get("laenge"), roh.get("breite"))
+			if not kg:
+				continue
+			text = " · ".join(x for x in (f"{roh.get('form') or ''} {roh.get('abmessung') or ''}".strip(), roh.get("zustand"), roh.get("ausfuehrung")) if x)
+			for z in d.preise:
+				if z.position_key != p.position_key or not (z.pro_stk or 0) > 0 or not z.menge:
+					continue
+				aus.append(_eintrag(
+					quelle="Zuschlag", beleg=d.name, werkstoff=w, datum=datum, text=text, lieferant=d.lieferant or "",
+					mengeKg=z.menge * kg, preis=z.pro_stk * z.menge + flt(z.einmalig),
+				))
+	return aus
+
+
+def _sortiert(liste):
+	return sorted(liste, key=lambda e: (e["datum"], e["mengeKg"]), reverse=True)
+
+
+@frappe.whitelist()
+def einkaeufe(werkstoff, limit=30):
+	"""Die letzten Einkäufe eines Werkstoffs mit Menge (kg) und Preis je kg, neueste zuerst."""
+	nur_cnc()
+	return _sortiert(_aus_chargen(werkstoff) + _aus_zuschlaegen(werkstoff))[: max(1, min(cint(limit), 200))]
+
+
+@frappe.whitelist()
+def letzte_einkaeufe():
+	"""Je Werkstoff der letzte Einkauf (für die Werkstoff-Liste)."""
+	nur_cnc()
+	aus = {}
+	for e in _sortiert(_aus_chargen() + _aus_zuschlaegen()):
+		aus.setdefault(e["werkstoff"], e)
+	return aus

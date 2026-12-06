@@ -2,7 +2,6 @@
 import { ref, onMounted } from 'vue';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { Plus, Trash2, Truck, Cog, ListTree, Hash, SlidersHorizontal } from '@lucide/vue';
-import VerfahrenEditor from '../components/VerfahrenEditor.vue';
 import VorlageKarte from '../components/VorlageKarte.vue';
 import StammNav from '../components/StammNav.vue';
 import { repo } from '../data/repo.js';
@@ -14,11 +13,6 @@ const ui = useUi();
 const kunden = ref([]);
 onMounted(async () => { kunden.value = await repo.kunden.liste(); });
 
-const offen = ref('');
-function verfahrenAuf(a) {
-  if (!a.verfahren) a.verfahren = [];
-  offen.value = offen.value === a.id ? '' : a.id;
-}
 const neuerName = ref('');
 const neuerTyp = ref('intern');
 async function artAnlegen() {
@@ -45,12 +39,8 @@ async function vorlageKopieren(v) {
           <input v-model="a.name" class="min-w-0 flex-1 bg-transparent outline-none" :disabled="a.serie" @change="stamm.artSpeichern(a)" />
           <span v-if="a.serie" class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[10px] text-accent" title="Systemart: ein Arbeitsgang dieser Art bringt die Seriennummern an. Sie lässt sich nicht löschen oder umbenennen."><Hash :size="10" /> Seriennummern</span>
           <select v-if="!a.serie" v-model="a.typ" class="rounded-md bg-surface px-1.5 py-0.5 text-xs text-mute outline-none" title="Standard: intern oder extern (Fremdvergabe)" @change="stamm.artSpeichern(a)"><option value="intern">Standard intern</option><option value="fremd">Standard extern</option></select>
-          <button v-if="!a.serie" class="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] transition hover:text-accent" :class="a.verfahren?.length ? 'text-accent' : 'text-mute opacity-0 group-hover:opacity-100'" :title="'Verfahren mit Farben und Schichtdicken, z. B. bei Oberfläche: Eloxieren, Hartcoatieren'" @click="verfahrenAuf(a)"><SlidersHorizontal :size="12" /><span v-if="a.verfahren?.length" class="tnum">{{ a.verfahren.length }}</span></button>
+          <router-link v-if="a.typ === 'fremd' && !a.serie" to="/stammdaten/behandlungen" class="inline-flex h-6 items-center gap-1 rounded-md px-1.5 text-[11px] transition hover:text-accent" :class="a.eigenschaften?.length ? 'text-accent' : 'text-mute opacity-0 group-hover:opacity-100'" title="Eigenschaften der Behandlung (Farbe, Schichtdicke, Härte …) unter Stammdaten › Behandlungen"><SlidersHorizontal :size="12" /><span v-if="a.eigenschaften?.length" class="tnum">{{ a.eigenschaften.length }}</span></router-link>
           <button v-if="!a.serie" class="grid h-6 w-6 place-items-center rounded-md text-mute opacity-0 transition hover:text-accent group-hover:opacity-100" title="Entfernen" @click="stamm.artLoeschen(a.id)"><Trash2 :size="13" /></button>
-        </div>
-        <div v-if="offen === a.id" class="border-t border-line px-3 pb-3 pt-2">
-          <p class="mb-2 text-[11px] text-mute">Verfahren dieser Art. Im Arbeitsplan wählt man dann Verfahren, Farbe und Schichtdicke aus diesen Listen.</p>
-          <VerfahrenEditor :verfahren="a.verfahren" @aendern="stamm.artSpeichern(a)" />
         </div>
         </div>
       </div>

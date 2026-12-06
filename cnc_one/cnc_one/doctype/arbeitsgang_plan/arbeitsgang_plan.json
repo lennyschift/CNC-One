@@ -23,7 +23,8 @@
   "hinweis",
   "verfahren",
   "farbe",
-  "schicht"
+  "schicht",
+  "eigenschaften"
  ],
  "fields": [
   {
@@ -145,6 +146,12 @@
    "fieldname": "schicht",
    "fieldtype": "Data",
    "label": "Schichtdicke"
+  },
+  {
+   "fieldname": "eigenschaften",
+   "fieldtype": "JSON",
+   "label": "Eigenschaften der Behandlung",
+   "description": "z. B. { Farbe: schwarz, Schichtdicke: 20 µm }"
   }
  ],
  "links": [],

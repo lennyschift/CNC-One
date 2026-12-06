@@ -11,6 +11,7 @@ import { einstellung, einstellungSpeichern } from '../data/einstellungen.js';
 import { call, hochladen } from '../data/api.js';
 import { teilenummerTrennen, nummerSchluessel } from '../lib/teilenummer.js';
 import { repo } from '../data/repo.js';
+import { leererArbeitsgang } from '../lib/fertigung.js';
 
 export function neuesTeil(name = 'Neues Bauteil') {
   return {
@@ -737,6 +738,14 @@ export const useAngebot = defineStore('angebot', () => {
     if (werte.angaben) teil.zeichnungsAngaben = { ...(teil.zeichnungsAngaben ?? {}), ...werte.angaben };
     if (werte.material) { teil.material = werte.material.name; teil.materialPreisKg = werte.material.preisKg ?? teil.materialPreisKg; }
     if (werte.kundeId && !kopf.value.kundeId) kopf.value.kundeId = werte.kundeId;
+    // Behandlungen von der Zeichnung (Eloxieren, Härten …) als Fremdvergabe-Arbeitsgang einplanen: einen vorhandenen
+    // Arbeitsgang dieser Behandlung um die Eigenschaften ergänzen, sonst einen neuen anhängen. Schon gewählte Werte bleiben.
+    for (const b of werte.behandlungen ?? []) {
+      teil.arbeitsgaenge ??= [];
+      const ag = teil.arbeitsgaenge.find((a) => a.name === b.art);
+      if (ag) ag.eigenschaften = { ...b.werte, ...(ag.eigenschaften ?? {}) };
+      else teil.arbeitsgaenge.push({ ...leererArbeitsgang('fremd', uid, b.art), eigenschaften: { ...b.werte } });
+    }
     delete erkennungen.value[teil.id];
     markierung.value = null;
     ui.toast('Angaben aus der Zeichnung übernommen', 'ok');

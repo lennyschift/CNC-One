@@ -20,3 +20,5 @@ cnc_one.patches.v0_1.schwaerzen_standard_stichwoerter
 cnc_one.patches.v0_1.qs_standard_arten
 cnc_one.patches.v0_1.qs_mass_aufteilen
 cnc_one.patches.v0_1.kontakte_bereich_einkauf
+cnc_one.patches.v0_1.zustaende_herstellung
+cnc_one.patches.v0_1.behandlungen_als_baum

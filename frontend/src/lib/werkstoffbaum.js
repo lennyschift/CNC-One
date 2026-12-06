@@ -60,6 +60,12 @@ export function querschnitt(form, m1, m2 = 0) {
 // Stangen: kg je Meter; Platte: kg je m² (Dicke in mm × Dichte)
 export const kgJeMeter = (form, m1, m2, dichte) => (querschnitt(form, m1, m2) * n(dichte)) / 1000;
 export const kgJeQm = (dicke, dichte) => n(dicke) * n(dichte);
+// Gewicht einer Charge in kg: Stangen = Querschnitt × Länge × Stück, Platte = Dicke × Länge × Breite × Stück (mm, g/cm³)
+export function chargeGewicht(form, m1, m2, dichte, laenge, breite, stueck = 1) {
+  const st = n(stueck) || 1;
+  if (form === 'Platte') return (n(m1) * n(laenge) * n(breite) * n(dichte) * st) / 1e6;
+  return (querschnitt(form, m1, m2) * n(laenge) * n(dichte) * st) / 1e6;
+}
 
 // Rohteil-Felder (wie lib/rohmaterial.js sie rechnet) aus einer Abmessung; Länge/Breite des Zuschnitts bleiben
 export function rohAusAbmessung(roh, abm) {

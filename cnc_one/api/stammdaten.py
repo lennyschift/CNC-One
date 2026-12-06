@@ -11,7 +11,7 @@ import frappe
 from frappe import _
 
 from cnc_one.api import bauteil as bauteil_api
-from cnc_one.api.stamm import arbeitsgang_ui, arbeitsgang_zeile, nur_cnc, stammdaten
+from cnc_one.api.stamm import arbeitsgang_ui, arbeitsgang_zeile, leistungen_liste, nur_cnc, stammdaten
 from cnc_one.logic.serien import hoechste
 
 
@@ -159,6 +159,7 @@ def lieferant_ui(d):
 		"id": d.name, "name": d.lieferantenname, "leistung": d.leistung or "", "kuerzel": d.kuerzel or "", "email": d.email or "", "weitereEmails": d.weitere_emails or "",
 		"telefon": d.telefon or "", "adresse": d.adresse or "", "ustId": d.ust_id or "", "aktiv": bool(d.aktiv),
 		"kontakte": [lieferant_kontakt_ui(k) for k in d.get("kontakte") or []],
+		"leistungen": leistungen_liste(d.get("leistungen")),
 	}
 
 
@@ -175,6 +176,8 @@ def lieferant_setzen(doc, d):
 		doc.weitere_emails = "\n".join(z.strip().lower() for z in re.split(r"[\s,;]+", d.get("weitereEmails") or "") if "@" in z)
 	if "ustId" in d:
 		doc.ust_id = _text(d.get("ustId"))
+	if "leistungen" in d:
+		doc.leistungen = frappe.as_json(leistungen_liste(d.get("leistungen")))
 	if "kontakte" in d:
 		doc.set("kontakte", [])
 		for k in d.get("kontakte") or []:

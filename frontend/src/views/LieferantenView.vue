@@ -1,9 +1,10 @@
 <script setup>
 import { Truck, UserRound, Plus, Trash2, Send } from '@lucide/vue';
 import StammListe from '../components/StammListe.vue';
+import LieferantLeistungen from '../components/LieferantLeistungen.vue';
 
 const felder = [
-  { key: 'leistung', label: 'Leistung', hinweis: 'z. B. Härten, Eloxieren' },
+  { key: 'leistung', label: 'Leistung (Kurztext für Listen)', hinweis: 'z. B. Härten, Eloxieren' },
   { key: 'kuerzel', label: 'Kürzel', hinweis: 'z. B. BIK – für die interne Chargennummer im Rohmaterial-Lager' },
   { key: 'email', label: 'E-Mail', hinweis: 'allgemeine Adresse, z. B. verkauf@…' },
   { key: 'weitereEmails', label: 'Weitere E-Mail-Adressen', typ: 'text-lang', hinweis: 'eine je Zeile, z. B. rechnung@… – Mails von dort kommen in den Posteingang' },
@@ -14,11 +15,13 @@ const felder = [
 const leerKontakt = () => ({ anrede: '', vorname: '', nachname: '', funktion: '', email: '', telefon: '', mobil: '', anfragen: false });
 // Ältere Einträge (und „Neu“) kommen ohne Liste: hier anlegen
 const kontakte = (x) => (x.kontakte ??= []);
+const leistungen = (x) => (x.leistungen ??= { behandlungen: [], iso: [], werkstoffe: [] });
 </script>
 
 <template>
   <StammListe art="lieferant" einzahl="Lieferant" :icon="Truck" beschreibung="Lieferanten für Fremdvergabe und Lieferantenanfragen." :felder="felder" :spalten="['leistung', 'kuerzel', 'email', 'telefon']" dialog-breite="820px">
     <template #mehr="{ x, darf }">
+      <LieferantLeistungen :key="x.id || 'neu'" :leistungen="leistungen(x)" :darf="darf" />
       <section>
         <div class="mb-2 flex items-center justify-between">
           <h3 class="flex items-center gap-2 text-sm font-semibold"><UserRound :size="15" class="text-accent" /> Ansprechpartner</h3>

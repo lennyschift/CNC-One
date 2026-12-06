@@ -8,7 +8,9 @@
   "typ",
   "aktiv",
   "serie",
-  "verfahren"
+  "verfahren",
+  "eigenschaften",
+  "schreibweisen"
  ],
  "fields": [
   {
@@ -45,8 +47,20 @@
   {
    "fieldname": "verfahren",
    "fieldtype": "JSON",
-   "label": "Verfahren mit Farben und Schichtdicken",
-   "description": "z. B. bei Oberfläche: [{ name: Eloxieren, farben: [natur, schwarz], schichten: [10 µm, 20 µm] }]; im Arbeitsplan als Auswahl"
+   "label": "Verfahren (alt)",
+   "description": "Bis Dezember 2026: Verfahren mit Farben und Schichtdicken; überführt in eigene Behandlungen mit Eigenschaften"
+  },
+  {
+   "fieldname": "eigenschaften",
+   "fieldtype": "JSON",
+   "label": "Eigenschaften",
+   "description": "Behandlung: [{ name: Farbe, werte: [natur, schwarz] }, { name: Schichtdicke, werte: [10 µm, 20 µm] }]; im Arbeitsplan als Auswahl"
+  },
+  {
+   "fieldname": "schreibweisen",
+   "fieldtype": "JSON",
+   "label": "Schreibweisen auf Zeichnungen",
+   "description": "z. B. [Eloxal, anodisiert]; für die Zeichnungserkennung"
   }
  ],
  "links": [],

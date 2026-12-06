@@ -33,6 +33,8 @@ const zeilen = computed(() => {
   const hand = (props.ag.angebote ?? []).map((m, i) => ({ key: `m:${i}`, quelle: 'hand', m, index: i, lieferant: m.lieferant, proStk: Number(m.proStk) || 0, einmalig: Number(m.einmalig) || 0, termin: m.termin ? de(m.termin) : '', datum: m.termin || '' }));
   return [...aus, ...hand].map((z) => ({ ...z, gesamt: Math.round(((z.proStk * props.menge) + z.einmalig) * 100) / 100 }));
 });
+// angefragt, aber noch ohne Antwort (gehören zur selben Anfrage und stehen darunter)
+const offen = computed(() => props.anfragen.filter((a) => !a.antwort && !['Ersetzt', 'Abgesagt'].includes(a.status)));
 const mitPreis = computed(() => zeilen.value.filter((z) => z.proStk > 0 || z.einmalig > 0));
 const bester = computed(() => (mitPreis.value.length > 1 ? mitPreis.value.reduce((x, y) => (y.gesamt < x.gesamt ? y : x)).key : null));
 const schnellster = computed(() => {
@@ -65,7 +67,7 @@ function uebernehmen(z) {
         <button v-if="!nurAnsicht" type="button" class="mini" @click="hinzu"><Plus :size="11" /> Angebot von Hand</button>
       </span>
     </div>
-    <div v-if="!zeilen.length" class="text-xs text-mute">Noch keine Angebote. Anfrage verschicken (Antworten und eingelesene PDFs erscheinen hier) oder ein Angebot von Hand eintragen.</div>
+    <div v-if="!zeilen.length && !offen.length" class="text-xs text-mute">Noch keine Angebote. Anfrage verschicken (Antworten und eingelesene PDFs erscheinen hier) oder ein Angebot von Hand eintragen.</div>
     <table v-else class="w-full text-xs">
       <thead>
         <tr class="text-left text-[11px] text-mute">
@@ -107,6 +109,11 @@ function uebernehmen(z) {
             <button v-else-if="!nurAnsicht && (z.proStk || z.einmalig) && z.lieferant" type="button" class="mini" @click="uebernehmen(z)"><Check :size="11" /> übernehmen</button>
             <button v-if="!nurAnsicht && z.quelle === 'hand'" type="button" class="ml-1 text-mute hover:text-accent" title="Angebot entfernen" @click="weg(z.index)"><Trash2 :size="12" /></button>
           </td>
+        </tr>
+        <tr v-for="a in offen" :key="`o:${a.id}`" class="border-t border-line/60 text-mute">
+          <td class="py-1.5 pr-2"><RouterLink :to="`/anfragen/${a.id}`" class="font-medium text-ink hover:text-accent">{{ a.lieferantName }}</RouterLink><span class="ml-1 text-[10px]">{{ a.vorgang || a.id }}</span></td>
+          <td colspan="4" class="px-2 py-1.5 italic">angefragt, Antwort offen</td>
+          <td class="py-1.5 pl-2 text-right"><RouterLink :to="`/anfragen/vergleich/${a.vorgang || a.id}`" class="mini">Angebot erfassen</RouterLink></td>
         </tr>
       </tbody>
     </table>

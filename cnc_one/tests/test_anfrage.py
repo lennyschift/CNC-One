@@ -257,6 +257,19 @@ class TestAnfrageMail(IntegrationTestCase):
 		r = anfrage.antwort_erfassen(b["id"], {"angebotsnr": "B-9", "preise": [{"posKey": b["positionen"][0]["key"], "menge": 2, "proStk": 80, "einmalig": 0}]})
 		self.assertEqual(r["antwort"]["angebotsnr"], "B-9")
 
+	def test_eine_nummer_fuer_alle_lieferanten_und_bemerkung(self):
+		pos = [{**self.pos[0], "bemerkung": " gesägt auf 1000 mm "}]
+		neu = anfrage.anlegen("", ["ZZ Alu A", "ZZ Alu B", "ZZ Alu C"], pos)
+		v = neu[0]["id"]
+		self.assertEqual([x["id"] for x in neu], [v, f"{v}.2", f"{v}.3"])
+		self.assertEqual({x["vorgang"] for x in neu}, {v})
+		self.assertEqual(neu[1]["positionen"][0]["bemerkung"], "gesägt auf 1000 mm")
+		frappe.get_doc({"doctype": "Lieferant", "lieferantenname": "ZZ Alu D"}).insert()
+		self.assertEqual(anfrage.lieferant_dazu(v, "ZZ Alu D")["id"], f"{v}.4")
+		t = anfrage.tabelle(frappe.get_doc("Lieferantenanfrage", v))
+		self.assertIn("Bemerkung", t["kopf"])
+		self.assertIn("gesägt auf 1000 mm", t["zeilen"][0])
+
 	def test_tabelle_ohne_doppelungen_mit_anforderungen(self):
 		pos = lambda **k: frappe._dict({"bezeichnung": "", "teilenummer": "", "zeichnungsnr": "", "material": "", "ag_name": "", "abmessung": "", "anforderungen": "", "einheit": "Stangen", "mengen": "[20]", **k})
 		doc = frappe._dict(positionen=[pos(

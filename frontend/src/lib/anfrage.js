@@ -1,6 +1,7 @@
 // Lieferantenanfrage. Reine Funktionen, getestet in anfrage.test.js.
 // Eine Anfrage geht an einen Lieferanten und kann mehrere Positionen enthalten: aus der Workbench Bauteil + Arbeitsgang
 // + Mengen (Fremdvergabe), frei erfasst (ohne Angebot) Bezeichnung, Werkstoff, Abmessung, Einheit und Mengen.
+import { arbeitstageVorher } from './feiertage.js';
 import { num } from './calc.js';
 
 export const EINHEITEN = ['Stk', 'm', 'kg', 'Stangen', 'Platten', 'Zuschnitte'];
@@ -44,6 +45,12 @@ export function fremdPositionen(teile) {
     }
   }
   return liste;
+}
+
+// Gewünschter Liefertermin beim Lieferanten: `tage` Arbeitstage vor unserem Termin (Behandlungen: 3 Arbeitstage vor dem
+// Liefertermin des Bauteils, damit wir noch prüfen und verpacken können). Wochenenden und Feiertage zählen nicht. '' ohne Termin.
+export function terminVorher(iso, tage = 3) {
+  return arbeitstageVorher(iso, tage);
 }
 
 // Preis aus dem Lieferantenangebot für eine Menge: gleiche Menge, sonst die nächstkleinere Staffel,

@@ -17,6 +17,8 @@
   "laenge",
   "breite",
   "stueck",
+  "gewicht_kg",
+  "preis",
   "zeugnis",
   "pruefungen",
   "zeugnis_datei",
@@ -110,6 +112,19 @@
    "fieldtype": "Int",
    "label": "Stangen / Stück",
    "default": "1"
+  },
+  {
+   "fieldname": "gewicht_kg",
+   "fieldtype": "Float",
+   "label": "Gewicht (kg)",
+   "description": "Gewicht der Lieferung; Vorschlag aus Abmessung, Länge, Stück und Dichte"
+  },
+  {
+   "fieldname": "preis",
+   "fieldtype": "Currency",
+   "label": "Einkaufspreis (netto, gesamt)",
+   "precision": "2",
+   "description": "Für die Liste der letzten Einkäufe am Werkstoff (€/kg mit Menge)"
   },
   {
    "fieldname": "zeugnis",

@@ -40,18 +40,22 @@ class TestStamm(IntegrationTestCase):
 		stamm.art_loeschen(a["id"])
 		self.assertFalse(frappe.db.exists("Arbeitsgangart", a["id"]))
 
-	def test_art_mit_verfahren_und_arbeitsgang_mit_auswahl(self):
-		a = stamm.art_speichern("ZZ Oberfläche", "fremd", verfahren=[
-			{"name": " Eloxieren ", "farben": ["schwarz", " ", "natur"], "schichten": ["20 µm"]},
-			{"name": "", "farben": ["weg"]},
-		])
-		self.assertEqual(a["verfahren"], [{"name": "Eloxieren", "farben": ["schwarz", "natur"], "schichten": ["20 µm"]}])
-		# ohne `verfahren` bleiben sie beim Umbenennen erhalten
-		b = stamm.art_speichern("ZZ Oberfläche 2", "fremd", id=a["id"])
-		self.assertEqual(len(b["verfahren"]), 1)
-		z = stamm.arbeitsgang_zeile({"name": "ZZ Oberfläche 2", "typ": "fremd", "verfahren": "Eloxieren", "farbe": "schwarz", "schicht": "20 µm"})
-		self.assertEqual((z["verfahren"], z["farbe"], z["schicht"]), ("Eloxieren", "schwarz", "20 µm"))
-		self.assertEqual(stamm.ag_text("Oberfläche", "Eloxieren", "schwarz", "20 µm"), "Oberfläche: Eloxieren schwarz 20 µm")
+	def test_behandlung_mit_eigenschaften_und_arbeitsgang_mit_auswahl(self):
+		a = stamm.art_speichern("ZZ Eloxieren", "fremd", eigenschaften=[
+			{"name": " Farbe ", "werte": ["schwarz", " ", "natur", "schwarz"]},
+			{"name": "Schichtdicke", "werte": ["20 µm"]},
+			{"name": "farbe", "werte": ["doppelt"]},
+			{"name": "", "werte": ["weg"]},
+		], schreibweisen=["Eloxal", " "])
+		self.assertEqual(a["eigenschaften"], [{"name": "Farbe", "werte": ["schwarz", "natur"]}, {"name": "Schichtdicke", "werte": ["20 µm"]}])
+		self.assertEqual(a["schreibweisen"], ["Eloxal"])
+		# ohne Angabe bleiben sie beim Umbenennen erhalten
+		b = stamm.art_speichern("ZZ Eloxieren 2", "fremd", id=a["id"])
+		self.assertEqual((len(b["eigenschaften"]), b["schreibweisen"]), (2, ["Eloxal"]))
+		z = stamm.arbeitsgang_zeile({"name": "ZZ Eloxieren 2", "typ": "fremd", "eigenschaften": {"Farbe": "schwarz", "Schichtdicke": "20 µm", "Leer": " "}})
+		self.assertEqual(frappe.parse_json(z["eigenschaften"]), {"Farbe": "schwarz", "Schichtdicke": "20 µm"})
+		self.assertIsNone(stamm.arbeitsgang_zeile({"name": "Fräsen", "typ": "intern"})["eigenschaften"])
+		self.assertEqual(stamm.ag_text("Eloxieren", {"Farbe": "schwarz", "Schichtdicke": "20 µm"}), "Eloxieren: schwarz, 20 µm")
 		self.assertEqual(stamm.ag_text("Fräsen"), "Fräsen")
 
 	def test_art_name_ist_eindeutig(self):
@@ -73,7 +77,7 @@ class TestStamm(IntegrationTestCase):
 		self.assertEqual([a["id"] for a in v["arbeitsgaenge"]], ["ag-1", "ag-2"])
 		self.assertEqual(v["arbeitsgaenge"][0], {
 			"id": "ag-1", "name": "Drehen", "typ": "intern", "maschine": "ZZ M1", "satz": 50, "ruestMin": 30,
-			"stueckMin": 2.5, "ruestDirekt": False, "ruestEuro": 0, "stueckDirekt": False, "stueckEuro": 0, "lieferant": "", "fremdProStk": 0, "fremdEinmal": 0, "anfrageId": "", "serie": False, "hinweis": "", "verfahren": "", "farbe": "", "schicht": "",
+			"stueckMin": 2.5, "ruestDirekt": False, "ruestEuro": 0, "stueckDirekt": False, "stueckEuro": 0, "lieferant": "", "fremdProStk": 0, "fremdEinmal": 0, "anfrageId": "", "serie": False, "hinweis": "", "eigenschaften": {},
 		})
 		self.assertEqual(v["arbeitsgaenge"][1]["typ"], "fremd")
 		self.assertEqual(v["arbeitsgaenge"][1]["fremdEinmal"], 40)

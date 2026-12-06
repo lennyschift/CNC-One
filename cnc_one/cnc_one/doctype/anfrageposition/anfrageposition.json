@@ -16,6 +16,7 @@
   "abmessung",
   "roh",
   "anforderungen",
+  "bemerkung",
   "liefertermin",
   "einheit",
   "mengen"
@@ -91,6 +92,12 @@
    "fieldtype": "Data",
    "label": "Anforderungen",
    "description": "z. B. Zeugnis 3.1, Ultraschallgeprüft"
+  },
+  {
+   "fieldname": "bemerkung",
+   "fieldtype": "Small Text",
+   "label": "Bemerkung",
+   "description": "Freitext zur Position, steht als Spalte in der Anfrage-Mail"
   },
   {
    "fieldname": "liefertermin",

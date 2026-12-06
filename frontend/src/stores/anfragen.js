@@ -41,7 +41,7 @@ export const useAnfragen = defineStore('anfragen', () => {
       angebot: angebotId,
       lieferanten: lieferanten.map((l) => l.name),
       notiz: notiz || '',
-      positionen: positionen.map((p) => ({ teilId: p.teil.id ?? '', teil: kopf(p.teil), agId: p.agId, agName: p.agName, anforderungen: anforderungenText(p.teil), mengen: [...p.mengen] })),
+      positionen: positionen.map((p) => ({ teilId: p.teil.id ?? '', teil: kopf(p.teil), agId: p.agId, agName: p.agName, anforderungen: anforderungenText(p.teil), liefertermin: p.liefertermin || '', mengen: [...p.mengen] })),
     }));
     if (!neu) return null;
     for (const x of neu) einsetzen(x);

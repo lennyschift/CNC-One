@@ -5,7 +5,7 @@ import { useArbeitsplan } from '../lib/arbeitsplan.js';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { Hash, Plus, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadCloud, FileText, Send, Euro, Clock } from '@lucide/vue';
 import NumField from './NumField.vue';
-import VerfahrenWahl from './VerfahrenWahl.vue';
+import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import { eur } from '../lib/format.js';
 
 const props = defineProps({
@@ -71,7 +71,7 @@ const { stamm, anfragen, ui, maschinen, lieferanten, vorlagen, gespeichert, schl
         </div>
 
         <!-- Verfahren der Art (z. B. Oberfläche: Eloxieren) mit Farbe und Schichtdicke -->
-        <VerfahrenWahl :ag="ag" class="mt-2.5" />
+        <EigenschaftenWahl :ag="ag" class="mt-2.5" />
 
         <!-- Intern: Maschine und Satz, daneben Rüsten und je Stück (Zeit oder direkt Euro) -->
         <div v-if="ag.typ === 'intern'" class="mt-2.5 grid gap-2.5 md:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_minmax(0,1fr)]">

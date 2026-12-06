@@ -13,6 +13,7 @@
   "adresse",
   "ust_id",
   "angebot_vorlage",
+  "leistungen",
   "aktiv",
   "kontakte"
  ],
@@ -72,6 +73,12 @@
    "fieldtype": "JSON",
    "label": "Vorlage für Angebots-PDFs",
    "description": "Angelernt beim Einlesen: Spalten der Tabelle, Preiseinheit"
+  },
+  {
+   "fieldname": "leistungen",
+   "fieldtype": "JSON",
+   "label": "Leistungen",
+   "description": "Behandlungen (Art, Verfahren, Farben) und Rohmaterial (ISO-Gruppen, Werkstoffe); für Lieferantenvorschläge bei Anfragen"
   },
   {
    "fieldname": "aktiv",

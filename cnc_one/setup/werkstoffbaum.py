@@ -14,7 +14,7 @@ ZUSTAENDE = [
 	("H111", "geglüht, leicht kaltverfestigt"), ("H112", "leicht kaltverfestigt (gepresst)"), ("H116", "kaltverfestigt, seewasserbeständig"),
 	("O", "weichgeglüht (Aluminium)"), ("R430", "Zugfestigkeit min. 430 MPa"), ("R500", "Zugfestigkeit min. 500 MPa"),
 	("geglüht", "geglüht"), ("lösungsgeglüht", "lösungsgeglüht"), ("ausgehärtet", "lösungsgeglüht und ausgehärtet"),
-	("gehärtet", "gehärtet"), ("Strangguss", "stranggegossen"), ("gegossen", "gegossen, entspannt"),
+	("gehärtet", "gehärtet"),
 ]
 
 AUSFUEHRUNGEN = [
@@ -55,12 +55,12 @@ WERKSTOFFE = [
 	("1.4404", "M", "X2CrNiMo17-12-2", ["V4A", "AISI 316L"], 8.0, 6.4, ["+AT"], ["Rund", "Flach", "Rohr", "Platte"]),
 	("1.4571", "M", "X6CrNiMoTi17-12-2", ["V4A Ti", "AISI 316Ti"], 8.0, 6.9, ["+AT"], ["Rund", "Flach", "Rohr", "Platte"]),
 	("1.4057", "M", "X17CrNi16-2", ["AISI 431"], 7.7, 5.9, ["+QT"], ["Rund"]),
-	("EN-GJL-250", "K", "GG25", ["0.6025", "Grauguss"], 7.2, 2.9, ["Strangguss"], ["Rund", "Flach"]),
-	("EN-GJS-400-15", "K", "GGG40", ["0.7040", "Sphäroguss"], 7.1, 3.2, ["Strangguss"], ["Rund", "Flach"]),
+	("EN-GJL-250", "K", "GG25", ["0.6025", "Grauguss"], 7.2, 2.9, [], ["Rund", "Flach"]),
+	("EN-GJS-400-15", "K", "GGG40", ["0.7040", "Sphäroguss"], 7.1, 3.2, [], ["Rund", "Flach"]),
 	("EN AW-6082", "N", "AlSi1MgMn", ["3.2315", "AlMgSi1"], 2.7, 5.8, ["T6", "T651"], ALLE),
 	("EN AW-6060", "N", "AlMgSi", ["3.3206", "AlMgSi0,5"], 2.7, 5.4, ["T6", "T66"], ["Rund", "Vierkant", "Flach", "Rohr"]),
 	("EN AW-7075", "N", "AlZn5,5MgCu", ["3.4365", "AlZnMgCu1,5", "Ergal"], 2.81, 9.5, ["T6", "T651", "T7351"], ["Rund", "Flach", "Platte"]),
-	("EN AW-5083", "N", "AlMg4,5Mn0,7", ["3.3547", "AlMg4,5Mn"], 2.66, 6.1, ["H111", "H116", "gegossen"], ["Platte", "Flach"]),
+	("EN AW-5083", "N", "AlMg4,5Mn0,7", ["3.3547", "AlMg4,5Mn"], 2.66, 6.1, ["H111", "H116"], ["Platte", "Flach"]),
 	("EN AW-5754", "N", "AlMg3", ["3.3535"], 2.67, 5.2, ["H111", "O"], ["Platte", "Flach", "Rund"]),
 	("EN AW-2007", "N", "AlCuMgPb", ["3.1645", "Automatenalu"], 2.85, 6.3, ["T3", "T4", "T351"], ["Rund", "Sechskant", "Vierkant", "Flach"]),
 	("CW614N", "N", "CuZn39Pb3", ["2.0401", "Ms58", "Messing"], 8.47, 8.9, ["R430", "R500"], ["Rund", "Sechskant", "Vierkant", "Flach"]),

@@ -34,6 +34,7 @@ import SchwaerzregelnView from './views/SchwaerzregelnView.vue';
 import ErkennungsregelnView from './views/ErkennungsregelnView.vue';
 import AnfragevorlagenView from './views/AnfragevorlagenView.vue';
 import LieferantenView from './views/LieferantenView.vue';
+import BehandlungenView from './views/BehandlungenView.vue';
 import MaschinenView from './views/MaschinenView.vue';
 import MaterialienView from './views/MaterialienView.vue';
 import ArbeitsgaengeView from './views/ArbeitsgaengeView.vue';
@@ -95,6 +96,7 @@ const router = createRouter({
     { path: '/stammdaten/schwaerzen', component: SchwaerzregelnView, meta: { titel: 'Stammdaten: Schwärzen', bereich: 'stammdaten' } },
     { path: '/stammdaten/erkennung', component: ErkennungsregelnView, meta: { titel: 'Stammdaten: Zeichnungserkennung', bereich: 'stammdaten' } },
     { path: '/stammdaten/teilefamilien', component: TeilefamilienView, meta: { titel: 'Stammdaten: Teilefamilien', bereich: 'stammdaten' } },
+    { path: '/stammdaten/behandlungen', component: BehandlungenView, meta: { titel: 'Stammdaten: Behandlungen', bereich: 'stammdaten' } },
     { path: '/stammdaten/anfragevorlagen', component: AnfragevorlagenView, meta: { titel: 'Stammdaten: Anfragevorlagen', bereich: 'stammdaten' } },
     { path: '/stammdaten/lieferanten', component: LieferantenView, meta: { titel: 'Stammdaten: Lieferanten', bereich: 'stammdaten' } },
     { path: '/stammdaten/maschinen', component: MaschinenView, meta: { titel: 'Stammdaten: Maschinen', bereich: 'stammdaten' } },

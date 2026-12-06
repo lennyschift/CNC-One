@@ -126,9 +126,13 @@ export const useWerkstoff = defineStore('werkstoff', () => {
     return c;
   }
 
+  // Letzte Einkäufe (Wareneingang mit Preis, Zuschläge auf Materialanfragen): €/kg immer mit Menge
+  const einkaeufe = (werkstoff) => sicher(() => call('cnc_one.api.werkstoff.einkaeufe', { werkstoff }));
+  const letzteEinkaeufe = () => sicher(() => call('cnc_one.api.werkstoff.letzte_einkaeufe', {}));
+
   return {
     materialien, baum, zustandText, werkstoff, chargenListe,
     werkstoffAnlegen, zustandHinzu, zustandHinzuOhneWerkstoff, formFreigeben, ausfuehrungHinzu, abmessungHinzu, anforderungHinzu,
-    neuLaden, eintragSetzen, eintragLoeschen, materialienAktualisieren, chargenLaden, chargeSpeichern,
+    neuLaden, eintragSetzen, eintragLoeschen, materialienAktualisieren, chargenLaden, chargeSpeichern, einkaeufe, letzteEinkaeufe,
   };
 });

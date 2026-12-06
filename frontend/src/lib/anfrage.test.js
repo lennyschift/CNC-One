@@ -1,5 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { mengenFuer, fremdPositionen, preisFuerMenge, gehoertZu, zusammenfassung, zusammenfassungText, mailText, istFrei, freieZeile, materialAbmessung } from './anfrage.js';
+import { terminVorher, mengenFuer, fremdPositionen, preisFuerMenge, gehoertZu, zusammenfassung, zusammenfassungText, mailText, istFrei, freieZeile, materialAbmessung } from './anfrage.js';
+
+describe('Liefertermin beim Lieferanten', () => {
+  it('3 Arbeitstage vorher, ohne Wochenende und Feiertage', () => {
+    expect(terminVorher('2026-12-18')).toBe('2026-12-15'); // Fr → Di
+    expect(terminVorher('2026-12-14')).toBe('2026-12-09'); // Mo → Mi der Vorwoche
+    expect(terminVorher('2026-12-15')).toBe('2026-12-10'); // Di → Do
+    expect(terminVorher('2026-12-28')).toBe('2026-12-22'); // Mo nach Weihnachten: 25./26. Feiertag, Wochenende → 24., 23., 22.
+    expect(terminVorher('2027-04-06')).toBe('2027-04-01'); // Di nach Ostern: Karfreitag und Ostermontag zählen nicht
+    expect(terminVorher('')).toBe('');
+  });
+});
 
 describe('mengenFuer', () => {
   it('Staffelangebot fragt alle Staffeln an', () => {

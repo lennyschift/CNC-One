@@ -8,6 +8,7 @@ import { X, Send, Mail, Warehouse, ShieldCheck, AlertTriangle, Check, Plus } fro
 import NumField from './NumField.vue';
 import FormSymbol from './FormSymbol.vue';
 import VorlagenChips from './VorlagenChips.vue';
+import LieferantenWahl from './LieferantenWahl.vue';
 import AnfrageMailDialog from './AnfrageMailDialog.vue';
 import MailMuster from './MailMuster.vue';
 import { repo } from '../data/repo.js';
@@ -49,22 +50,33 @@ function vorschlag(g) {
   const offenMax = Math.max(g.bedarfMax - g.vorrat, 0) || g.bedarfMax;
   return { einheit: 'm', mengen: [...new Set([runden(offen / 1000, 1), runden(offenMax / 1000, 1)])] };
 }
+// Abmessung, wie sie in der Anfrage steht (frei änderbar)
+const abmText = (g) => [`${g.form} ${g.abmessung}`, g.ausfuehrung, `für ${g.teile.map((t) => `${t.menge} × ${t.zuschnitt} mm`).join(', ')}`].filter(Boolean).join(' · ');
 function zeilenAufbauen() {
-  zeilen.value = bedarf.value.liste.map((g) => ({ g, an: g.status !== 'lager' && !schon(g).length, ...vorschlag(g) }));
+  zeilen.value = bedarf.value.liste.map((g) => ({ g, an: g.status !== 'lager' && !schon(g).length, ...vorschlag(g), name: artikel(g), abmessungText: abmText(g), bemerkung: '' }));
 }
+// freie Positionen (Freitext), z. B. Sonderzuschnitt, Zubehör oder etwas, das nicht im Rohmaterial-Baum steht
+const freie = ref([]);
+const freiNeu = () => freie.value.push({ name: '', material: '', abmessung: '', bemerkung: '', einheit: 'Stk', mengen: [1] });
 const aktiv = computed(() => zeilen.value.filter((z) => z.an));
 const auswahl = computed(() => lieferanten.value.filter((l) => gewaehlt[l.id]));
+// passende Rohmaterial-Lieferanten (ISO-Gruppe oder Werkstoff in ihren Leistungen)
+const bedarfe = computed(() => aktiv.value.map((z) => ({ werkstoff: z.g.werkstoff, iso: iso(z.g)?.code ?? '' })));
 const kontext = computed(() => ({ art: 'Material', texte: aktiv.value.flatMap((z) => [z.g.werkstoff]) }));
 const sauber = (m) => [...new Set(m.map((x) => Math.ceil(Number(x)) || 0).filter((x) => x > 0))].sort((a, b) => a - b);
-const positionen = computed(() => aktiv.value.map((z) => ({
-  teil: { name: artikel(z.g), material: [z.g.werkstoff, z.g.zustand].filter(Boolean).join(' ') },
-  abmessung: [`${z.g.form} ${z.g.abmessung}`, z.g.ausfuehrung, `für ${z.g.teile.map((t) => `${t.menge} × ${t.zuschnitt} mm`).join(', ')}`].filter(Boolean).join(' · '),
+const positionen = computed(() => [...aktiv.value.map((z) => ({
+  teil: { name: (z.name || '').trim() || artikel(z.g), material: [z.g.werkstoff, z.g.zustand].filter(Boolean).join(' ') },
+  abmessung: (z.abmessungText || '').trim(),
   anforderungen: anfText(z.g.anforderungen),
+  bemerkung: (z.bemerkung || '').trim(),
   einheit: z.einheit,
   mengen: sauber(z.mengen),
   // Auswahl aus dem Rohmaterial-Baum, damit die Anfrage sich später ändern lässt
   roh: { werkstoff: z.g.werkstoff, zustand: z.g.zustand, form: z.g.form, ausfuehrung: z.g.ausfuehrung, abmessungId: z.g.abmessungId, abmessung: z.g.abmessung, anforderungen: z.g.anforderungen, artikel: artikel(z.g) },
-})));
+})), ...freie.value.filter((f) => f.name.trim()).map((f) => ({
+  teil: { name: f.name.trim(), material: f.material.trim() }, abmessung: f.abmessung.trim(), bemerkung: f.bemerkung.trim(), anforderungen: '',
+  einheit: f.einheit, mengen: sauber(f.mengen),
+}))]);
 const bereit = computed(() => auswahl.value.length && positionen.value.length && positionen.value.every((p) => p.mengen.length));
 
 const mailVorgang = ref('');
@@ -128,22 +140,39 @@ const STATUS = { lager: ['im Lager', 'bg-ok/15 text-ok'], teilweise: ['teilweise
                         </div>
                         <button class="btn !px-2.5" title="Weitere Menge anfragen" @click="z.mengen.push(Math.max(1, ...z.mengen) * 2)"><Plus :size="15" /></button>
                       </div>
+                      <div v-if="z.an" class="mt-2 grid gap-2 sm:grid-cols-2">
+                        <label class="block"><span class="label mb-0.5 block">Bezeichnung in der Anfrage</span><input v-model="z.name" class="field !py-1.5 text-sm" /></label>
+                        <label class="block"><span class="label mb-0.5 block">Abmessung in der Anfrage</span><input v-model="z.abmessungText" class="field !py-1.5 text-sm" /></label>
+                        <label class="block sm:col-span-2"><span class="label mb-0.5 block">Bemerkung (eigene Spalte in der Mail)</span><input v-model="z.bemerkung" class="field !py-1.5 text-sm" placeholder="z. B. gesägt auf Fixlänge, Toleranz +0,5 mm, Lagerlänge egal …" /></label>
+                      </div>
                     </div>
                   </div>
                 </div>
-                <p v-if="!zeilen.length" class="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-mute">Noch keine Position hat ein vollständiges Rohmaterial (Werkstoff, Abmessung und Zuschnitt).</p>
+                <p v-if="!zeilen.length && !freie.length" class="rounded-xl border border-dashed border-line px-4 py-6 text-center text-sm text-mute">Noch keine Position hat ein vollständiges Rohmaterial (Werkstoff, Abmessung und Zuschnitt).</p>
+                <div v-for="(f, fi) in freie" :key="`f${fi}`" class="rounded-xl border border-accent/60 bg-accent-soft/30 p-3">
+                  <div class="mb-2 flex items-center justify-between text-xs font-semibold">Freie Position<button class="text-mute hover:text-accent" title="Entfernen" @click="freie.splice(fi, 1)"><X :size="14" /></button></div>
+                  <div class="grid gap-2 sm:grid-cols-2">
+                    <label class="block"><span class="label mb-0.5 block">Bezeichnung</span><input v-model="f.name" class="field !py-1.5 text-sm" placeholder="z. B. Alu-Platte gefräst 6 mm" /></label>
+                    <label class="block"><span class="label mb-0.5 block">Werkstoff</span><input v-model="f.material" class="field !py-1.5 text-sm" placeholder="z. B. EN AW-5083" /></label>
+                    <label class="block"><span class="label mb-0.5 block">Abmessung</span><input v-model="f.abmessung" class="field !py-1.5 text-sm" placeholder="z. B. 500 × 300 mm" /></label>
+                    <label class="block"><span class="label mb-0.5 block">Bemerkung</span><input v-model="f.bemerkung" class="field !py-1.5 text-sm" /></label>
+                  </div>
+                  <div class="mt-2 flex flex-wrap items-end gap-2">
+                    <select v-model="f.einheit" class="field !w-auto !py-1.5 text-sm"><option v-for="e in EINHEITEN" :key="e" :value="e">{{ e }}</option></select>
+                    <div v-for="(m, i) in f.mengen" :key="i" class="relative"><NumField v-model="f.mengen[i]" :unit="f.einheit" :decimals="0" :min="1" class="w-28" />
+                      <button v-if="f.mengen.length > 1" class="absolute -right-1.5 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-line text-mute hover:bg-accent hover:text-white" @click="f.mengen.splice(i, 1)"><X :size="10" /></button>
+                    </div>
+                    <button class="btn !px-2.5" title="Weitere Menge anfragen" @click="f.mengen.push(Math.max(1, ...f.mengen) * 2)"><Plus :size="15" /></button>
+                  </div>
+                </div>
+                <button type="button" class="btn !py-1.5 text-sm" @click="freiNeu"><Plus :size="14" /> Freie Position</button>
                 <p v-if="bedarf.unvollstaendig.length" class="flex items-start gap-1.5 text-xs text-warn"><AlertTriangle :size="13" class="mt-0.5 shrink-0" /> Ohne vollständiges Rohmaterial (Abmessung oder Zuschnitt fehlt): {{ bedarf.unvollstaendig.map((t) => t.name || t.teilenummer || 'Bauteil').join(', ') }}</p>
               </div>
 
               <div>
                 <div class="label mb-2">An welche Lieferanten?</div>
                 <VorlagenChips v-model:notiz="notiz" class="mb-2" :kontext="kontext" :lieferanten="lieferanten" :gewaehlt="gewaehlt" />
-                <div class="grid gap-1.5 sm:grid-cols-2">
-                  <label v-for="l in lieferanten" :key="l.id" class="flex cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-sm transition" :class="gewaehlt[l.id] ? 'border-accent bg-accent-soft' : 'border-line hover:border-mute'">
-                    <input v-model="gewaehlt[l.id]" type="checkbox" class="accent-[var(--accent)]" />
-                    <span class="min-w-0 flex-1 truncate">{{ l.name }}</span><span class="truncate text-xs text-mute">{{ l.leistung }}</span>
-                  </label>
-                </div>
+                <LieferantenWahl :lieferanten="lieferanten" :gewaehlt="gewaehlt" :bedarfe="bedarfe" spalten />
                 <p class="mt-1.5 text-xs text-mute">Jeder gewählte Lieferant bekommt die gewählten Zeilen. Für andere Lieferanten danach einfach andere Zeilen wählen.</p>
               </div>
               <label class="block"><span class="label mb-1 block">Hinweis an die Lieferanten</span><textarea v-model="notiz" rows="2" class="field resize-y" placeholder="z. B. Liefertermin, Fixlängen, gesägt auf Maß …" /></label>
