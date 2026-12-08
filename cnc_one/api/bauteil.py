@@ -100,7 +100,29 @@ def dateien_fuer(name, revision=""):
 	return {
 		"revision": revision or b.revision or "", "zeichnung": quelle.zeichnung or "", "stepDatei": quelle.step_datei or "",
 		"vorschaubild": quelle.vorschaubild or b.vorschaubild or "", "aktuelleRevision": b.revision or "",
+		"vorher": vorherige_revision(name, revision),
 	}
+
+
+def vorherige_revision(name, revision=""):
+	"""Die Revision vor `revision` (sonst vor der aktuellen) mit anderer Zeichnung oder anderem Modell, für den
+	Revisionsvergleich: { revision, zeichnung, stepDatei } oder None."""
+	if not name:
+		return None
+	b = frappe.db.get_value("Bauteil", name, ["revision", "zeichnung", "step_datei"], as_dict=True)
+	if not b:
+		return None
+	ziel = _rev(revision or b.revision)
+	zeilen = frappe.get_all("Bauteil Revision", filters={"parent": name, "parenttype": "Bauteil"}, fields=["revision", "zeichnung", "step_datei"], order_by="idx desc")
+	jetzt = next((z for z in zeilen if _rev(z.revision) == ziel), None) or b
+	gefunden = not any(_rev(z.revision) == ziel for z in zeilen)
+	for z in zeilen:
+		if _rev(z.revision) == ziel:
+			gefunden = True
+			continue
+		if gefunden and ((z.zeichnung and z.zeichnung != jetzt.zeichnung) or (z.step_datei and z.step_datei != jetzt.step_datei)):
+			return {"revision": z.revision or "", "zeichnung": z.zeichnung or "", "stepDatei": z.step_datei or ""}
+	return None
 
 
 def alle_ui():

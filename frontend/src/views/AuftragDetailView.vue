@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { Plus, ArrowLeft, MapPin, UserRound, Hash, CalendarDays, Factory, Truck, Receipt, FileText, Calculator, Send, FileCheck2, FileUp, ShoppingCart, PencilLine, History, AlertTriangle, Pencil, Check, X } from '@lucide/vue';
+import { Plus, ArrowLeft, MapPin, UserRound, Hash, CalendarDays, Factory, Truck, Receipt, FileText, Calculator, Send, FileCheck2, FileUp, ShoppingCart, PencilLine, History, AlertTriangle, Pencil, Check, X, GitCompare } from '@lucide/vue';
 import AuftragAendernDialog from '../components/AuftragAendernDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import VersandBeleg from '../components/VersandBeleg.vue';
@@ -22,6 +22,8 @@ import ProjektFeld from '../components/ProjektFeld.vue';
 import PartImage from '../components/PartImage.vue';
 import WiederholZeichen from '../components/WiederholZeichen.vue';
 import ParallelHinweis from '../components/ParallelHinweis.vue';
+import RevisionVergleichDialog from '../components/RevisionVergleichDialog.vue';
+import VergleichWahlDialog from '../components/VergleichWahlDialog.vue';
 import { laufendeTeile, anderswo } from '../lib/parallel.js';
 import { datumMitKw } from '../lib/kw.js';
 import { useBelege } from '../stores/belege.js';
@@ -37,6 +39,18 @@ const auftrag = computed(() => b.auftrag(route.params.id));
 onMounted(() => b.auftraegeNeuLaden());
 // dasselbe Bauteil in anderen offenen Aufträgen (z. B. zweite Bestellung des Kunden): zusammen fertigen
 const laufend = computed(() => laufendeTeile(b.auftraege, f.liste));
+// Revisionsvergleich: bestellte Revision gegen die vorherige mit anderen Dateien (api/bauteil.vorherige_revision)
+const revVergleich = ref(null);
+function revVergleichen(p) {
+  const v = p.teil.vorher;
+  revVergleich.value = {
+    titel: p.teil.name, alt: { revision: v.revision, zeichnung: p.teil.zeichnung ? v.zeichnung : '', stepDatei: p.teil.stepDatei ? v.stepDatei : '' },
+    neu: { revision: p.teil.revision || '', zeichnung: v.zeichnung ? p.teil.zeichnung : '', stepDatei: v.stepDatei ? p.teil.stepDatei : '' },
+  };
+}
+// Vergleich von Hand (beliebige Revision, anderes Bauteil, Datei vom PC)
+const wahlVergleich = ref(null);
+const wahlOeffnen = (p) => { wahlVergleich.value = { titel: p.teil.name, bauteilId: p.teil.bauteilId ?? '', neu: { titel: `bestellt: Rev. ${p.teil.revision || '–'}`, revision: p.teil.revision || '', zeichnung: p.teil.zeichnung || '', stepDatei: p.teil.stepDatei || '' } }; };
 const parallelZu = (p) => (p.entfallen || !['Offen', 'In Fertigung'].includes(auftrag.value?.status) ? [] : anderswo(laufend.value, p.teil.bauteilId, auftrag.value.id, p.key));
 const lieferDialog = ref(false);
 // Bestellnummer des Kunden: auch bei laufendem Auftrag änderbar
@@ -176,6 +190,8 @@ const bestellungDialog = ref(false);
             <button v-if="angebotZu(p) && p.angebotKey" class="inline-flex items-center gap-1 text-accent hover:underline" title="Kalkulation dieses Bauteils in der Workbench ansehen" @click="inWorkbench(p.angebotKey, angebotZu(p))"><Calculator :size="12" /> Kalkulation</button>
             <a v-if="p.teil.zeichnung" :href="p.teil.zeichnung" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-accent hover:underline"><FileText :size="12" /> Zeichnung</a>
             <span v-if="p.teil.revision && p.teil.aktuelleRevision && p.teil.revision.toLowerCase() !== p.teil.aktuelleRevision.toLowerCase()" class="text-warn">am Bauteil inzwischen Rev. {{ p.teil.aktuelleRevision }}</span>
+            <button v-if="p.teil.vorher && ((p.teil.vorher.zeichnung && p.teil.zeichnung) || (p.teil.vorher.stepDatei && p.teil.stepDatei))" class="inline-flex items-center gap-1 text-accent hover:underline" :title="`Was hat sich gegenüber Rev. ${p.teil.vorher.revision || '–'} geändert? Zeichnung farbig, 3D-Modell geometrisch`" @click="revVergleichen(p)"><GitCompare :size="12" /> Änderungen zu Rev. {{ p.teil.vorher.revision || '–' }}</button>
+            <button v-if="p.teil.bauteilId || p.teil.zeichnung || p.teil.stepDatei" class="inline-flex items-center gap-1 hover:text-accent hover:underline" title="Zeichnung oder 3D-Modell von Hand mit einer anderen Fassung vergleichen" @click="wahlOeffnen(p)"><GitCompare :size="12" /> Vergleichen …</button>
             <span v-if="p.staffelMenge">Staffel {{ p.staffelMenge }} Stk</span>
             <span class="inline-flex items-center gap-1" :class="p.geliefert >= p.menge ? 'text-ok' : p.geliefert ? 'text-warn' : ''"><Truck :size="12" /> geliefert {{ p.geliefert }} / {{ p.menge }}</span>
             <span v-if="p.gefertigt || fbZu(p.key)">gefertigt {{ p.gefertigt }}</span>
@@ -222,6 +238,8 @@ const bestellungDialog = ref(false);
       </ol>
     </section>
     <AuftragAendernDialog v-if="aendernDialog" :auftrag="auftrag" @schliessen="aendernDialog = false" @geaendert="aendernDialog = false" />
+    <VergleichWahlDialog v-if="wahlVergleich" :kunde-id="auftrag?.kunde?.id ?? ''" :titel="wahlVergleich.titel" :bauteil-id="wahlVergleich.bauteilId" :neu="wahlVergleich.neu" @schliessen="wahlVergleich = null" />
+    <RevisionVergleichDialog v-if="revVergleich" :kunde-id="auftrag?.kunde?.id ?? ''" :titel="revVergleich.titel" :alt="revVergleich.alt" :neu="revVergleich.neu" @schliessen="revVergleich = null" />
     <BestellungDialog v-if="bestellungDialog" :auftrag="auftrag" @schliessen="bestellungDialog = false" @fertig="bestellungDialog = false" />
     <AngebotMailDialog v-if="abDialog" :auftrag="auftrag" @schliessen="abDialog = false" @gesendet="abDialog = false" />
     <PdfVorschauDialog v-if="abPdf" :url="abPdf.url" :name="abPdf.name" doctype="Auftrag" :beleg-id="auftrag.id" @schliessen="abPdf = null" />

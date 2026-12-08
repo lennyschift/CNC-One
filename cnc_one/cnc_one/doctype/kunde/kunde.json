@@ -32,7 +32,9 @@
   "sb_zeichnung",
   "zeichnungsvorlage",
   "bestellvorlage",
-  "tabellenvorlage"
+  "tabellenvorlage",
+  "revision_regel",
+  "vergleich_ausblenden"
  ],
  "fields": [
   {
@@ -206,10 +208,24 @@
    "label": "Tabellenvorlage (Mail)",
    "read_only": 1,
    "description": "Angelernte Spalten der Anfrage-Tabellen in Mails: je Kontakt und als Standard des Kunden"
+  },
+  {
+   "fieldname": "revision_regel",
+   "fieldtype": "JSON",
+   "label": "Revision im Dateinamen",
+   "read_only": 1,
+   "description": "Angelernt am Dateinamen: welches Stück die Revision ist (z. B. 216039_10241758_dra_B → B). Gilt nur für diesen Kunden"
+  },
+  {
+   "fieldname": "vergleich_ausblenden",
+   "fieldtype": "JSON",
+   "label": "Beim Zeichnungsvergleich ausblenden",
+   "read_only": 1,
+   "description": "Bereiche der Zeichnung (Schriftfeld, Revisionstabelle), die beim Revisionsvergleich nicht als Änderung zählen; Anteile der Seite"
   }
  ],
  "links": [],
- "modified": "2026-12-06 09:00:00.000000",
+ "modified": "2026-12-08 18:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Kunde",

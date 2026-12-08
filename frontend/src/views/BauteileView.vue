@@ -17,7 +17,9 @@ import AehnlicheBauteile from '../components/AehnlicheBauteile.vue';
 import TeilefamilieKarte from '../components/TeilefamilieKarte.vue';
 import SchwaerzenDialog from '../components/SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
-import { ShieldCheck, ShieldAlert, Ruler } from '@lucide/vue';
+import { ShieldCheck, ShieldAlert, Ruler, GitCompare } from '@lucide/vue';
+import RevisionVergleichDialog from '../components/RevisionVergleichDialog.vue';
+import VergleichWahlDialog from '../components/VergleichWahlDialog.vue';
 import { RouterLink } from 'vue-router';
 import { repo } from '../data/repo.js';
 import { useStammdaten } from '../stores/stammdaten.js';
@@ -55,6 +57,15 @@ const kundenMitBauteil = computed(() => kunden.value.filter((k) => liste.value.s
 
 const leer = () => ({ id: '', kundeId: kundeFilter.value, teilenummer: '', name: '', zeichnungsnr: '', revision: '', material: '', status: 'Aktiv', notizIntern: '', seriennummern: false, serienStellen: 4, letzteSeriennummer: 0, arbeitsgaenge: [] });
 const b = ref(null);
+// Revisionsvergleich: die nächstältere Revision mit anderer Zeichnung oder anderem Modell
+const vergleich = ref(null);
+const wahl = ref(null); // Vergleich von Hand: { neu } oder {}
+function vorgaengerVon(i) {
+  const l = b.value?.revisionen ?? [];
+  const r = l[i];
+  if (!r) return null;
+  return l.slice(i + 1).find((x) => (x.zeichnung && r.zeichnung && x.zeichnung !== r.zeichnung) || (x.stepDatei && r.stepDatei && x.stepDatei !== r.stepDatei)) ?? null;
+}
 const revisionsNamen = computed(() => [...new Set((b.value?.revisionen ?? []).map((r) => r.revision).filter(Boolean))]);
 const speichert = ref(false);
 const neu = computed(() => !b.value?.id);
@@ -103,7 +114,7 @@ function schwaerzenOeffnen() {
       <template #leer><p class="px-6 py-12 text-center text-sm text-mute">{{ store.listen.bauteil === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : 'Noch keine Bauteile. Sie entstehen auch automatisch, wenn ein Angebot ein Bauteil mit Teilenummer enthält.' }}</p></template>
     </ListenTabelle>
 
-    <StammDialog v-if="b" :titel="neu ? 'Neues Bauteil' : (b.name || b.teilenummer)" :untertitel="neu ? '' : `${b.id} · ${kundenName(b.kundeId)}`" breite="900px" :neu="neu" :schreibgeschuetzt="!darf" :speichert="speichert" :gueltig="!!b.kundeId && !!b.teilenummer.trim()" @schliessen="b = null" @speichern="speichern" @loeschen="loeschen">
+    <StammDialog v-if="b" :titel="neu ? 'Neues Bauteil' : (b.name || b.teilenummer)" :untertitel="neu ? '' : `${b.id} · ${kundenName(b.kundeId)}`" breite="1280px" :neu="neu" :schreibgeschuetzt="!darf" :speichert="speichert" :gueltig="!!b.kundeId && !!b.teilenummer.trim()" @schliessen="b = null" @speichern="speichern" @loeschen="loeschen">
       <div class="flex gap-4">
         <PartImage :teil="b" :groesse="96" />
         <div class="grid flex-1 gap-3 sm:grid-cols-2">
@@ -143,7 +154,8 @@ function schwaerzenOeffnen() {
       <TeilefamilieKarte v-if="b.id && b.teilefamilie" :bauteil-id="b.id" :aktionen="darf" />
       <AehnlicheBauteile v-if="b.id" :bauteil-id="b.id" :kunde-id="b.kundeId" :teil="{ teilenummer: b.teilenummer, name: b.name, zeichnungsnr: b.zeichnungsnr, material: b.material, vorschaubild: b.vorschaubild }" :aktionen="darf" />
       <section v-if="b.revisionen?.length">
-        <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold"><History :size="15" class="text-accent" /> Revisionen und Dateien</h3>
+        <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold"><History :size="15" class="text-accent" /> Revisionen und Dateien
+          <button type="button" class="ml-auto inline-flex items-center gap-1 text-xs font-normal text-accent hover:underline" title="Zwei beliebige Fassungen vergleichen: Revisionen dieses Bauteils, ein anderes Bauteil oder eine Datei vom PC" @click="wahl = {}"><GitCompare :size="13" /> Vergleichen …</button></h3>
         <div class="divide-y divide-line rounded-xl border border-line">
           <div v-for="(r, i) in b.revisionen" :key="i" class="flex flex-wrap items-center gap-3 px-3 py-2 text-sm" :class="r.aeltereFassung ? 'opacity-60' : ''">
             <PartImage :teil="b" :bild="r.vorschaubild" :groesse="36" />
@@ -159,6 +171,8 @@ function schwaerzenOeffnen() {
             </div>
             <a v-if="r.zeichnung" :href="r.zeichnung" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs text-accent hover:underline"><FileText :size="13" /> Zeichnung</a>
             <a v-if="r.stepDatei" :href="r.stepDatei" target="_blank" rel="noopener" class="inline-flex items-center gap-1 text-xs text-accent hover:underline"><Box :size="13" /> 3D-Modell</a>
+            <button v-if="vorgaengerVon(i)" type="button" class="inline-flex items-center gap-1 text-xs text-accent hover:underline" :title="`Zeichnung und 3D-Modell gegen Rev. ${vorgaengerVon(i).revision || '–'} vergleichen`" @click="vergleich = { alt: vorgaengerVon(i), neu: r }"><GitCompare :size="13" /> mit Rev. {{ vorgaengerVon(i).revision || '–' }} vergleichen</button>
+            <button v-if="r.zeichnung || r.stepDatei" type="button" class="text-xs text-mute hover:text-accent hover:underline" title="Diese Revision mit einer frei gewählten Fassung vergleichen" @click="wahl = { neu: { titel: `Rev. ${r.revision || '–'}`, revision: r.revision, zeichnung: r.zeichnung, stepDatei: r.stepDatei } }">mit … vergleichen</button>
           </div>
         </div>
         <p class="mt-1.5 text-xs text-mute">Neue Revisionen und Dateien kommen mit der Zeichnung aus der Workbench. Eine hier gewählte Revision wird wieder die aktuelle.</p>
@@ -168,6 +182,8 @@ function schwaerzenOeffnen() {
         <ArbeitsplanEditor :arbeitsgaenge="b.arbeitsgaenge" :kunde-id="b.kundeId" :teilenummer="b.teilenummer" ohne-speichern />
       </section>
     </StammDialog>
+    <VergleichWahlDialog v-if="wahl && b" :kunde-id="b.kundeId" :titel="b.name || b.teilenummer" :bauteil-id="b.id" :neu="wahl.neu ?? null" @schliessen="wahl = null" />
+    <RevisionVergleichDialog v-if="vergleich && b" :kunde-id="b.kundeId" :titel="b.name || b.teilenummer" :alt="vergleich.alt" :neu="vergleich.neu" @schliessen="vergleich = null" />
     <SchwaerzenDialog v-if="schwaerzen" :eintrag="schwaerzen" @schliessen="schwaerzen = null" @freigegeben="schwaerzen = null" />
   </div>
 </template>

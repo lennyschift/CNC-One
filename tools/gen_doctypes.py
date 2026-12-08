@@ -235,6 +235,8 @@ DOCTYPES = [
         Json("zeichnungsvorlage", "Zeichnungsvorlage", read_only=1, description="Angelernte Regeln, wo auf den Zeichnungen dieses Kunden Teilenummer, Werkstoff usw. stehen"),
         Json("bestellvorlage", "Bestellvorlage (PDF)", read_only=1, description="Angelernte Spalten und Kopfangaben der Bestell-PDFs dieses Kunden"),
         Json("tabellenvorlage", "Tabellenvorlage (Mail)", read_only=1, description="Angelernte Spalten der Anfrage-Tabellen in Mails: je Kontakt und als Standard des Kunden"),
+        Json("revision_regel", "Revision im Dateinamen", read_only=1, description="Angelernt am Dateinamen: welches Stück die Revision ist (z. B. 216039_10241758_dra_B → B). Gilt nur für diesen Kunden"),
+        Json("vergleich_ausblenden", "Beim Zeichnungsvergleich ausblenden", read_only=1, description="Bereiche der Zeichnung (Schriftfeld, Revisionstabelle), die beim Revisionsvergleich nicht als Änderung zählen; Anteile der Seite"),
     ]),
     dict(name="Arbeitsplan Vorlage", autoname="VL-.####", title="vorlagenname", rechte=stamm_rechte(("CNC Vertrieb", "CNC Fertigung")), icon="workflow", fields=[
         Data("vorlagenname", "Name der Vorlage", reqd=1, in_list_view=1),

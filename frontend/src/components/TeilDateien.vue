@@ -2,12 +2,15 @@
 // Zeichnung und 3D-Modell eines Workbench-Bauteils nebeneinander. Dateien lassen sich direkt auf die Fläche ziehen oder auswählen;
 // sie werden sofort hochgeladen. Aus dem ersten gelesenen Modell entsteht automatisch das Vorschaubild des Bauteils.
 import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue';
-import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap, ShoppingCart } from '@lucide/vue';
+import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap, ShoppingCart, GitCompare, Tag, AlertTriangle } from '@lucide/vue';
 import SchwaerzenDialog from './SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
 import { fenster, oeffnen, senden, schliessen, empfangen } from '../lib/fenster.js';
 import ErkennungsHinweis from './ErkennungsHinweis.vue';
 import BelegLink from './BelegLink.vue';
+import RevisionVergleichDialog from './RevisionVergleichDialog.vue';
+import VergleichWahlDialog from './VergleichWahlDialog.vue';
+import { stuecke, revisionPruefen, revisionVergleichen } from '../lib/revision.js';
 const ErkennungDialog = defineAsyncComponent(() => import('./ErkennungDialog.vue'));
 import { useAngebot } from '../stores/angebot.js';
 import { useUi } from '../stores/ui.js';
@@ -112,6 +115,65 @@ const modellGeladen = (netze) => angebot.vorschauAutomatisch(props.teil, netze);
 const vorschauUebernehmen = (blob) => angebot.vorschaubildSetzen(props.teil, blob, true);
 const nurAnsicht = computed(() => !!angebot.nurAnsicht);
 
+// ---- Revision: aus dem Dateinamen nach der Regel des Kunden (anlernen per Klick auf das Stück), Abgleich mit dem Bauteil
+const anlernen = ref(false);
+const anlernName = computed(() => zeichnung.value?.name || modell.value?.name || '');
+const anlernStuecke = computed(() => stuecke(anlernName.value));
+async function stueckGewaehlt(i) { if (await angebot.revisionRegelLernen(anlernName.value, i)) anlernen.value = false; }
+const revQuelle = computed(() => props.teil.revisionQuelle || '');
+// Vergleichsgrundlage: die neueste bekannte Revision des Bauteils mit anderer Zeichnung oder anderem Modell
+const zuordnung = computed(() => angebot.zuordnung[props.teil.id] ?? null);
+const andereDateien = (x) => {
+  const zUrl = zeichnung.value?.url ?? '';
+  const mUrl = modell.value?.url ?? '';
+  return (x.zeichnung && zUrl && x.zeichnung !== zUrl) || (x.stepDatei && mUrl && x.stepDatei !== mUrl);
+};
+const basis = computed(() => {
+  const l = zuordnung.value?.revisionDateien ?? [];
+  const r = props.teil.revision;
+  // am liebsten die neueste andere Revision; sonst dieselbe Revision mit anderer Datei
+  return l.find((x) => andereDateien(x) && (!r || revisionVergleichen(x.revision, r) !== 0)) ?? l.find(andereDateien) ?? null;
+});
+const basisHinweis = computed(() => {
+  const b = basis.value;
+  const r = props.teil.revision;
+  if (!b) return null;
+  if (!r) return { stufe: 'ok', text: 'Zeichnung oder Modell weichen vom Bauteil ab' };
+  if (revisionVergleichen(b.revision, r) === 0) return { stufe: 'warn', text: `Rev. ${r} mit anderer Datei als am Bauteil gespeichert` };
+  const gespeichert = (zuordnung.value?.revisionDateien ?? []).find((x) => revisionVergleichen(x.revision, r) === 0 && !andereDateien(x));
+  if (gespeichert) return { stufe: 'bekannt', text: `Rev. ${r} wie am Bauteil gespeichert` };
+  return revisionPruefen(r, zuordnung.value?.revisionen ?? [], zuordnung.value?.revision ?? '') ?? { stufe: 'ok', text: `Rev. ${r}` };
+});
+const vergleich = ref(null);
+function vergleichOeffnen() {
+  const zUrl = zeichnung.value?.url ?? '';
+  const mUrl = modell.value?.url ?? '';
+  vergleich.value = {
+    alt: { revision: basis.value.revision, zeichnung: zUrl ? basis.value.zeichnung : '', stepDatei: mUrl ? basis.value.stepDatei : '' },
+    neu: { revision: props.teil.revision || '', zeichnung: basis.value.zeichnung ? zUrl : '', stepDatei: basis.value.stepDatei ? mUrl : '' },
+  };
+}
+
+// Vergleich von Hand: auch ohne erkannte neue Revision zwei beliebige Fassungen gegenüberstellen
+const wahl = ref(false);
+const wahlNeu = computed(() => ({ titel: `jetzt: ${zeichnung.value?.name || modell.value?.name || props.teil.name}`, revision: props.teil.revision || '', zeichnung: zeichnung.value?.url ?? '', stepDatei: modell.value?.url ?? '' }));
+const wahlWeitere = computed(() => {
+  const l = [];
+  // weitere Dateien dieses Bauteils (z. B. alte und neue Zeichnung gleichzeitig vom Kunden)
+  for (const d of [...zeichnungen.value, ...modelle.value]) {
+    if (!d.url || d.url === zeichnung.value?.url || d.url === modell.value?.url) continue;
+    l.push({ titel: d.name, revision: '', zeichnung: d.art === 'Zeichnung' ? d.url : '', stepDatei: d.art === 'STEP' ? d.url : '' });
+  }
+  // die anderen Bauteile im Angebot
+  for (const t of angebot.teile) {
+    if (t.id === props.teil.id) continue;
+    const z = t.dateien.find((d) => d.art === 'Zeichnung' && d.url);
+    const m = t.dateien.find((d) => d.art === 'STEP' && d.url);
+    if (z || m) l.push({ titel: [t.teilenummer, t.name].filter(Boolean).join(' · ') || z?.name || m?.name, revision: t.revision || '', zeichnung: z?.url ?? '', stepDatei: m?.url ?? '' });
+  }
+  return l;
+});
+
 // Zeichnung und Modell im eigenen Fenster (zweiter Bildschirm): es zeigt immer das gewählte Bauteil
 const titel = computed(() => [props.teil.teilenummer, props.teil.name].filter(Boolean).join(' · '));
 const inhaltZ = computed(() => ({ teilId: props.teil.id, titel: titel.value, url: zeichnung.value?.url ?? '', name: zeichnung.value?.name ?? '' }));
@@ -181,6 +243,39 @@ function zusammenfuehren() {
       <button class="btn !py-1 !text-xs" :disabled="!zusammenMit" @click="zusammenfuehren">Zusammenführen</button>
       <span class="text-mute">Dateien kommen hierher, das andere Bauteil entfällt.</span>
     </div>
+
+    <!-- Revision: Herkunft, Abweichungen, Anlernen; neue Revision gegenüber dem Bauteil → Vergleich -->
+    <div v-if="zeichnungen.length || modelle.length" class="mb-3 flex flex-wrap items-center gap-2 text-xs">
+      <span class="inline-flex items-center gap-1 rounded-full px-2 py-0.5" :class="revQuelle === 'Dateiname' ? 'bg-warn/15 text-warn' : 'bg-surface2 text-mute'"
+        :title="revQuelle === 'Dateiname' ? 'Revision aus dem Dateinamen (Regel des Kunden); bestätigt, sobald das Schriftfeld dasselbe sagt' : revQuelle ? `Revision aus: ${revQuelle}` : 'Revision des Bauteils'">
+        <Tag :size="12" /> Rev. {{ teil.revision || '–' }}<template v-if="revQuelle"> · {{ revQuelle === 'Dateiname' ? 'aus Dateiname' : revQuelle === 'Dateiname + Schriftfeld' ? 'Dateiname = Schriftfeld' : revQuelle }}</template>
+      </span>
+      <span v-if="teil.revisionAbweichung" class="inline-flex items-center gap-1 rounded-full bg-warn/15 px-2 py-0.5 font-medium text-warn" title="Zwei Quellen nennen verschiedene Revisionen: bitte prüfen und im Feld Revision richtigstellen"><AlertTriangle :size="12" /> abweichend – {{ teil.revisionAbweichung }}</span>
+      <span v-if="teil.revisionDatei" class="inline-flex items-center gap-1 rounded-full bg-warn/15 px-2 py-0.5 text-warn"><AlertTriangle :size="12" /> Dateinamen uneinig: {{ teil.revisionDatei }}</span>
+      <button v-if="basis && basisHinweis?.stufe === 'bekannt'" class="inline-flex items-center gap-1 text-accent hover:underline" :title="`${basisHinweis.text}: was hatte sich gegenüber Rev. ${basis.revision || '–'} geändert?`" @click="vergleichOeffnen"><GitCompare :size="12" /> Änderungen zu Rev. {{ basis.revision || '–' }}</button>
+      <button class="inline-flex items-center gap-1 text-mute hover:text-accent hover:underline" title="Zeichnung oder 3D-Modell von Hand mit einer anderen Fassung vergleichen (andere Revision, anderes Bauteil, Datei vom PC)" @click="wahl = true"><GitCompare :size="12" /> Vergleichen …</button>
+      <template v-if="!nurAnsicht && angebot.kopf.kundeId && anlernName">
+        <button v-if="!anlernen" class="text-mute hover:text-ink hover:underline" :title="angebot.revisionRegel ? `Regel des Kunden: ${angebot.revisionRegel.beispiel || ''}` : 'Zeigen, welches Stück des Dateinamens bei diesem Kunden die Revision ist'" @click="anlernen = true">
+          {{ angebot.revisionRegel ? 'Revisionsregel ändern' : 'Revision im Dateinamen anlernen' }}
+        </button>
+        <span v-else class="flex flex-wrap items-center gap-1">
+          <span class="text-mute">Welches Stück ist die Revision?</span>
+          <button v-for="(s, i) in anlernStuecke" :key="i" class="rounded-md border border-line px-1.5 py-0.5 font-mono hover:border-accent hover:text-accent" @click="stueckGewaehlt(i)">{{ s }}</button>
+          <button v-if="angebot.revisionRegel" class="text-mute hover:text-ink" title="Bei diesem Kunden keine Revision aus dem Dateinamen lesen" @click="angebot.revisionRegelLoeschen(); anlernen = false">Regel löschen</button>
+          <button class="text-mute hover:text-ink" @click="anlernen = false"><X :size="12" /></button>
+        </span>
+      </template>
+    </div>
+    <div v-if="basis && basisHinweis?.stufe !== 'bekannt'" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border px-3.5 py-2 text-sm" :class="basisHinweis?.stufe === 'warn' ? 'border-warn/50 bg-warn/10' : 'border-accent/40 bg-accent-soft/50'">
+      <GitCompare :size="16" class="shrink-0 text-accent" />
+      <span class="min-w-0 flex-1">
+        <strong>{{ basisHinweis?.text }}</strong>
+        <span class="text-mute"> · Vergleich mit Rev. {{ basis.revision || '–' }}<template v-if="basis.datum"> vom {{ new Date(basis.datum.replace(' ', 'T')).toLocaleDateString('de-DE') }}</template></span>
+      </span>
+      <button class="btn btn-primary !py-1 text-sm" @click="vergleichOeffnen"><GitCompare :size="14" /> Änderungen ansehen</button>
+    </div>
+    <VergleichWahlDialog v-if="wahl" :kunde-id="angebot.kopf.kundeId || ''" :titel="teil.name" :bauteil-id="zuordnung?.bauteilId || ''" :neu="wahlNeu" :alt="basis ? { titel: `Bauteil Rev. ${basis.revision || '–'}`, revision: basis.revision, zeichnung: basis.zeichnung, stepDatei: basis.stepDatei } : null" :weitere="wahlWeitere" @schliessen="wahl = false" />
+    <RevisionVergleichDialog v-if="vergleich" :kunde-id="angebot.kopf.kundeId || ''" :titel="teil.name" :alt="vergleich.alt" :neu="vergleich.neu" @schliessen="vergleich = null" />
 
     <div class="grid gap-4 xl:grid-cols-2">
       <!-- Zeichnung -->

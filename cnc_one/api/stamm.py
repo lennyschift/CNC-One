@@ -168,6 +168,9 @@ def kunde_ui(d):
 			{"name": " ".join(x for x in (k.anrede, k.vorname, k.nachname) if x), "email": (k.email or "").lower(), "bereich": k.get("bereich") or "Einkauf"}
 			for k in d.kontakte
 		],
+		# Revision im Dateinamen und beim Zeichnungsvergleich ausgeblendete Bereiche (api/revision.py)
+		"revisionRegel": _json(d.get("revision_regel"), None),
+		"vergleichAusblenden": _json(d.get("vergleich_ausblenden"), []),
 	}
 
 

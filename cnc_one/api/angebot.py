@@ -28,7 +28,18 @@ def _revisionen(bauteil):
 	if not bauteil:
 		return {"bauteilRevision": "", "bauteilRevisionen": []}
 	namen = frappe.get_all("Bauteil Revision", filters={"parent": bauteil, "parenttype": "Bauteil"}, pluck="revision", order_by="idx desc")
-	return {"bauteilRevision": frappe.db.get_value("Bauteil", bauteil, "revision") or "", "bauteilRevisionen": list(dict.fromkeys(r for r in namen if r))}
+	from cnc_one.api.bauteil import revisionen_ui
+
+	aktuell = frappe.db.get_value("Bauteil", bauteil, "revision") or ""
+	zeilen = frappe.get_all(
+		"Bauteil Revision", filters={"parent": bauteil, "parenttype": "Bauteil"}, order_by="idx asc",
+		fields=["revision", "zeichnung", "step_datei", "vorschaubild", "angebot", "datum"],
+	)
+	return {
+		"bauteilRevision": aktuell, "bauteilRevisionen": list(dict.fromkeys(r for r in namen if r)),
+		# mit Dateien: Grundlage für den Revisionsvergleich in der Workbench
+		"bauteilRevisionDateien": revisionen_ui(frappe._dict(revision=aktuell, revisionen=zeilen)),
+	}
 
 
 def _frueher(bauteil):

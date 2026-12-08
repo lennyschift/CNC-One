@@ -10,6 +10,7 @@ import { hauptZeichnung, istGeschwaerzt } from '../lib/zuordnung.js';
 import { einstellung, einstellungSpeichern } from '../data/einstellungen.js';
 import { call, hochladen } from '../data/api.js';
 import { teilenummerTrennen, nummerSchluessel } from '../lib/teilenummer.js';
+import { regelAnlernen, revisionAusName, revisionVergleichen } from '../lib/revision.js';
 import { repo } from '../data/repo.js';
 import { leererArbeitsgang } from '../lib/fertigung.js';
 
@@ -108,6 +109,13 @@ export const useAngebot = defineStore('angebot', () => {
   const angebotId = ref(null);
   // Mail-Anfrage, aus der das Angebot entstanden ist: { id, betreff, vonName, vonEmail } oder null
   const mailAnfrage = ref(null);
+  // (vor dem Wiederaufnehmen des letzten Entwurfs beim Start deklariert, sonst bricht ausAngebot ab)
+  // Bestell-PDFs zum Nachsehen: die des Entwurfs (aus dem Bestell-Import) und die der Aufträge zu diesem Angebot
+  const bestellungen = ref([]);
+  const bestellPdfs = computed(() => [
+    ...(kopf.value.bestellung?.datei ? [{ auftrag: '', nr: kopf.value.bestellung.nr ?? '', datei: kopf.value.bestellung.datei }] : []),
+    ...bestellungen.value.filter((x) => x.datei !== kopf.value.bestellung?.datei),
+  ]);
   // Im Mail-Verlauf nachgeschickte Zeichnungen/Modelle, die zugeordnet werden sollen: { mailId, liste } oder null
   const nachgereicht = ref(null);
   // Zuordnung zu den Stammdaten je Workbench-Bauteil: { [teilId]: { bauteilId, herkunft: 'neu' | 'bestand', seriennummern } }
@@ -158,7 +166,7 @@ export const useAngebot = defineStore('angebot', () => {
   function zuordnungAus(positionen) {
     const m = {};
     for (const p of positionen) {
-      if (p.bauteilId) m[p.key] = { bauteilId: p.bauteilId, herkunft: p.herkunft, seriennummern: !!p.seriennummern, revision: p.bauteilRevision ?? '', revisionen: p.bauteilRevisionen ?? [], frueher: p.bauteilFrueher ?? null };
+      if (p.bauteilId) m[p.key] = { bauteilId: p.bauteilId, herkunft: p.herkunft, seriennummern: !!p.seriennummern, revision: p.bauteilRevision ?? '', revisionen: p.bauteilRevisionen ?? [], revisionDateien: p.bauteilRevisionDateien ?? [], frueher: p.bauteilFrueher ?? null };
       // interne Notiz steht am Bauteil: ist sie im Angebot leer, die vom Bauteil zeigen
       const t = teile.value.find((x) => x.id === p.key);
       if (t && !t.notizIntern && p.bauteilNotiz) t.notizIntern = p.bauteilNotiz;
@@ -311,7 +319,7 @@ export const useAngebot = defineStore('angebot', () => {
   }
 
   // Aktuelle und bekannte Revisionen eines Bauteils aus den Stammdaten (für den Hinweis im Bauteil)
-  const revisionenVon = (b) => ({ revision: b.revision ?? '', revisionen: [...new Set((b.revisionen ?? []).map((r) => r.revision).filter(Boolean))] });
+  const revisionenVon = (b) => ({ revision: b.revision ?? '', revisionen: [...new Set((b.revisionen ?? []).map((r) => r.revision).filter(Boolean))], revisionDateien: b.revisionen ?? [] });
 
   // Bestandsbauteil aus den Stammdaten ins Angebot übernehmen (Angaben und Arbeitsplan, ohne Kalkulationswerte)
   function ausBauteilHinzufuegen(b, materialien = []) {
@@ -662,6 +670,11 @@ export const useAngebot = defineStore('angebot', () => {
     if (znr && !teil.zeichnungsnr) teil.zeichnungsnr = znr;
     const rev = sicher(felder.revision);
     if (rev && !teil.revision) teil.revision = rev;
+    // Revision aus dem Dateinamen gegen das Schriftfeld prüfen: gleich = bestätigt, sonst Hinweis an der Revision
+    else if (rev && teil.revision && teil.revisionQuelle?.startsWith('Dateiname')) {
+      if (revisionVergleichen(rev, teil.revision) === 0) { teil.revisionQuelle = 'Dateiname + Schriftfeld'; teil.revisionAbweichung = ''; }
+      else teil.revisionAbweichung = `Schriftfeld: ${rev}`;
+    }
     const datum = datumAusText(sicher(felder.zeichnungsdatum));
     if (datum && !teil.zeichnungsdatum) teil.zeichnungsdatum = datum;
     // Oberfläche, Wärmebehandlung, Toleranz, Gewicht, Konstrukteur: zur Information am Bauteil, nur wenn noch leer
@@ -896,11 +909,51 @@ export const useAngebot = defineStore('angebot', () => {
     ui.toast('Beispiel-Bauteile eingefügt');
   }
 
-  // Bestell-PDFs zum Nachsehen: die des Entwurfs (aus dem Bestell-Import) und die der Aufträge zu diesem Angebot
-  const bestellungen = ref([]);
-  const bestellPdfs = computed(() => [
-    ...(kopf.value.bestellung?.datei ? [{ auftrag: '', nr: kopf.value.bestellung.nr ?? '', datei: kopf.value.bestellung.datei }] : []),
-    ...bestellungen.value.filter((x) => x.datei !== kopf.value.bestellung?.datei),
-  ]);
-  return { bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
+  // ---- Revision aus dem Dateinamen nach der angelernten Regel des Kunden (lib/revision.js). Bei anderen Kunden wird ein
+  // „_B“ am Ende nie als Revision gelesen. Was aus dem Dateinamen kommt, bleibt markiert, bis das Schriftfeld es bestätigt.
+  const revisionRegel = ref(null);
+  watch(() => kopf.value.kundeId, async (k) => {
+    try { revisionRegel.value = k ? ((await repo.kunden.liste()).find((x) => x.id === k)?.revisionRegel ?? null) : null; } catch { revisionRegel.value = null; }
+  }, { immediate: true });
+  const setzen = (t, k, v) => { if ((t[k] ?? '') !== v) t[k] = v; };
+  function revisionAusDateiname(t) {
+    const regel = revisionRegel.value;
+    if (!regel || nurAnsicht.value) return;
+    const z = hauptZeichnung(t.dateien.filter((d) => d.art === 'Zeichnung' && d.url));
+    const m = t.dateien.find((d) => d.art === 'STEP');
+    const ausZ = z ? revisionAusName(z.name, regel) : '';
+    const ausM = m ? revisionAusName(m.name, regel) : '';
+    const r = ausZ || ausM;
+    if (!r) return;
+    setzen(t, 'revisionDatei', ausZ && ausM && revisionVergleichen(ausZ, ausM) !== 0 ? `Zeichnung ${ausZ}, 3D-Modell ${ausM}` : '');
+    if (!t.revision || t.revisionQuelle?.startsWith('Dateiname')) {
+      if (revisionVergleichen(t.revision, r) !== 0) { t.revision = r; t.revisionQuelle = 'Dateiname'; t.revisionAbweichung = ''; }
+      else setzen(t, 'revisionQuelle', t.revisionQuelle || 'Dateiname');
+    } else setzen(t, 'revisionAbweichung', revisionVergleichen(t.revision, r) !== 0 ? `Dateiname: ${r}` : '');
+  }
+  watch(() => [revisionRegel.value, teile.value.map((t) => t.dateien.map((d) => d.name).join('|')).join('§')], () => teile.value.forEach(revisionAusDateiname));
+  // Beim Kunden anlernen: Stück `index` des Dateinamens ist die Revision
+  async function revisionRegelLernen(name, index) {
+    const regel = regelAnlernen(name, index);
+    if (!regel) { ui.toast('Das gewählte Stück sieht nicht wie eine Revision aus (1–2 Buchstaben oder Ziffern).', 'warn'); return false; }
+    if (!kopf.value.kundeId) { ui.toast('Bitte zuerst den Kunden wählen.', 'warn'); return false; }
+    try {
+      const gespeichert = await call('cnc_one.api.revision.regel_speichern', { kunde: kopf.value.kundeId, regel });
+      const k = (await repo.kunden.liste()).find((x) => x.id === kopf.value.kundeId);
+      if (k) k.revisionRegel = gespeichert;
+      revisionRegel.value = gespeichert;
+      ui.toast(`Gemerkt: Revision steht bei diesem Kunden an Stelle ${regel.anzahl - regel.vonHinten + 1} von ${regel.anzahl} im Dateinamen`, 'ok');
+      return true;
+    } catch (e) { ui.toast(e.message, 'warn'); return false; }
+  }
+  async function revisionRegelLoeschen() {
+    try {
+      await call('cnc_one.api.revision.regel_speichern', { kunde: kopf.value.kundeId, regel: null });
+      const k = (await repo.kunden.liste()).find((x) => x.id === kopf.value.kundeId);
+      if (k) k.revisionRegel = null;
+      revisionRegel.value = null;
+    } catch (e) { ui.toast(e.message, 'warn'); }
+  }
+
+  return { revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
 });
