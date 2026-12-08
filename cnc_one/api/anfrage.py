@@ -16,6 +16,7 @@ from frappe import _
 from cnc_one.api import bauteil as bauteil_api
 from cnc_one.api.einstellung import absender_fuer
 from cnc_one.api.stamm import nur_cnc
+from cnc_one.logic import versand
 from cnc_one.logic.daten import als_json, datum, iso
 
 
@@ -48,7 +49,9 @@ def anfrage_ui(d):
 				"richtung": n.richtung, "datum": iso(n.datum) if n.datum else "", "vonEmail": n.von_email or "", "vonName": n.von_name or "",
 				"an": n.an or "", "betreff": n.betreff or "", "text": n.text or "", "html": n.html or "",
 				"anhaenge": als_json(n.anhaenge) if n.anhaenge else [],
+				"versand": vs.get(n.message_id) if n.richtung == "Ausgang" else None,
 			}
+			for vs in [versand.zu_ids([x.message_id for x in d.nachrichten if x.richtung == "Ausgang"])]
 			for n in d.nachrichten
 		],
 		"erstellt": iso(d.creation),
@@ -757,7 +760,7 @@ def mail_senden(vorgang, an="", cc="", bcc="", betreff="", text="", zeichnungen=
 		msg.add_attachment(inhalt, maintype=haupt, subtype=unter, filename=name)
 
 	# BCC steht nicht in den Kopfzeilen, nur in der Empfängerliste des Servers
-	mail.smtp_senden(s, msg, list(dict.fromkeys(an_l + cc_l + bcc_l)))
+	mail.smtp_senden(s, msg, list(dict.fromkeys(an_l + cc_l + bcc_l)), ("Lieferantenanfrage", ", ".join(d.name for d in docs)))
 	hinweis = mail.gesendet_ablegen(s, msg)
 	jetzt = now_datetime()
 	for d in docs:

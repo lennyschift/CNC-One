@@ -186,7 +186,8 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
       <button v-else-if="fb.teil.bauteilId" type="button" class="mt-4 inline-flex items-center gap-1.5 text-xs text-mute hover:text-accent" @click="hinweisEdit = ''"><MessageSquareWarning :size="13" /> Hinweis zum Bauteil hinzufügen (was grundsätzlich zu beachten ist)</button>
     </section>
 
-    <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" :kunde-id="fb.kundeId" />
+    <!-- Zeichnung (nur ohne Kundendaten) und 3D-Modell, eingeklappt unter dem Kopf -->
+    <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" :kunde-id="fb.kundeId" nur-geschwaerzt aufklappbar />
     <FertigungPruefung v-if="fb.teil.bauteilId" :key="fb.id" :fb-id="fb.id" />
 
     <div class="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)_390px]">

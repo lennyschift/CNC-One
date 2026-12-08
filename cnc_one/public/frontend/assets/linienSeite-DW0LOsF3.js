@@ -1,1 +1,0 @@
-import{n as e}from"./rolldown-runtime-XKyaHtl9.js";import{m as t}from"./index-Bg3wkqZS.js";var n=e({linienDerSeite:()=>i}),r=9e6;async function i(e,n){let i=e.getViewport({scale:1}),a=Math.min(2,Math.sqrt(r/Math.max(1,i.width*i.height))),o=await n.render(e,a);try{return t(o,o.width/i.width)}finally{o.dispose()}}export{n,i as t};

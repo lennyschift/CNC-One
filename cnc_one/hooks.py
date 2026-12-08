@@ -297,3 +297,9 @@ doc_events = {
 		"after_insert": "cnc_one.logic.archiv.datei_abgelegt",
 	},
 }
+
+# Frappes ZIP-Download prüft nur das allgemeine Leserecht; unsere Fassung prüft wie beim Einzel-Download
+# (Sperre für Originalzeichnungen, logic/zeichnungsschutz.py).
+override_whitelisted_methods = {
+	"frappe.core.api.file.zip_files": "cnc_one.logic.zeichnungsschutz.zip_files",
+}

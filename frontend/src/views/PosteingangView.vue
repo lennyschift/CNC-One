@@ -14,6 +14,7 @@ import { useAngebot } from '../stores/angebot.js';
 import StatusBadge from '../components/StatusBadge.vue';
 import CustomerCombobox from '../components/CustomerCombobox.vue';
 import MailHtml from '../components/MailHtml.vue';
+import VersandStatus from '../components/VersandStatus.vue';
 import BelegLink from '../components/BelegLink.vue';
 import UebernahmeDialog from '../components/UebernahmeDialog.vue';
 import { useMail } from '../stores/mail.js';
@@ -310,8 +311,9 @@ const kurzZeit = (iso) => {
         <input v-model="suche" class="field !pl-9 !pr-8" placeholder="Betreff, Absender, Kunde, Text …" />
         <button v-if="suche" class="absolute right-2 top-1/2 -translate-y-1/2 rounded p-0.5 text-mute hover:text-ink" title="Suche leeren" @click="suche = ''"><X :size="14" /></button>
       </label>
-      <RouterLink v-if="istAdmin" to="/stammdaten/mail" class="ml-auto inline-flex items-center gap-1.5 text-xs text-mute hover:text-ink"><Settings :size="14" /> Mail-Anbindung</RouterLink>
-      <button class="btn" :class="istAdmin ? '' : 'ml-auto'" :disabled="mail.ruft" @click="abrufen"><RefreshCw :size="15" :class="mail.ruft ? 'animate-spin' : ''" /> Jetzt abrufen</button>
+      <RouterLink to="/versand" class="ml-auto inline-flex items-center gap-1.5 text-xs text-mute hover:text-ink" title="Gesendete Mails: angenommen, abgelehnt, nicht zugestellt"><Send :size="14" /> Versandprotokoll</RouterLink>
+      <RouterLink v-if="istAdmin" to="/stammdaten/mail" class="inline-flex items-center gap-1.5 text-xs text-mute hover:text-ink"><Settings :size="14" /> Mail-Anbindung</RouterLink>
+      <button class="btn" :disabled="mail.ruft" @click="abrufen"><RefreshCw :size="15" :class="mail.ruft ? 'animate-spin' : ''" /> Jetzt abrufen</button>
     </div>
     <!-- Schnellfilter und anpassbare Filter -->
     <div class="mb-4 flex flex-wrap items-center gap-2">
@@ -526,6 +528,7 @@ const kurzZeit = (iso) => {
               <button class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Weiterleiten" @click="antwort = { nachricht: n.id, modus: 'weiterleiten' }"><Forward :size="15" /></button>
             </span>
           </div>
+          <div v-if="n.versand" class="mb-2"><VersandStatus :v="n.versand" /></div>
           <p v-if="i > 0 && n.betreff !== d.betreff" class="mb-2 text-xs text-mute">Betreff: {{ n.betreff }}</p>
           <!-- Text links, Anhänge rechts: je Bauteil Zeichnung und 3D-Modell nebeneinander, darunter die übrigen Dateien -->
           <div class="grid gap-5" :class="n.anhaenge.length || n.hinweis ? 'lg:grid-cols-[minmax(0,1fr)_300px]' : ''">

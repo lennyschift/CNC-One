@@ -48,6 +48,7 @@ import DruckvorlagenView from './views/DruckvorlagenView.vue';
 import FensterView from './views/FensterView.vue';
 import HomeView from './views/HomeView.vue';
 import QsView from './views/QsView.vue';
+import VersandView from './views/VersandView.vue';
 import { ladeStammdaten } from './data/repo.js';
 import './style.css';
 
@@ -60,6 +61,7 @@ const router = createRouter({
     // eigenes Fenster für Zeichnung bzw. 3D-Modell (zweiter Bildschirm), ohne Seitenleiste
     { path: '/fenster/:art', component: FensterView, meta: { titel: 'Fenster', fenster: true } },
     { path: '/posteingang/:id?', component: PosteingangView, meta: { titel: 'Posteingang', bereich: 'posteingang' } },
+    { path: '/versand', component: VersandView, meta: { titel: 'Versandprotokoll', bereich: 'posteingang' } },
     { path: '/liefertermine/:id', component: TerminabfrageView, meta: { titel: 'Liefertermine beantworten', bereich: 'posteingang' } },
     { path: '/workbench', component: WorkbenchView, meta: { titel: 'Angebots-Workbench', bereich: 'workbench' } },
     { path: '/angebote', component: AngebotListView, meta: { titel: 'Angebote', bereich: 'angebote' } },

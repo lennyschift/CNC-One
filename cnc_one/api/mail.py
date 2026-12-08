@@ -7,11 +7,12 @@ import re
 from email.utils import getaddresses
 
 import frappe
+from cnc_one.logic import zeichnungsschutz
 from frappe import _
 
 from cnc_one.api.einstellung import absender_fuer
 from cnc_one.api.stamm import kunde_ui, nur_cnc
-from cnc_one.logic import mail
+from cnc_one.logic import mail, versand
 
 MAIL_PFLEGE = ("CNC Admin", "System Manager")
 OFFEN = ("Neu", "In Bearbeitung")
@@ -92,7 +93,9 @@ def anfrage_ui(d):
 				"id": n.name, "richtung": n.richtung, "datum": _iso(n.datum), "vonEmail": n.von_email or "", "vonName": n.von_name or "",
 				"an": n.an or "", "cc": n.cc or "", "betreff": n.betreff or "", "text": n.text or "", "html": n.html or "", "hinweis": n.hinweis or "",
 				"anhaenge": [{**a, "art": _art(a.get("name"))} for a in _anhaenge(n)],
+				"versand": vs.get(n.message_id) if n.richtung == "Ausgang" else None,
 			}
+			for vs in [versand.zu_ids([x.message_id for x in d.nachrichten if x.richtung == "Ausgang"])]
 			for n in sorted(d.nachrichten, key=lambda x: (x.datum or d.datum, x.idx))
 		],
 	}
@@ -796,6 +799,7 @@ def angebot_senden(angebot, an, cc="", betreff="", text="", zitieren=1):
 	als Text und HTML; mit `zitieren` steht die Anfrage darunter (HTML mit Tabellen und eingebetteten Bildern).
 	Danach: Kopie in „Gesendet“, Nachricht im Verlauf der Anfrage, Anfrage beantwortet, Angebot gesendet."""
 	nur_cnc()
+	zeichnungsschutz.nur_buero()
 	from email.message import EmailMessage
 	from email.utils import formataddr, formatdate, make_msgid
 
@@ -859,7 +863,7 @@ def angebot_senden(angebot, an, cc="", betreff="", text="", zitieren=1):
 			html_teil.add_related(fh.read(), maintype=haupt, subtype=unter, cid=cid, filename=f.file_name)
 	msg.add_attachment(inhalt, maintype="application", subtype="pdf", filename=datei.file_name)
 
-	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Angebot", a.name))
 	hinweis = mail.gesendet_ablegen(s, msg)
 
 	if d:
@@ -958,6 +962,7 @@ def antwort_frei_senden(id, an, cc="", betreff="", text="", nachricht=None, ziti
 	eigene Anhänge und bei Weiterleitung die Anhänge der Nachricht. Kopie in „Gesendet“, Nachricht im Verlauf;
 	eine neue Anfrage gilt danach als „In Bearbeitung“ (Rückfrage), am Angebot ändert sich nichts."""
 	nur_cnc()
+	zeichnungsschutz.nur_buero()
 	from email.message import EmailMessage
 	from email.utils import formataddr, formatdate, make_msgid
 
@@ -1029,7 +1034,7 @@ def antwort_frei_senden(id, an, cc="", betreff="", text="", nachricht=None, ziti
 		haupt, _s, unter = (mimetypes.guess_type(name)[0] or "application/octet-stream").partition("/")
 		msg.add_attachment(inhalt, maintype=haupt, subtype=unter, filename=name)
 
-	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Mail Anfrage", d.name))
 	hinweis = mail.gesendet_ablegen(s, msg)
 
 	# eigene Anhänge an der Mail ablegen, damit sie im Verlauf stehen
@@ -1101,6 +1106,7 @@ def ab_senden(auftrag, an, cc="", betreff="", text=""):
 	"""Schickt die Auftragsbestätigung als PDF per Mail (Text und HTML), legt eine Kopie in „Gesendet“ ab, das PDF am
 	Auftrag und vermerkt, wann und an wen sie ging."""
 	nur_cnc()
+	zeichnungsschutz.nur_buero()
 	from email.message import EmailMessage
 	from email.utils import formataddr, formatdate, make_msgid
 
@@ -1141,7 +1147,7 @@ def ab_senden(auftrag, an, cc="", betreff="", text=""):
 	msg.add_alternative(antwort_html(text), subtype="html")
 	msg.add_attachment(inhalt, maintype="application", subtype="pdf", filename=datei.file_name)
 
-	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Auftrag", d.name))
 	hinweis = mail.gesendet_ablegen(s, msg)
 	d.ab_gesendet_an = msg["To"]
 	d.save()
@@ -1204,6 +1210,7 @@ def rechnung_senden(rechnung, an, cc="", betreff="", text=""):
 	"""Schickt die festgeschriebene Rechnung (PDF mit ZUGFeRD) per Mail, legt eine Kopie in „Gesendet“ ab und vermerkt,
 	wann und an wen sie ging."""
 	nur_cnc()
+	zeichnungsschutz.nur_buero()
 	from email.message import EmailMessage
 	from email.utils import formataddr, formatdate, make_msgid
 
@@ -1248,7 +1255,7 @@ def rechnung_senden(rechnung, an, cc="", betreff="", text=""):
 	msg.add_alternative(antwort_html(text), subtype="html")
 	msg.add_attachment(inhalt, maintype="application", subtype="pdf", filename=f"{r.rechnungsnummer}.pdf")
 
-	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Rechnung", r.name))
 	hinweis = mail.gesendet_ablegen(s, msg)
 	frappe.db.set_value("Rechnung", r.name, {"gesendet_am": now_datetime(), "gesendet_an": msg["To"]}, update_modified=False)
 	return {"rechnung": rechnung_ui(frappe.get_doc("Rechnung", r.name)), "hinweis": hinweis}

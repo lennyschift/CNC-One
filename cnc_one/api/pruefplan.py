@@ -138,6 +138,20 @@ def _datei_sha(url):
 		return ""
 
 
+def _darf_bericht():
+	from cnc_one.logic import zeichnungsschutz
+
+	return zeichnungsschutz.darf_pruefbericht()
+
+
+def _fuer_benutzer(url):
+	"""Zeichnung für diesen Benutzer: in der Fertigung nur die freigegebene Fassung ohne Kundendaten (gleiche Seitengröße,
+	die Ballons passen)."""
+	from cnc_one.logic import zeichnungsschutz
+
+	return zeichnungsschutz.fuer_benutzer(url or "")
+
+
 def plan_ui(d):
 	from cnc_one.api import bauteil as bauteil_api
 
@@ -147,7 +161,7 @@ def plan_ui(d):
 		"id": d.name, "bauteilId": d.bauteil, "revision": d.revision or "", "teilenummer": d.teilenummer or b.teilenummer or "",
 		"name": b.bezeichnung or "", "zeichnungsnr": b.zeichnungsnr or "", "kundeId": b.kunde or "",
 		"kundeName": frappe.db.get_value("Kunde", b.kunde, "kundenname") if b.kunde else "",
-		"zeichnung": d.zeichnung or "", "zeichnungNeu": bool(aktuell and aktuell != d.zeichnung), "zeichnungAktuell": aktuell,
+		"zeichnung": _fuer_benutzer(d.zeichnung), "zeichnungNeu": bool(aktuell and aktuell != d.zeichnung), "zeichnungAktuell": _fuer_benutzer(aktuell),
 		"allgKlasse": d.allg_klasse or "m", "stil": _stil(d.stil), "status": d.status or "Entwurf",
 		"freigegebenVon": d.freigegeben_von or "", "freigegebenAm": _iso(d.freigegeben_am), "notiz": d.notiz or "",
 		"merkmale": [merkmal_ui(r) for r in sorted(d.merkmale, key=lambda r: r.nr or 0)],
@@ -171,7 +185,7 @@ def plan_fuer(bauteil, revision=""):
 	from cnc_one.api import bauteil as bauteil_api
 
 	return {
-		"plan": None, "zeichnung": bauteil_api.dateien_fuer(bauteil, revision).get("zeichnung") or "",
+		"plan": None, "zeichnung": _fuer_benutzer(bauteil_api.dateien_fuer(bauteil, revision).get("zeichnung")),
 		"andere": [{"id": a.name, "revision": a.revision or "", "status": a.status, "merkmale": frappe.db.count("Pruefmerkmal", {"parent": a.name})} for a in andere],
 	}
 
@@ -552,12 +566,13 @@ def lauf_ui(d):
 		"vorgaenger": d.vorgaenger or "", "abgeschlossenVon": d.abgeschlossen_von or "", "abgeschlossenAm": _iso(d.abgeschlossen_am),
 		"fbId": d.fertigungsbauteil, "auftragId": d.auftrag or "", "kundeName": d.kunde_name or "", "teilenummer": d.teilenummer or "",
 		"name": fb.bezeichnung or "", "revision": d.revision or "", "menge": fb.menge or 0, "planId": d.pruefplan, "planStatus": plan.status or "",
-		"zeichnung": plan.zeichnung or "", "stil": _stil(plan.stil), "allgKlasse": klasse, "merkmale": merkmale,
+		"zeichnung": _fuer_benutzer(plan.zeichnung), "stil": _stil(plan.stil), "allgKlasse": klasse, "merkmale": merkmale,
 		"werte": [{"m": w.merkmal, "s": w.spalte, "w": w.wert if not w.gut else None, "g": w.gut or ""} for w in d.werte],
 		"pruefmittel": pm, "pruefmittelInfo": _pruefmittel_ui(pm.values()), "vorschlaege": _pm_vorschlaege(merkmale) if d.status == "Offen" else {},
 		"bewertung": {"einzel": einzel, "zeile": zeile, "gesamt": gesamt, "teile": _je_teil(einzel, len(spalten))},
 		"material": material_angaben(d.fertigungsbauteil),
-		"bericht": frappe.db.get_value("File", {"attached_to_doctype": "Prueflauf", "attached_to_name": d.name, "file_name": _berichtname(d)}, "file_url") or "",
+		"bericht": (frappe.db.get_value("File", {"attached_to_doctype": "Prueflauf", "attached_to_name": d.name, "file_name": _berichtname(d)}, "file_url") or "") if _darf_bericht() else "",
+		"berichtErlaubt": _darf_bericht(),
 	}
 
 
@@ -650,7 +665,9 @@ def lauf_abschliessen(id, trotzdem=0):
 	"""Friert Merkmale und Toleranzen ein, legt das PDF ab. Mit offenen Werten nur mit `trotzdem`."""
 	nur_cnc()
 	from cnc_one.api import pruefbericht
+	from cnc_one.logic import zeichnungsschutz
 
+	zeichnungsschutz.pruefbericht_pruefen()
 	d = frappe.get_doc("Prueflauf", id)
 	d.check_permission("write")
 	if d.status != "Offen":

@@ -25,6 +25,7 @@ PREIS_ROLLEN = ("CNC Admin", "CNC Vertrieb", "CNC Buchhaltung", "System Manager"
 ARTEN = [
 	("erinnerung", "Eigene Erinnerungen", "was du dir selbst eingetragen hast"),
 	("mailfehler", "Fehler beim Mail-Abruf", "Postfach für Anfragen oder Rechnungen nicht erreichbar"),
+	("versand", "Mail nicht zugestellt", "Rückläufer oder vom Server abgelehnte Empfänger einer gesendeten Mail"),
 	("anfragen", "Neue Anfragen", "Anfragen im Posteingang ohne Angebot"),
 	("angebotsfrist", "Angebotsfrist", "Angebot muss bald raus (2 Tage vorher)"),
 	("nachgereicht", "Nachgeschickte Dateien", "Zeichnung oder Modell kam im Mail-Verlauf einer Anfrage nach"),
@@ -87,6 +88,28 @@ def _mailfehler(heute):
 			continue
 		if fehler:
 			out.append(_m(f"mailfehler:{doctype}", "mailfehler", f"{titel}: Abruf fehlgeschlagen", fehler[:300], link, heute, "wichtig", hashlib.sha1(fehler.encode()).hexdigest()[:10]))
+	return out
+
+
+def _versand(heute):
+	"""Gesendete Mails der letzten 30 Tage, die nicht (vollständig) ankamen."""
+	from cnc_one.logic import versand
+
+	if not _darf(versand.DOCTYPE):
+		return []
+	out = []
+	for v in frappe.get_all(
+		versand.DOCTYPE, filters={"status": ["in", list(versand.FEHLER)], "datum": [">=", add_days(heute, -30)]},
+		fields=versand.FELDER, order_by="datum desc", limit=MAX_JE_ART,
+	):
+		u = versand.ui(v)
+		wer = ", ".join(x["adresse"] for x in (u["rueckmeldung"] or u["abgelehnt"])) or u["empfaenger"]
+		out.append(_m(
+			f"versand:{v.name}", "versand", f"Mail {v.status.lower()}: {wer}"[:160],
+			" · ".join(x for x in (u["betreff"], f"{u['bezugTitel']} {u['bezugName']}".strip()) if x),
+			u["bezugLink"] or f"/versand?id={v.name}", str(v.rueckmeldung_datum or v.datum)[:10],
+			"hinweis" if v.status == "Verzögert" else "wichtig", v.status,
+		))
 	return out
 
 
@@ -236,6 +259,7 @@ def berechnen(z, bilder=False):
 	regeln = {
 		"erinnerung": lambda: _erinnerungen(z, heute),
 		"mailfehler": lambda: _mailfehler(heute),
+		"versand": lambda: _versand(heute),
 		"anfragen": lambda: _anfragen(heute),
 		"nachgereicht": lambda: _nachgereicht(heute),
 		"fertigung": lambda: _fertigung(heute, bilder),

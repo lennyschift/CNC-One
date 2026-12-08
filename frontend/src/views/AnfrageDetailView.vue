@@ -18,6 +18,7 @@ import { useUi } from '../stores/ui.js';
 import { useBelege } from '../stores/belege.js';
 import { mailText, istFrei } from '../lib/anfrage.js';
 import DatumFeld from '../components/DatumFeld.vue';
+import VersandStatus from '../components/VersandStatus.vue';
 
 const route = useRoute();
 const store = useAnfragen();
@@ -201,6 +202,7 @@ const de = (iso) => new Date(iso).toLocaleDateString('de-DE');
               </span>
               <ChevronDown :size="15" class="mt-0.5 shrink-0 text-mute transition" :class="offen[i] ? 'rotate-180' : ''" />
             </button>
+            <div v-if="n.versand" class="px-3.5 pb-2 pl-10"><VersandStatus :v="n.versand" /></div>
             <div v-if="offen[i] || (i === 0 && n.richtung === 'Eingang')" class="border-t border-line px-3.5 py-3">
               <div v-if="n.anhaenge.length" class="mb-2 flex flex-wrap gap-1.5">
                 <template v-for="x in n.anhaenge" :key="x.name">

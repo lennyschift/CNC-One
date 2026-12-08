@@ -21,6 +21,12 @@ ROLLEN = [
 	("CNC Buchhaltung", "Rechnungen, Zahlungen, Mahnwesen, Eingangsrechnungen"),
 ]
 ROLLEN_IDS = [r[0] for r in ROLLEN]
+# Zusatzrechte je Benutzer (Häkchen), technisch eigene Rollen; wirken nur zusammen mit einer CNC-Rolle
+ZUSATZ = [
+	("CNC Prüfbericht", "Prüfbericht mit Original", "Prüfberichte öffnen, herunterladen, abschließen und senden – sie enthalten die Originalzeichnung des Kunden. Nur für Fertigung nötig; das Büro darf das immer."),
+]
+ZUSATZ_IDS = [z[0] for z in ZUSATZ]
+EIGENE = ROLLEN_IDS + ZUSATZ_IDS
 TABU = ("Administrator", "Guest")
 
 
@@ -31,7 +37,8 @@ def nur_chef():
 def _ui(u, rollen, sitzungen):
 	return {
 		"id": u.name, "email": u.email or u.name, "vorname": u.first_name or "", "nachname": u.last_name or "", "name": u.full_name or u.name,
-		"aktiv": bool(u.enabled), "rollen": [r for r in ROLLEN_IDS if r in rollen], "andereRollen": sorted(r for r in rollen if r not in ROLLEN_IDS and r not in ("All", "Guest", "Desk User")),
+		"aktiv": bool(u.enabled), "rollen": [r for r in ROLLEN_IDS if r in rollen], "zusatz": [r for r in ZUSATZ_IDS if r in rollen],
+		"andereRollen": sorted(r for r in rollen if r not in EIGENE and r not in ("All", "Guest", "Desk User")),
 		"letzteAnmeldung": str(u.last_login or ""), "zuletztAktiv": str(u.last_active or ""), "angelegt": str(u.creation)[:10],
 		"angemeldet": sitzungen.get(u.name, 0), "ich": u.name == frappe.session.user,
 	}
@@ -58,7 +65,7 @@ def liste():
 	for r in frappe.get_all("Has Role", filters={"parenttype": "User", "parent": ["in", [u.name for u in nutzer] or ["-"]]}, fields=["parent", "role"], limit=0):
 		rollen.setdefault(r.parent, set()).add(r.role)
 	s = _sitzungen()
-	return {"benutzer": [_ui(u, rollen.get(u.name, set()), s) for u in nutzer], "rollen": [{"id": r, "text": t} for r, t in ROLLEN]}
+	return {"benutzer": [_ui(u, rollen.get(u.name, set()), s) for u in nutzer], "rollen": [{"id": r, "text": t} for r, t in ROLLEN], "zusatzrechte": [{"id": r, "name": n, "text": t} for r, n, t in ZUSATZ]}
 
 
 def _pruefen_nicht_tabu(id):
@@ -79,7 +86,8 @@ def _bleibt_ein_chef(ohne):
 
 @frappe.whitelist(methods=["POST"])
 def speichern(daten):
-	"""Neu (ohne id) oder ändern. daten: vorname, nachname, email (nur neu), aktiv, rollen, einladen (nur neu)."""
+	"""Neu (ohne id) oder ändern. daten: vorname, nachname, email (nur neu), aktiv, rollen, zusatz (Zusatzrechte),
+	einladen (nur neu)."""
 	nur_chef()
 	if isinstance(daten, str):
 		daten = json.loads(daten)
@@ -91,6 +99,7 @@ def speichern(daten):
 	if not rollen:
 		frappe.throw(_("Bitte mindestens eine Rolle wählen – ohne Rolle kann der Benutzer CNC One nicht nutzen."))
 	aktiv = 1 if daten.get("aktiv", True) else 0
+	zusatz = [r for r in (daten.get("zusatz") or []) if r in ZUSATZ_IDS]
 
 	if not daten.get("id"):
 		email = str(daten.get("email") or "").strip().lower()
@@ -101,7 +110,7 @@ def speichern(daten):
 		u = frappe.get_doc({
 			"doctype": "User", "email": email, "first_name": vorname, "last_name": nachname, "enabled": aktiv,
 			"user_type": "System User", "send_welcome_email": 1 if daten.get("einladen", True) else 0,
-			"roles": [{"role": r} for r in rollen],
+			"roles": [{"role": r} for r in rollen + zusatz],
 		})
 		u.insert(ignore_permissions=True)
 		return _einer(u.name)
@@ -114,8 +123,8 @@ def speichern(daten):
 	if ("CNC Admin" in [r.role for r in u.roles]) and (not aktiv or "CNC Admin" not in rollen):
 		_bleibt_ein_chef(id)
 	u.first_name, u.last_name, u.enabled = vorname, nachname, aktiv
-	# nur CNC-Rollen anfassen, andere (z. B. System Manager) bleiben
-	u.set("roles", [r for r in u.roles if r.role not in ROLLEN_IDS] + [frappe._dict(role=r) for r in rollen])
+	# nur CNC-Rollen und Zusatzrechte anfassen, andere (z. B. System Manager) bleiben
+	u.set("roles", [r for r in u.roles if r.role not in EIGENE] + [frappe._dict(role=r) for r in rollen + zusatz])
 	u.save(ignore_permissions=True)
 	if not aktiv:
 		_abmelden(id)

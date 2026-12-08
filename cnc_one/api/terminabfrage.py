@@ -451,7 +451,7 @@ def senden(id, an, cc="", betreff="", text="", zeilen=None, uebernehmen=1):
 		with open(f.get_full_path(), "rb") as fh:
 			html_teil.add_related(fh.read(), maintype=haupt, subtype=unter, cid=cid, filename=f.file_name)
 
-	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Mail Anfrage", d.name))
 	hinweis = mail.gesendet_ablegen(s, msg)
 	d.reload()
 	d.append("nachrichten", {

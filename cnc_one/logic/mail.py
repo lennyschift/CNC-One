@@ -465,8 +465,11 @@ def laden(m, uid):
 	return None
 
 
-def smtp_senden(s, msg, empfaenger):
-	"""Verschickt die Mail über den SMTP-Server des Postfachs."""
+def smtp_senden(s, msg, empfaenger, bezug=None):
+	"""Verschickt die Mail über den SMTP-Server des Postfachs und legt den Eintrag im Versandprotokoll an (Antwort des
+	Servers, abgelehnte Empfänger). `bezug` = (Doctype, Name) des Belegs, zu dem die Mail gehört."""
+	from cnc_one.logic import versand
+
 	if not (s.smtp_server and s.benutzer):
 		frappe.throw(_("Bitte zuerst den SMTP-Server und den Benutzer des Postfachs eintragen."))
 	passwort = s.get_password("passwort", raise_exception=False)
@@ -479,18 +482,35 @@ def smtp_senden(s, msg, empfaenger):
 		k = smtplib.SMTP(s.smtp_server, port, timeout=30)
 		if s.verschluesselung == "STARTTLS":
 			k.starttls(context=_ssl())
+	antwort = {}
 	try:
 		k.login(s.benutzer, passwort)
-		k.send_message(msg, from_addr=s.benutzer, to_addrs=empfaenger)
+		# smtplib gibt die Antwort auf DATA („250 OK queued as …“) nicht zurück: mitschreiben
+		daten = getattr(k, "data", None)
+		if daten:
+			def _data(m):
+				antwort["r"] = daten(m)
+				return antwort["r"]
+
+			k.data = _data
+		abgelehnt = k.send_message(msg, from_addr=s.benutzer, to_addrs=empfaenger)
 	finally:
 		try:
 			k.quit()
 		except Exception:
 			pass
+	versand.merken(msg, empfaenger, antwort.get("r"), abgelehnt if isinstance(abgelehnt, dict) else None, bezug)
 
 
 def gesendet_ablegen(s, msg):
-	"""Legt eine Kopie in den Gesendet-Ordner (gelesen). Liefert "" oder einen Hinweis; verschickt ist die Mail so oder so."""
+	"""Legt eine Kopie in den Gesendet-Ordner (gelesen). Liefert "" oder einen Hinweis; verschickt ist die Mail so oder so.
+	Das Ergebnis steht auch im Versandprotokoll, dazu im Hinweis die Empfänger, die der Server abgelehnt hat."""
+	from cnc_one.logic import versand
+
+	return versand.kopie_merken(msg, s.gesendet_ordner or "Sent", _kopie_ablegen(s, msg))
+
+
+def _kopie_ablegen(s, msg):
 	ordner = s.gesendet_ordner or "Sent"
 	try:
 		m = imap_verbinden(s)
@@ -514,6 +534,8 @@ def abholen(s=None):
 	"""Holt neue Anfragen. Liefert die Anzahl der neu angelegten Anfragen und Antworten im Verlauf."""
 	from frappe.utils.synchronization import filelock
 
+	from cnc_one.logic import versand
+
 	s = s or einstellungen()
 	woerter = stichwoerter(s)
 	if not woerter and not s.bekannte_absender:
@@ -536,14 +558,20 @@ def abholen(s=None):
 				for uid, kopf in kopfzeilen(m, [u for u in alle if u not in kandidaten]).items():
 					if ist_bekannt(kopf[1], adressen, domains):
 						kandidaten[uid] = kopf
-			bekannt = set(frappe.get_all("Mail Nachricht", filters={"message_id": ["in", [mid for mid, _v in kandidaten.values() if mid] or [""]]}, pluck="message_id"))
+			# Rückläufer zu Mails, die wir gesendet haben (Unzustellbar …), werden zugeordnet und nicht als Anfrage angelegt
+			if versand.offen():
+				ab_r = max(d for d in (getdate(add_days(s.letzter_abruf, -3)) if s.letzter_abruf else None, getdate(add_days(now_datetime(), -versand.TAGE_RUECKLAEUFER))) if d)
+				kandidaten.update(kopfzeilen(m, [u for u in versand.suchen(m, ab_r) if u not in kandidaten]))
+			mids = [mid for mid, _v in kandidaten.values() if mid] or [""]
+			bekannt = set(frappe.get_all("Mail Nachricht", filters={"message_id": ["in", mids]}, pluck="message_id"))
+			bekannt |= set(frappe.get_all("Mail Versand", filters={"rueckmeldung_id": ["in", mids]}, pluck="rueckmeldung_id"))
 			eigene = (s.benutzer or "").lower()
 			gesperrt = gesperrte_absender(s)
 			for uid, (mid, von) in kandidaten.items():
 				if (mid and mid in bekannt) or von == eigene or absender_gesperrt(von, gesperrt):
 					continue
 				roh = laden(m, uid)
-				if roh and verarbeiten(roh):
+				if roh and not versand.rueckmeldung(roh) and verarbeiten(roh):
 					neu += 1
 				frappe.db.commit()
 		finally:

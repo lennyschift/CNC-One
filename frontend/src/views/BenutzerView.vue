@@ -11,6 +11,7 @@ const ui = useUi();
 const istChef = computed(() => (ich()?.rollen ?? []).some((r) => ['CNC Admin', 'System Manager'].includes(r)));
 const liste = ref([]);
 const rollen = ref([]);
+const zusatzrechte = ref([]); // Zusatzrechte je Benutzer, z. B. Prüfbericht mit Original
 const suche = ref('');
 const gesperrteZeigen = ref(true);
 const laedt = ref(false);
@@ -23,6 +24,7 @@ async function laden() {
     const r = await call('cnc_one.api.benutzer.liste');
     liste.value = r.benutzer;
     rollen.value = r.rollen;
+    zusatzrechte.value = r.zusatzrechte ?? [];
   } catch (e) {
     ui.toast(e.message, 'warn');
   } finally {
@@ -43,8 +45,14 @@ function zeit(iso) {
   return `${datumMitKw(iso.slice(0, 10))}, ${iso.slice(11, 16)}`;
 }
 
-function neu() { bearbeiten.value = { id: '', vorname: '', nachname: '', email: '', aktiv: true, rollen: ['CNC Vertrieb'], einladen: true }; }
+function neu() { bearbeiten.value = { id: '', vorname: '', nachname: '', email: '', aktiv: true, rollen: ['CNC Vertrieb'], zusatz: [], einladen: true }; }
 function aendern(u) { bearbeiten.value = JSON.parse(JSON.stringify(u)); }
+function zusatzUm(r) {
+  const l = bearbeiten.value.zusatz ?? [];
+  bearbeiten.value.zusatz = l.includes(r) ? l.filter((x) => x !== r) : [...l, r];
+}
+const zusatzName = (id) => zusatzrechte.value.find((z) => z.id === id)?.name ?? id;
+const nurFertigung = (u) => !u.rollen.some((r) => ['CNC Admin', 'CNC Vertrieb', 'CNC Buchhaltung'].includes(r));
 function rolleUm(r) {
   const l = bearbeiten.value.rollen;
   bearbeiten.value.rollen = l.includes(r) ? l.filter((x) => x !== r) : [...l, r];
@@ -105,6 +113,7 @@ async function loeschen(u) {
             <div class="mt-1 flex flex-wrap gap-1">
               <span v-for="r in u.rollen" :key="r" class="rounded-md px-1.5 py-0.5 text-[11px] font-medium" :class="ROLLE_FARBE[r]">{{ kurz(r) }}</span>
               <span v-if="!u.rollen.length" class="text-[11px] text-warn">keine CNC-Rolle – kann CNC One nicht nutzen</span>
+              <span v-for="z in u.zusatz ?? []" :key="z" class="rounded-md border border-ok/40 px-1.5 py-0.5 text-[11px] text-ok" title="Zusatzrecht">+ {{ zusatzName(z) }}</span>
               <span v-for="r in u.andereRollen" :key="r" class="rounded-md border border-line px-1.5 py-0.5 text-[11px] text-mute" title="Rolle aus Frappe, wird hier nicht geändert">{{ r }}</span>
             </div>
           </div>
@@ -143,6 +152,14 @@ async function loeschen(u) {
             <label v-for="r in rollen" :key="r.id" class="flex cursor-pointer items-start gap-3 rounded-xl px-2 py-2 hover:bg-surface2">
               <input type="checkbox" class="mt-0.5 h-4 w-4 accent-[var(--accent)]" :checked="bearbeiten.rollen.includes(r.id)" @change="rolleUm(r.id)" />
               <span><span class="block text-sm font-medium">{{ kurz(r.id) }}</span><span class="block text-xs text-mute">{{ r.text }}</span></span>
+            </label>
+          </div>
+          <div v-if="zusatzrechte.length" class="mt-4">
+            <div class="label mb-1.5 flex items-center gap-1.5"><ShieldCheck :size="13" /> Zusatzrechte</div>
+            <label v-for="z in zusatzrechte" :key="z.id" class="flex cursor-pointer items-start gap-3 rounded-xl px-2 py-2 hover:bg-surface2">
+              <input type="checkbox" class="mt-0.5 h-4 w-4 accent-[var(--accent)]" :checked="(bearbeiten.zusatz ?? []).includes(z.id)" @change="zusatzUm(z.id)" />
+              <span><span class="block text-sm font-medium">{{ z.name }}</span><span class="block text-xs text-mute">{{ z.text }}</span>
+                <span v-if="!nurFertigung(bearbeiten)" class="mt-0.5 block text-[11px] text-ok">Mit einer Büro-Rolle ist das ohnehin erlaubt.</span></span>
             </label>
           </div>
           <label v-if="!bearbeiten.id" class="mt-3 flex cursor-pointer items-center gap-2 text-sm"><input v-model="bearbeiten.einladen" type="checkbox" class="accent-[var(--accent)]" /> Einladung per Mail schicken (Benutzer setzt sein Passwort selbst)</label>

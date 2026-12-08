@@ -149,7 +149,7 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <label class="block"><span class="label mb-1 block">Nur Mails ab</span><DatumFeld v-model="e.abholenAb" /></label>
           <div class="grid grid-cols-2 gap-3">
             <label class="block"><span class="label mb-1 block">Ordner</span><input v-model="e.postfachOrdner" class="field" /></label>
-            <label class="block"><span class="label mb-1 block">Ordner für Gesendetes</span><input v-model="e.gesendetOrdner" class="field" /></label>
+            <label class="block"><span class="label mb-1 block">Ordner für Gesendetes</span><input v-model="e.gesendetOrdner" class="field" /><span class="mt-1 block text-[11px] text-mute">Genau so wie im Postfach, z. B. „Gesendete Objekte“ oder „Sent“. Ob die Kopie ankam, steht im <RouterLink to="/versand" class="text-accent hover:underline">Versandprotokoll</RouterLink>.</span></label>
           </div>
         </div>
         <p class="mt-2 text-xs text-mute">Groß- und Kleinschreibung ist egal, „Anfrage“ findet auch „Preisanfrage“. Antworten des Kunden im selben Verlauf kommen zur bestehenden Anfrage.</p>

@@ -18,6 +18,7 @@ import { useFirma } from '../stores/firma.js';
 import { benutzer } from '../data/repo.js';
 import { eur } from '../lib/format.js';
 import DatumFeld from '../components/DatumFeld.vue';
+import VersandBeleg from '../components/VersandBeleg.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -152,6 +153,7 @@ function zeigePdf() {
           <template v-if="mitNummer">
             <button class="btn w-full justify-center" :class="r.gesendetAm ? '' : 'btn-primary'" @click="mailOffen = true"><Send :size="16" /> {{ r.gesendetAm ? 'Erneut per Mail senden' : 'Per Mail senden' }}</button>
             <p v-if="r.gesendetAm" class="flex items-start gap-1.5 text-xs text-mute"><MailCheck :size="14" class="mt-0.5 shrink-0 text-ok" /> Gesendet am {{ zeitpunkt(r.gesendetAm) }} an {{ r.gesendetAn }}</p>
+            <VersandBeleg v-if="r.gesendetAm" typ="Rechnung" :name="r.id" :stand="r.gesendetAm" />
             <p v-else class="flex items-start gap-1.5 text-xs text-warn"><TriangleAlert :size="14" class="mt-0.5 shrink-0" /> Noch nicht per Mail verschickt.</p>
           </template>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>

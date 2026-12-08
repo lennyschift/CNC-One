@@ -10,3 +10,11 @@ class ArchivFile(File):
 		archiv.loeschen_pruefen(self)
 		super().on_trash()
 		archiv.datei_protokollieren("Gelöscht", self)
+
+	def is_downloadable(self):
+		"""Originalzeichnungen und Kundendokumente nur fürs Büro, Prüfberichte nur mit Zusatzrecht (logic/zeichnungsschutz.py); sonst wie Frappe."""
+		from cnc_one.logic import zeichnungsschutz
+
+		if zeichnungsschutz.gesperrt(self):
+			return False
+		return super().is_downloadable()

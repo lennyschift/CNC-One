@@ -216,8 +216,11 @@ def export_zip(suche="", art="", kunde="", von="", bis=""):
 
 @frappe.whitelist(methods=["GET"])
 def export(suche="", art="", kunde="", von="", bis=""):
-	"""ZIP der gefilterten Dokumente herunterladen (im Protokoll vermerkt)."""
+	"""ZIP der gefilterten Dokumente herunterladen (im Protokoll vermerkt). Nur fürs Büro (Kundendokumente)."""
 	nur_cnc()
+	from cnc_one.logic import zeichnungsschutz
+
+	zeichnungsschutz.nur_buero()
 	_abgleich_wenn_alt()
 	name, inhalt, anzahl = export_zip(suche, art, kunde, von, bis)
 	filter_text = json.dumps({k: v for k, v in {"suche": suche, "art": art, "kunde": kunde, "von": von, "bis": bis}.items() if v}, ensure_ascii=False)

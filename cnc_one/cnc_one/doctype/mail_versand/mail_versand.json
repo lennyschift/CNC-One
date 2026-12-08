@@ -1,0 +1,175 @@
+{
+ "actions": [],
+ "creation": "2026-12-08 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "datum",
+  "benutzer",
+  "status",
+  "betreff",
+  "empfaenger",
+  "message_id",
+  "server_antwort",
+  "abgelehnt",
+  "kopie_ordner",
+  "kopie_ok",
+  "kopie_hinweis",
+  "bezug_doctype",
+  "bezug_name",
+  "rueckmeldung_datum",
+  "rueckmeldung_id",
+  "rueckmeldung_betreff",
+  "rueckmeldung"
+ ],
+ "fields": [
+  {
+   "fieldname": "datum",
+   "fieldtype": "Datetime",
+   "label": "Gesendet",
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "benutzer",
+   "fieldtype": "Link",
+   "label": "Benutzer",
+   "options": "User"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "options": "Angenommen\nZugestellt\nTeilweise abgelehnt\nVerzögert\nNicht zugestellt",
+   "in_list_view": 1,
+   "in_standard_filter": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "betreff",
+   "fieldtype": "Data",
+   "label": "Betreff",
+   "in_list_view": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "empfaenger",
+   "fieldtype": "Small Text",
+   "label": "Empfänger",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "message_id",
+   "fieldtype": "Data",
+   "label": "Message-ID",
+   "search_index": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "server_antwort",
+   "fieldtype": "Small Text",
+   "label": "Antwort des Servers",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "abgelehnt",
+   "fieldtype": "Small Text",
+   "label": "Abgelehnte Empfänger (JSON)",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "kopie_ordner",
+   "fieldtype": "Data",
+   "label": "Gesendet-Ordner"
+  },
+  {
+   "fieldname": "kopie_ok",
+   "fieldtype": "Check",
+   "label": "Kopie abgelegt"
+  },
+  {
+   "fieldname": "kopie_hinweis",
+   "fieldtype": "Small Text",
+   "label": "Hinweis zur Kopie",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "bezug_doctype",
+   "fieldtype": "Data",
+   "label": "Bezug (Art)",
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "bezug_name",
+   "fieldtype": "Data",
+   "label": "Bezug",
+   "in_standard_filter": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "rueckmeldung_datum",
+   "fieldtype": "Datetime",
+   "label": "Rückläufer am"
+  },
+  {
+   "fieldname": "rueckmeldung_id",
+   "fieldtype": "Data",
+   "label": "Message-ID des Rückläufers",
+   "search_index": 1,
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "rueckmeldung_betreff",
+   "fieldtype": "Data",
+   "label": "Betreff des Rückläufers",
+   "ignore_xss_filter": 1
+  },
+  {
+   "fieldname": "rueckmeldung",
+   "fieldtype": "Small Text",
+   "label": "Betroffene Empfänger (JSON)",
+   "ignore_xss_filter": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-08 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Mail Versand",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "CNC Admin",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "read": 1,
+   "report": 1,
+   "export": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "MV-.########",
+ "naming_rule": "Expression (old style)",
+ "track_changes": 0,
+ "allow_rename": 0,
+ "icon": "send",
+ "search_fields": "betreff,empfaenger,bezug_name",
+ "title_field": "betreff"
+}

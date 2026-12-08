@@ -193,7 +193,8 @@ watch(() => route.params.id, laden);
       <span class="rounded-full px-3 py-1 text-sm font-semibold" :class="BADGE[offen ? ergebnis : ERG[lauf.ergebnis]]">{{ offen ? STATUS_TEXT[ergebnis] : lauf.ergebnis }}<template v-if="offen && fehlend"> · {{ fehlend }} fehlen</template></span>
       <span v-if="!offen" class="inline-flex items-center gap-1.5 rounded-full bg-surface2 px-3 py-1 text-sm text-mute"><Lock :size="13" /> {{ lauf.status }} {{ lauf.abgeschlossenAm.slice(0, 10) }}</span>
       <button v-if="offen && lauf.planStatus !== 'Freigegeben'" class="btn" disabled title="Der Prüfplan wurde geändert"><AlertTriangle :size="15" class="text-warn" /> Plan nicht freigegeben</button>
-      <button v-if="offen" class="btn btn-primary" :disabled="!!arbeitet" @click="abschliessen"><Check :size="15" /> Abschließen</button>
+      <button v-if="offen && lauf.berichtErlaubt !== false" class="btn btn-primary" :disabled="!!arbeitet" @click="abschliessen"><Check :size="15" /> Abschließen</button>
+      <span v-else-if="offen" class="inline-flex items-center gap-1.5 rounded-full bg-surface2 px-3 py-1 text-xs text-mute" title="Der Prüfbericht enthält die Originalzeichnung des Kunden. Das Recht „Prüfbericht mit Original“ vergibt der Chef in der Benutzerverwaltung."><Lock :size="13" /> Abschließen und Bericht: Büro bzw. Recht „Prüfbericht mit Original“</span>
     </div>
 
     <!-- Angaben und Ausgaben -->
@@ -206,12 +207,14 @@ watch(() => route.params.id, laden);
       <Toggle :model-value="lauf.stichprobe" klein label="Stichprobe" :disabled="!offen" @update:model-value="(v) => offen && kopf('stichprobe', v)" />
       <label class="block min-w-[220px] flex-1"><span class="label mb-1 block">Bemerkung (steht im Bericht)</span><input :value="lauf.bemerkung" class="field" maxlength="2000" :readonly="!offen" @change="kopf('bemerkung', $event.target.value)" /></label>
       <div class="flex flex-wrap gap-1.5">
+        <template v-if="lauf.berichtErlaubt !== false">
         <button class="btn !px-2.5" :disabled="!!arbeitet" title="Prüfbericht ansehen" @click="ausgabe('pdf', true)"><FileText :size="15" /> Bericht</button>
         <button class="btn !px-2.5" :disabled="!!arbeitet" title="Zeichnung mit Balloons (PDF)" @click="ausgabe('zeichnung')"><FileDown :size="15" /></button>
+        </template>
         <button class="btn !px-2.5" :disabled="!!arbeitet" title="Messwerte als Excel" @click="ausgabe('xlsx')"><FileSpreadsheet :size="15" /></button>
         <button class="btn !px-2.5" :disabled="!!arbeitet" title="Messwerte als CSV (Semikolon, Dezimalkomma)" @click="ausgabe('csv')"><Sheet :size="15" /></button>
-        <button class="btn !px-2.5" :disabled="!!arbeitet" title="Alles als ZIP (Bericht, Zeichnung, Excel, CSV)" @click="ausgabe('zip')"><Archive :size="15" /></button>
-        <button v-if="!offen" class="btn !px-2.5" title="Prüfbericht per Mail schicken" @click="mailOffen = true"><Mail :size="15" /> Mail</button>
+        <button v-if="lauf.berichtErlaubt !== false" class="btn !px-2.5" :disabled="!!arbeitet" title="Alles als ZIP (Bericht, Zeichnung, Excel, CSV)" @click="ausgabe('zip')"><Archive :size="15" /></button>
+        <button v-if="!offen && lauf.berichtErlaubt !== false" class="btn !px-2.5" title="Prüfbericht per Mail schicken" @click="mailOffen = true"><Mail :size="15" /> Mail</button>
         <button v-if="lauf.status === 'Abgeschlossen'" class="btn !px-2.5" title="Neue Fassung zum Ändern" @click="neueFassung"><CopyPlus :size="15" /> Neue Fassung</button>
         <button v-if="offen" class="btn !px-2.5 hover:text-accent" title="Prüflauf löschen" @click="loeschen"><Trash2 :size="15" /></button>
         <Loader v-if="arbeitet" :size="16" class="self-center animate-spin text-mute" />

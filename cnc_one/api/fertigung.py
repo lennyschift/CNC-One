@@ -64,7 +64,7 @@ def fb_ui(d):
 		"kundeName": d.kunde_name or "",
 		"teil": {
 			"name": d.bezeichnung or "", "teilenummer": d.teilenummer or "", "zeichnungsnr": d.zeichnungsnr or "",
-			"material": d.material or "", "bauteilId": d.bauteil or "", **bauteil_api.dateien_fuer(d.bauteil, d.revision),
+			"material": d.material or "", "bauteilId": d.bauteil or "", **_dateien(d),
 			"vorschaubild": bauteil_api.bild(d.bauteil, d.revision) or bauteil_api.bild_zur_auftragsposition(d.auftrag, d.auftragsposition_key),
 		},
 		"menge": d.menge,
@@ -88,6 +88,15 @@ def fb_ui(d):
 		"checkliste": _checkliste(d),
 		"checklisteTrotzdem": d.checkliste_trotzdem or "",
 	}
+
+
+def _dateien(d):
+	"""Zeichnung, Modell, Bild des Bauteils; die Zeichnung für die Fertigung nur als freigegebene Fassung ohne
+	Kundendaten (logic/zeichnungsschutz.py). `hatZeichnung`: es gibt eine (auch wenn sie noch nicht geschwärzt ist)."""
+	from cnc_one.logic import zeichnungsschutz
+
+	x = bauteil_api.dateien_fuer(d.bauteil, d.revision)
+	return {**x, "hatZeichnung": bool(x["zeichnung"]), "zeichnung": zeichnungsschutz.fuer_benutzer(x["zeichnung"])}
 
 
 def _serien_bestellung(d):

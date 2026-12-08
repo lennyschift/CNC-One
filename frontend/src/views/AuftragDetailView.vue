@@ -4,6 +4,7 @@ import { useRoute } from 'vue-router';
 import { Plus, ArrowLeft, MapPin, UserRound, Hash, CalendarDays, Factory, Truck, Receipt, FileText, Calculator, Send, FileCheck2, FileUp, ShoppingCart, PencilLine, History, AlertTriangle, Pencil, Check, X } from '@lucide/vue';
 import AuftragAendernDialog from '../components/AuftragAendernDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
+import VersandBeleg from '../components/VersandBeleg.vue';
 import { useRouter } from 'vue-router';
 import LieferscheinDialog from '../components/LieferscheinDialog.vue';
 import RechnungDialog from '../components/RechnungDialog.vue';
@@ -108,6 +109,7 @@ const bestellungDialog = ref(false);
             <button v-if="auftrag.status !== 'Storniert'" class="btn" :class="auftrag.ab?.gesendetAm && !abOffen ? '' : 'btn-primary'" @click="abDialog = true"><Send :size="15" /> {{ abOffen ? `AB Änderung ${auftrag.aenderungNr} senden` : auftrag.ab?.gesendetAm ? 'AB erneut senden' : 'AB per Mail senden' }}</button>
             <span v-if="abOffen" class="inline-flex items-center gap-1 text-xs text-warn"><AlertTriangle :size="13" /> Änderung {{ auftrag.aenderungNr }} ist noch nicht bestätigt</span>
             <span v-else-if="auftrag.ab?.gesendetAm" class="text-xs text-ok">gesendet am {{ zeitpunkt(auftrag.ab.gesendetAm) }} an {{ auftrag.ab.gesendetAn }}</span>
+            <VersandBeleg v-if="auftrag.ab?.gesendetAm" typ="Auftrag" :name="auftrag.id" :stand="auftrag.ab.gesendetAm" />
             <span v-else class="text-xs text-mute">noch nicht bestätigt</span>
             <button v-if="auftrag.status !== 'Storniert'" class="btn" title="Menge, Preis, Liefertermin oder Kosten ändern, Positionen streichen oder dazunehmen (Nachverhandlung)" @click="aendernDialog = true"><PencilLine :size="15" /> Auftrag ändern</button>
           </div>

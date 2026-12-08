@@ -12,6 +12,8 @@ import json
 import zipfile
 
 import frappe
+
+from cnc_one.logic import zeichnungsschutz
 from frappe import _
 from frappe.utils import getdate
 
@@ -288,6 +290,8 @@ def ausgabe(id, art):
 	d = _lauf(id)
 	if art not in ARTEN:
 		frappe.throw(_("Unbekannte Ausgabe {0}.").format(art))
+	if art in ("pdf", "zeichnung", "zip"):  # enthalten die Originalzeichnung; Messwerte (Excel/CSV) gehen immer
+		zeichnungsschutz.pruefbericht_pruefen()
 	name, inhalt = erzeugen(d, art)
 	return {"name": name, "typ": ARTEN[art][0], "inhalt": base64.b64encode(inhalt).decode()}
 
@@ -300,7 +304,11 @@ def plan_zeichnung(id):
 
 	p = frappe.get_doc("Pruefplan", id)
 	p.check_permission("read")
-	inhalt = zeichnung_markiert(p.zeichnung, [merkmal_ui(r) for r in p.merkmale], _stil(p.stil))
+	# ohne Recht auf das Original: die Ballons auf der freigegebenen Fassung ohne Kundendaten (gleiche Seitengröße)
+	url = p.zeichnung if zeichnungsschutz.darf_pruefbericht() else zeichnungsschutz.fuer_benutzer(p.zeichnung)
+	if not url:
+		frappe.throw(_("Die Zeichnung ist noch nicht geschwärzt und freigegeben; ohne Kundendaten gibt es sie noch nicht."))
+	inhalt = zeichnung_markiert(url, [merkmal_ui(r) for r in p.merkmale], _stil(p.stil))
 	teil = "".join(c if c.isalnum() or c in "-_." else "_" for c in (p.teilenummer or "Teil"))
 	return {"name": f"Pruefplan_{teil}_{p.name}.pdf", "typ": "application/pdf", "inhalt": base64.b64encode(inhalt).decode()}
 
@@ -336,6 +344,7 @@ def mail_vorschlag(id):
 @frappe.whitelist(methods=["POST"])
 def mail_senden(id, an, cc="", betreff="", text="", anhaenge=None):
 	"""Schickt den Prüfbericht (und auf Wunsch Zeichnung, Excel, CSV) über das Postfach; Kopie in „Gesendet“."""
+	zeichnungsschutz.pruefbericht_pruefen()
 	from email.message import EmailMessage
 	from email.utils import formataddr, formatdate, make_msgid
 
@@ -373,7 +382,7 @@ def mail_senden(id, an, cc="", betreff="", text="", anhaenge=None):
 		name, inhalt = erzeugen(d, art)
 		haupt, unter = ARTEN[art][0].split("/", 1)
 		msg.add_attachment(inhalt, maintype=haupt, subtype=unter, filename=name)
-	mail.smtp_senden(s, msg, an_liste + cc_liste)
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Prueflauf", d.name))
 	hinweis = mail.gesendet_ablegen(s, msg)
 	d.add_comment("Info", _("Prüfbericht per Mail an {0} geschickt.").format(msg["To"]))
 	return {"ok": True, "hinweis": hinweis}
