@@ -5,7 +5,7 @@
 import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward, FileImage } from '@lucide/vue';
+import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward, FileImage, Loader } from '@lucide/vue';
 import MailAntwortDialog from '../components/MailAntwortDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import { repo } from '../data/repo.js';
@@ -18,6 +18,7 @@ import VersandStatus from '../components/VersandStatus.vue';
 import BelegLink from '../components/BelegLink.vue';
 import UebernahmeDialog from '../components/UebernahmeDialog.vue';
 import { useMail } from '../stores/mail.js';
+import { useUi } from '../stores/ui.js';
 import { useAnfragen } from '../stores/anfragen.js';
 import { benutzer } from '../data/repo.js';
 import { zahl } from '../lib/format.js';
@@ -234,12 +235,34 @@ const bestellung = ref(null);
 async function bestellungOeffnen(a) {
   try {
     const blob = await (await fetch(a.url, { credentials: 'same-origin' })).blob();
-    bestellung.value = new File([blob], a.name, { type: 'application/pdf' });
+    bestellung.value = new window.File([blob], a.name, { type: 'application/pdf' });
   } catch (e) { mail.ui?.toast?.(e.message, 'warn'); }
+}
+// Wiederholbestellung ohne Angebot, gleich welcher Art die Mail ist: alle Anhänge (Bestell-PDF, Zeichnungen, Modelle, aus
+// ZIP ausgepackt) gehen in den Bestell-Import. Er sucht je Position das Bauteil, frühere Angebote und Aufträge und bringt
+// Arbeitsplan, Rohmaterial und Preis von dort mit.
+const bestellDateien = computed(() => {
+  const gesehen = new Set();
+  return (d.value?.nachrichten ?? []).filter((n) => n.richtung === 'Eingang').flatMap((n) => n.anhaenge ?? [])
+    .filter((a) => /\.(pdf|stp|step)$/i.test(a.name) && !gesehen.has(`${a.name}|${a.groesse}`) && gesehen.add(`${a.name}|${a.groesse}`));
+});
+const bestellungAlle = ref(null);
+const laedtBestellung = ref(false);
+async function alsBestellung() {
+  if (laedtBestellung.value) return;
+  laedtBestellung.value = true;
+  try {
+    bestellungAlle.value = await Promise.all(bestellDateien.value.map(async (a) => {
+      const blob = await (await fetch(a.url, { credentials: 'same-origin' })).blob();
+      return new window.File([blob], a.name, { type: /\.pdf$/i.test(a.name) ? 'application/pdf' : 'application/octet-stream' });
+    }));
+  } catch (e) { useUi().toast(`Anhänge ließen sich nicht laden: ${e.message}`, 'warn'); } finally { laedtBestellung.value = false; }
 }
 async function bestellungFertig(rec) {
   const auftragId = rec?.id ?? rec?.auftrag?.id ?? '';
   bestellung.value = null;
+  bestellungAlle.value = null;
+  if (auftragId && d.value.kategorie !== 'Bestellung') await mail.kategorieSetzen(d.value.id, 'Bestellung');
   await mail.erledigt(d.value.id, 1, auftragId);
   if (auftragId) router.push(`/auftraege/${auftragId}`);
 }
@@ -410,6 +433,7 @@ const kurzZeit = (iso) => {
       <div v-else-if="d" class="space-y-4">
         <UebernahmeDialog v-if="tabelleOffen" :anfrage="d" @schliessen="tabelleOffen = false" @uebernehmen="uebernehmen" />
         <BestellungDialog v-if="bestellung" :datei="bestellung" :kunde-id="d.kundeId" @schliessen="bestellung = null" @fertig="bestellungFertig" />
+        <BestellungDialog v-if="bestellungAlle" :dateien="bestellungAlle" :kunde-id="d.kundeId" @schliessen="bestellungAlle = null" @fertig="bestellungFertig" />
         <section class="card p-5">
           <RouterLink to="/posteingang" class="mb-2 inline-block text-xs text-mute hover:text-ink lg:hidden">← Alle Anfragen</RouterLink>
           <div class="flex flex-wrap items-start gap-3">
@@ -428,6 +452,10 @@ const kurzZeit = (iso) => {
             <button v-if="d.kundeId && (d.kategorie || 'Anfrage') === 'Anfrage'" class="btn btn-primary !py-1.5 text-sm" :disabled="uebernimmt" @click="inWorkbench">
               <template v-if="d.angebotId"><ArrowRight :size="15" /> Angebot {{ d.angebotId }} öffnen</template>
               <template v-else><Calculator :size="15" /> {{ uebernimmt ? 'Wird übernommen …' : 'In Workbench übernehmen' }}</template>
+            </button>
+            <button v-if="d.kundeId && istKunde && !d.auftragId && bestellDateien.some((a) => /\.pdf$/i.test(a.name))" class="btn !py-1.5 text-sm" :class="d.kategorie === 'Bestellung' ? 'btn-primary' : ''" :disabled="laedtBestellung"
+              :title="`Bestellung des Kunden aus dieser Mail einlesen (${bestellDateien.length} Anhänge: Bestellung, Zeichnungen, Modelle). Wiederholteile bringen Arbeitsplan, Rohmaterial und Preis aus früheren Aufträgen und Angeboten mit; daraus wird direkt der Auftrag.`" @click="alsBestellung">
+              <Loader v-if="laedtBestellung" :size="15" class="animate-spin" /><ShoppingCart v-else :size="15" /> Bestellung → Auftrag
             </button>
             <button class="btn !py-1.5 text-sm" title="Normale Mail im Verlauf schreiben (Rückfrage usw.)" @click="antwort = { nachricht: '', modus: 'antworten' }"><Reply :size="15" /> Antworten</button>
             <RouterLink v-if="d.kategorie === 'Liefertermine'" :to="`/liefertermine/${d.id}`" class="btn btn-primary !py-1.5 text-sm" title="Liste mit unseren Aufträgen abgleichen, Liefermengen und Termine eintragen und als Antwort schicken"><CalendarClock :size="15" /> {{ d.status === 'Beantwortet' ? 'Liefertermine ansehen' : 'Liefertermine beantworten' }}</RouterLink>

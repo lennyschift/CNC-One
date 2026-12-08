@@ -11,6 +11,8 @@ import { mitZip } from '../lib/zipUi.js';
 import { ref, computed, watch, onBeforeUnmount, defineAsyncComponent } from 'vue';
 import { X, FileUp, AlertTriangle, CheckCircle2, CircleHelp, ShoppingCart, Link2, Columns3, Save, Plus, Trash2, Hash, FileText, Box, ScanText, Loader } from '@lucide/vue';
 import PartImage from './PartImage.vue';
+import ParallelHinweis from './ParallelHinweis.vue';
+import { laufendeTeile, anderswo } from '../lib/parallel.js';
 import BestellnrFeld from './BestellnrFeld.vue';
 import NumField from './NumField.vue';
 import SerienFeld from './SerienFeld.vue';
@@ -30,6 +32,7 @@ const props = defineProps({
   auftrag: { type: Object, default: null }, // Bestellung an diesen Auftrag koppeln
   kundeId: { type: String, default: '' },
   datei: { type: Object, default: null }, // schon gewählte Datei (z. B. per Drag & Drop)
+  dateien: { type: Array, default: () => [] }, // mehrere Dateien auf einmal (z. B. alle Anhänge einer Mail): erst sammeln
 });
 const emit = defineEmits(['schliessen', 'fertig']);
 const DrawingViewer = defineAsyncComponent(() => import('./DrawingViewer.vue'));
@@ -47,6 +50,9 @@ const zeilen = ref([]);
 const text = ref('');
 const pos = ref([]); // Positionen mit Abgleich vom Server und der Auswahl hier
 const vorhanden = ref([]);
+// Läuft das Bauteil schon in einem offenen Auftrag (z. B. frühere Bestellung desselben Kunden)? Dann zusammen fertigen.
+const laufend = computed(() => laufendeTeile(b.auftraege));
+const laeuftSchon = (p) => (p.bauteil?.id ? anderswo(laufend.value, p.bauteil.id, props.auftrag?.id ?? '') : []);
 const toleranz = ref(0.5);
 const spaltenOffen = ref(false);
 const arbeitet = ref(false);
@@ -145,6 +151,10 @@ async function dateiGewaehlt(f) {
   }
 }
 if (props.datei) { sammlung.value.push({ file: props.datei, art: 'Zeichnung' }); bestellWahl.value = 0; dateiGewaehlt(props.datei); }
+// Anhänge einer Mail: gesammelt wie von Hand abgelegt; ist nur ein PDF dabei, wird es gleich gelesen
+else if (props.dateien.length) {
+  dazu(props.dateien).then(() => { if (pdfsGesammelt.value === 1 && bestellWahl.value >= 0) einlesen(); });
+}
 
 function neuePosition(p) {
   return {
@@ -487,6 +497,7 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                       <span>Bestellung: {{ p.menge }} × {{ eur(p.preis) }} = {{ eur(abgleichVon(p).bestellt) }}</span>
                     </div>
                   </div>
+                  <ParallelHinweis :stellen="laeuftSchon(p)" text="Läuft gerade schon in" />
                   <p v-if="!auftrag && p.letzterAuftrag" class="text-xs text-mute">Zuletzt bestellt in <RouterLink :to="`/auftraege/${p.letzterAuftrag.auftrag}`" class="text-accent hover:underline" @click="emit('schliessen')">{{ p.letzterAuftrag.auftrag }}</RouterLink>: {{ p.letzterAuftrag.menge }} Stk zu {{ eur(p.letzterAuftrag.jeStueck) }} je Stück ({{ de(p.letzterAuftrag.datum) }})</p>
 
                   <div class="flex flex-wrap items-end gap-4">

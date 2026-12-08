@@ -75,10 +75,39 @@ def angebot_ui(d):
 		],
 		"netto": d.netto or 0,
 		"entwurfId": "",
+		"bestellungen": bestellungen_zu(d.name),
+		"nachgefasst": _iso(d.get("nachgefasst_am")),
+		"nachfassAnzahl": d.get("nachfass_anzahl") or 0,
+		"nachfassFaellig": nachfassen_faellig(d),
 		# eine Überarbeitung gehört zur Mail-Anfrage des ursprünglichen Angebots
 		"mailAnfrage": mail_api.zu_angebot(d.name) or (mail_api.zu_angebot(d.ursprung) if d.ursprung else None),
 		**fassung_ui(d),
 	}
+
+
+def nachfassen_faellig(d):
+	"""Gesendet und seit dem Versand (bzw. dem letzten Nachfassen) länger als die Frist aus den Mail-Einstellungen her.
+	Ob es schon einen Auftrag gibt, prüft die Oberfläche (Status „Bestellt“)."""
+	from frappe.utils import add_days, getdate, nowdate
+
+	from cnc_one.api.mail import nachfass_tage
+
+	seit = d.get("nachgefasst_am") or d.versandt_am
+	if d.status != "Gesendet" or d.ersetzt_durch or not seit:
+		return False
+	return getdate(seit) <= getdate(add_days(nowdate(), -nachfass_tage()))
+
+
+def bestellungen_zu(name):
+	"""Bestellungen des Kunden (PDF) aus den Aufträgen zu diesem Angebot, zum Nachsehen in der Workbench:
+	[{auftrag, nr, datei}]. Der Auftrag kann ganz aus dem Angebot stammen oder nur einzelne Positionen daraus haben."""
+	if not name:
+		return []
+	zeilen = frappe.db.sql("""select distinct a.name, a.kundenbestellnr, a.bestellung_datei, a.creation from `tabAuftrag` a
+		left join `tabAuftragsposition` p on p.parent = a.name and p.parenttype = 'Auftrag'
+		where (a.angebot = %(n)s or p.angebot = %(n)s) and a.status != 'Storniert' and ifnull(a.bestellung_datei, '') != ''
+		order by a.creation""", {"n": name}, as_dict=True)
+	return [{"auftrag": z.name, "nr": z.kundenbestellnr or "", "datei": z.bestellung_datei} for z in zeilen]
 
 
 def fassung_ui(d):

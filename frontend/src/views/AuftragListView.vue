@@ -2,11 +2,13 @@
 import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
 import { onMounted, ref, computed } from 'vue';
-import { ClipboardList, Search, FileUp } from '@lucide/vue';
+import { ClipboardList, Search, FileUp, Layers } from '@lucide/vue';
 import { useRouter } from 'vue-router';
 import BestellungDialog from '../components/BestellungDialog.vue';
 import PartImage from '../components/PartImage.vue';
 import StatusBadge from '../components/StatusBadge.vue';
+import ParallelHinweis from '../components/ParallelHinweis.vue';
+import { laufendeTeile, anderswo } from '../lib/parallel.js';
 import ProjektMarke from '../components/ProjektMarke.vue';
 import { useBelege } from '../stores/belege.js';
 import { eur } from '../lib/format.js';
@@ -28,6 +30,12 @@ const SPALTEN = [
   { key: 'status', label: 'Status' },
 ];
 const suche = ref('');
+// Bauteile, die auch in anderen offenen Aufträgen laufen (lib/parallel.js): Marke in der Liste und Schnellfilter
+const laufend = computed(() => laufendeTeile(b.auftraege));
+const offen = (x) => ['Offen', 'In Fertigung'].includes(x.status);
+const parallelVon = (x) => (offen(x) ? x.positionen.flatMap((p) => (p.entfallen ? [] : anderswo(laufend.value, p.teil.bauteilId, x.id))) : []);
+const parallelTeil = (x, p) => offen(x) && !p.entfallen && anderswo(laufend.value, p.teil.bauteilId, x.id).length > 0;
+const nurParallel = ref(false);
 // Auftrag aus der Bestellung des Kunden (PDF)
 const bestellung = ref(false);
 const router = useRouter();
@@ -37,7 +45,7 @@ const zeilen = ref([]);
 const beschriftungen = {'status': 'Status', 'kundeName': 'Kunde', 'projekt': 'Projekt', 'kundenbestellnr': 'Bestellnummer des Kunden', 'kontaktName': 'Ansprechpartner', 'netto': 'Netto', 'datum': 'Angelegt am', 'lieferung.status': 'Lieferstand', 'abrechnung.status': 'Abrechnung', 'positionen.teil.name': 'Bauteil', 'positionen.teil.teilenummer': 'Teilenummer', 'positionen.teil.material': 'Werkstoff', 'positionen.termin': 'Liefertermin', 'ab.gesendetAm': 'AB gesendet am'};
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
-  return b.auftraege.filter((x) => !q || `${x.id} ${x.projekt} ${x.kundeName} ${x.kontaktName} ${x.kundenbestellnr} ${x.angebotId} ${x.positionen.map((p) => `${p.teil.name} ${p.teil.teilenummer}`).join(' ')}`.toLowerCase().includes(q));
+  return b.auftraege.filter((x) => !nurParallel.value || parallelVon(x).length).filter((x) => !q || `${x.id} ${x.projekt} ${x.kundeName} ${x.kontaktName} ${x.kundenbestellnr} ${x.angebotId} ${x.positionen.map((p) => `${p.teil.name} ${p.teil.teilenummer}`).join(' ')}`.toLowerCase().includes(q));
 });
 </script>
 
@@ -48,6 +56,7 @@ const vorgefiltert = computed(() => {
         <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input v-model="suche" class="field !w-64 !pl-9" placeholder="Nummer, Projekt, Kunde, Bestellung …" />
       </label>
+      <button class="btn" :class="nurParallel ? '!border-accent !bg-accent-soft !text-accent' : ''" title="Nur Aufträge mit Bauteilen, die auch in einem anderen offenen Auftrag laufen (zusammen fertigen)" @click="nurParallel = !nurParallel"><Layers :size="15" /> Gleiche Teile</button>
       <span class="ml-auto text-sm text-mute tnum">{{ zeilen.length }} von {{ b.auftraege.length }}</span>
       <button class="btn btn-primary" title="PDF der Bestellung einlesen, mit Angeboten und früheren Aufträgen abgleichen und als Auftrag anlegen" @click="bestellung = true"><FileUp :size="16" /> Auftrag aus Bestellung</button>
     </div>
@@ -55,9 +64,10 @@ const vorgefiltert = computed(() => {
     <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(x) => `/auftraege/${x.id}`" min-breite="1100px">
       <template #id="{ x }"><div class="font-semibold tnum">{{ x.id }}</div><div class="truncate text-[11px] text-mute">{{ x.angebote?.length ? `aus ${x.angebote.join(', ')}` : 'aus Bestellung' }}</div></template>
       <template #bauteile="{ x }"><div class="flex max-w-[330px] flex-wrap gap-1.5">
-              <span v-for="(p, i) in x.positionen.slice(0, 12)" :key="i" :title="[p.teil.name, p.teil.teilenummer].filter(Boolean).join(' · ') || 'Bauteil'"><PartImage :teil="p.teil" :groesse="40" /></span>
+              <span v-for="(p, i) in x.positionen.slice(0, 12)" :key="i" class="rounded-lg" :class="parallelTeil(x, p) ? 'ring-2 ring-accent/70 ring-offset-1 ring-offset-surface' : ''" :title="[p.teil.name, p.teil.teilenummer, parallelTeil(x, p) ? 'läuft auch in einem anderen Auftrag' : ''].filter(Boolean).join(' · ') || 'Bauteil'"><PartImage :teil="p.teil" :groesse="40" /></span>
               <span v-if="x.positionen.length > 12" class="grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface2 text-[11px] font-medium text-mute">+{{ x.positionen.length - 12 }}</span>
               <span v-if="!x.positionen.length" class="text-mute">–</span>
+              <ParallelHinweis klein :stellen="parallelVon(x)" class="basis-full !w-fit" />
             </div></template>
       <template #kunde="{ x }"><div class="truncate">{{ x.kundeName || '–' }}</div><div v-if="x.kontaktName" class="truncate text-xs text-mute">{{ x.kontaktName }}</div></template>
       <template #projekt="{ x }"><ProjektMarke v-if="x.projekt" :projekt="x.projekt" /><span v-else class="text-mute">–</span></template>

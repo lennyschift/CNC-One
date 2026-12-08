@@ -197,6 +197,7 @@ export const useAngebot = defineStore('angebot', () => {
     auswahlId.value = teile.value.find((t) => t.id === (auswahl || sitzung.auswahlId))?.id ?? teile.value[0]?.id ?? null;
     angebotId.value = record.id;
     mailAnfrage.value = record.mailAnfrage ?? null;
+    bestellungen.value = record.bestellungen ?? [];
     zuordnungAus(record.positionen);
     speicherStand.value = 'gespeichert';
     nextTick().then(() => { unterdrueckt = false; });
@@ -221,6 +222,7 @@ export const useAngebot = defineStore('angebot', () => {
       const rec = await belege.angebotSpeichern({ angebotId: angebotId.value, kopf: kopf.value, teile: teile.value });
       angebotId.value = rec.id;
       mailAnfrage.value = rec.mailAnfrage ?? null;
+      bestellungen.value = rec.bestellungen ?? [];
       zuordnungAus(rec.positionen);
       // Ein Bestandsbauteil bringt sein Seriennummern-Kennzeichen aus den Stammdaten mit
       for (const p of rec.positionen) {
@@ -288,6 +290,7 @@ export const useAngebot = defineStore('angebot', () => {
       angebotId.value = null;
       kopf.value = leererKopf();
       mailAnfrage.value = null;
+      bestellungen.value = [];
       speicherStand.value = 'gespeichert';
     });
   }
@@ -893,5 +896,11 @@ export const useAngebot = defineStore('angebot', () => {
     ui.toast('Beispiel-Bauteile eingefügt');
   }
 
-  return { nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
+  // Bestell-PDFs zum Nachsehen: die des Entwurfs (aus dem Bestell-Import) und die der Aufträge zu diesem Angebot
+  const bestellungen = ref([]);
+  const bestellPdfs = computed(() => [
+    ...(kopf.value.bestellung?.datei ? [{ auftrag: '', nr: kopf.value.bestellung.nr ?? '', datei: kopf.value.bestellung.datei }] : []),
+    ...bestellungen.value.filter((x) => x.datei !== kopf.value.bestellung?.datei),
+  ]);
+  return { bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
 });

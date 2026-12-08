@@ -193,6 +193,14 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
         <p class="mt-2 text-xs text-mute">Platzhalter: <code>{anrede}</code>, <code>{rechnung}</code> (Rechnungsnummer), <code>{bestellung}</code> („ zu Bestellnummer …“, ohne Bestellnummer „ zu Auftrag …“), <code>{auftrag}</code>, <code>{betrag}</code> (brutto), <code>{faellig}</code>, <code>{absender}</code>, <code>{firma}</code>. Der Betreff lautet „Rechnung &lt;Nr.&gt; zu Bestellnummer &lt;Bestellnr.&gt;“; Empfänger ist die Rechnungs-E-Mail des Kunden.</p>
       </section>
 
+      <section class="card p-5">
+        <h2 class="mb-1 text-sm font-semibold">Angebot nachfassen</h2>
+        <p class="mb-3 text-xs text-mute">Am gesendeten Angebot gibt es „Nachfassen“: eine Mail als Antwort auf unsere Angebotsmail, im selben Verlauf beim Kunden. Die Klingel und der Filter „Nachfassen“ in den Angeboten melden ein Angebot ohne Auftrag nach dieser Frist, danach wieder ab dem letzten Nachfassen.</p>
+        <label class="mb-3 block w-48"><span class="label mb-1 block">Nachfassen nach Tagen</span><input v-model.number="e.nachfassTage" type="number" min="1" max="365" class="field tnum" /></label>
+        <label class="block"><span class="label mb-1 block">Text der Mail</span><textarea v-model="e.nachfassVorlage" rows="8" class="field leading-relaxed" /></label>
+        <p class="mt-2 text-xs text-mute">Platzhalter: <code>{anrede}</code>, <code>{angebot}</code>, <code>{anfrage}</code> („ zu Ihrer Anfrage …“, sonst leer), <code>{datum}</code> (gesendet am), <code>{projekt}</code>, <code>{absender}</code>, <code>{firma}</code>.</p>
+      </section>
+
       <section class="card flex flex-wrap items-center gap-3 p-5">
         <div class="text-sm">
           <div>Letzter Abruf: <span class="tnum">{{ zeit(e.letzterAbruf) }}</span></div>

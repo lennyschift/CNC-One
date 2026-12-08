@@ -31,7 +31,7 @@ class TestFreieAntwort(IntegrationTestCase):
 		self.assertTrue(w["betreff"].startswith("WG: "))
 
 		gesendet = {}
-		with patch.object(mail, "smtp_senden", side_effect=lambda s, msg, empf: gesendet.update(msg=msg, empf=empf)), patch.object(mail, "gesendet_ablegen", return_value=""):
+		with patch.object(mail, "smtp_senden", side_effect=lambda s, msg, empf, bezug=None: gesendet.update(msg=msg, empf=empf)), patch.object(mail, "gesendet_ablegen", return_value=""):
 			r = mail_api.antwort_frei_senden(
 				d.name, "einkauf@zz-kunde.de", "", v["betreff"], "Guten Tag,\n\nwelches Material?\n\nGruß",
 				anhaenge=[{"name": "../zz-skizze.txt", "inhalt": base64.b64encode(b"zz skizze").decode()}],

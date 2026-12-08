@@ -3,12 +3,14 @@
 import { Flame, AlertTriangle, Truck } from '@lucide/vue';
 import PartImage from './PartImage.vue';
 import WiederholZeichen from './WiederholZeichen.vue';
+import ParallelHinweis from './ParallelHinweis.vue';
 import MaterialChip from './MaterialChip.vue';
 import StatusBadge from './StatusBadge.vue';
 import { produziert, tageBis, zeitenFehlen, zielTermin } from '../lib/fertigung.js';
 import { kwText } from '../lib/kw.js';
 
-defineProps({ liste: { type: Array, required: true } });
+// parallelZu(fb): andere offene Stellen desselben Bauteils (lib/parallel.js)
+defineProps({ liste: { type: Array, required: true }, parallelZu: { type: Function, default: () => [] } });
 const aktuell = (fb) => fb.arbeitsgaenge.find((a) => a.gebucht < fb.menge) ?? null;
 const tag = (d) => (d ? `${new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' })} · ${kwText(d)}` : '–');
 const terminFarbe = (fb) => {
@@ -40,7 +42,7 @@ const terminFarbe = (fb) => {
               <PartImage iso :teil="fb.teil" :groesse="36" />
               <div class="min-w-0">
                 <div class="min-w-0 font-medium [overflow-wrap:anywhere]"><Flame v-if="fb.prioritaet !== 'Normal'" :size="12" class="mr-1.5 inline align-[-1px] text-accent" :title="fb.prioritaet" />{{ fb.teil.name }}<WiederholZeichen class="ml-1.5" :bauteil="fb.teil.bauteilId" :fertigung="fb.id" :auftrag="fb.auftragId ?? ''" :groesse="13" /></div>
-                <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div><div v-if="fb.kundenSerialnr" class="text-[11px] font-medium text-accent [overflow-wrap:anywhere]" title="Nummer des Kunden für alle Teile dieser Position">Kunden-Serialnr. {{ fb.kundenSerialnr }}</div>
+                <div class="text-xs text-mute [overflow-wrap:anywhere]">{{ fb.teil.teilenummer || 'ohne Teilenummer' }}</div><ParallelHinweis v-if="fb.status !== 'Fertig'" klein fertigung :stellen="parallelZu(fb)" class="mt-0.5" /><div v-if="fb.kundenSerialnr" class="text-[11px] font-medium text-accent [overflow-wrap:anywhere]" title="Nummer des Kunden für alle Teile dieser Position">Kunden-Serialnr. {{ fb.kundenSerialnr }}</div>
               </div>
             </div>
           </td>

@@ -542,6 +542,7 @@ FELDER = {
 	"antwortVorlage": "antwort_vorlage", "bekannteAbsender": "bekannte_absender", "freemailDomains": "freemail_domains",
 	"woerterBestellung": "woerter_bestellung", "woerterRechnung": "woerter_rechnung", "gesperrteEndungen": "gesperrte_endungen",
 	"ignorierteAbsender": "ignorierte_absender", "rechnungVorlage": "rechnung_vorlage", "erlaubteEndungen": "erlaubte_endungen",
+	"nachfassVorlage": "nachfass_vorlage", "nachfassTage": "nachfass_tage",
 }
 
 
@@ -552,6 +553,7 @@ def einstellungen_ui(s=None):
 		aktiv=bool(s.aktiv), abholenAb=str(s.abholen_ab or ""), passwortGesetzt=bool(s.get_password("passwort", raise_exception=False)),
 		letzterAbruf=_iso(s.letzter_abruf), letzterFehler=s.letzter_fehler or "", antwortVorlage=s.antwort_vorlage or STANDARD_VORLAGE,
 		rechnungVorlage=s.get("rechnung_vorlage") or RECHNUNG_VORLAGE,
+		nachfassVorlage=s.get("nachfass_vorlage") or NACHFASS_VORLAGE, nachfassTage=frappe.utils.cint(s.get("nachfass_tage")) or NACHFASS_TAGE,
 		bekannteAbsender=bool(s.bekannte_absender),
 		standardFreemail="\n".join(sorted(mail.FREEMAIL)), standardGesperrt=" ".join(mail.GESPERRT), standardErlaubt=" ".join(mail.ERLAUBT),
 	)
@@ -575,7 +577,7 @@ def einstellungen_speichern(daten):
 		if ui not in daten:
 			continue
 		wert = daten[ui]
-		if feld in ("imap_port", "smtp_port"):
+		if feld in ("imap_port", "smtp_port", "nachfass_tage"):
 			wert = int(wert or 0) or None
 		elif feld in ("aktiv", "bekannte_absender"):
 			wert = 1 if wert else 0
@@ -880,6 +882,153 @@ def angebot_senden(angebot, an, cc="", betreff="", text="", zitieren=1):
 	if a.status == "Entwurf":
 		angebot_api.senden(a.name)
 	return {"angebot": angebot_api.angebot_ui(frappe.get_doc("Angebot", a.name)), "hinweis": hinweis, "mailAnfrage": d.name if d else ""}
+
+
+# ----------------------------------------------------------------- Angebot nachfassen (Angebotsverfolgung)
+NACHFASS_VORLAGE = (
+	"{anrede},\n\nam {datum} haben wir Ihnen unser Angebot {angebot}{anfrage} geschickt. Konnten Sie es schon prüfen?\n\n"
+	"Wenn noch etwas offen ist oder wir am Angebot etwas anpassen sollen (Menge, Termin, Ausführung), melden Sie sich gern.\n\n"
+	"Mit freundlichen Grüßen\n{absender}"
+)
+NACHFASS_TAGE = 14
+
+
+def nachfass_tage():
+	"""Nach wie vielen Tagen ohne Auftrag die Klingel ans Nachfassen erinnert (Mail-Einstellungen, Standard 14)."""
+	return frappe.utils.cint(frappe.db.get_single_value("Mail Einstellungen", "nachfass_tage")) or NACHFASS_TAGE
+
+
+def _letzter_versand(a):
+	"""Unsere letzte zugestellte Mail zu diesem Angebot (Versandprotokoll): das Angebot selbst oder ein früheres
+	Nachfassen. Darauf antwortet die neue Mail, damit sie beim Kunden im selben Verlauf steht."""
+	r = frappe.get_all(
+		versand.DOCTYPE, filters={"bezug_doctype": "Angebot", "bezug_name": a.name, "status": ["!=", "Nicht zugestellt"]},
+		fields=["message_id", "betreff", "datum", "empfaenger"], order_by="datum desc", limit=1,
+	)
+	return r[0] if r else None
+
+
+def _nachfassen_pruefen(a):
+	from cnc_one.api import angebot as angebot_api
+
+	if a.status != "Gesendet":
+		frappe.throw(_("Nachfassen geht nur bei einem gesendeten Angebot."))
+	if a.ersetzt_durch:
+		frappe.throw(_("Das Angebot ist durch {0} ersetzt; bitte dort nachfassen.").format(a.ersetzt_durch))
+	if angebot_api.beauftragt(a.name):
+		frappe.throw(_("Zu diesem Angebot gibt es schon einen Auftrag."))
+
+
+@frappe.whitelist(methods=["POST"])
+def nachfassen_vorschlag(angebot):
+	"""Vorschlag für die Nachfass-Mail zu einem gesendeten Angebot: an dieselben Empfänger wie das Angebot, als Antwort
+	auf unsere letzte Mail dazu (Betreff „AW: …“), Text aus der Vorlage in den Mail-Einstellungen."""
+	nur_cnc()
+	from frappe.utils import format_date
+
+	from cnc_one.api.firma import firma_ui
+
+	a = frappe.get_doc("Angebot", angebot)
+	a.check_permission("read")
+	_nachfassen_pruefen(a)
+	s = mail.einstellungen()
+	d, letzte, an, cc = _empfaenger_aus_angebot(a, s)
+	v = _letzter_versand(a)
+	if v and not d and v.empfaenger:
+		alle = _adressliste(v.empfaenger)
+		an, cc = alle[0], ", ".join(alle[1:])
+	firma = firma_ui().get("firmenname", "")
+	werte = _Platzhalter(
+		anrede=_anrede(a.kunde, an), angebot=a.name, anfrage=f" zu Ihrer Anfrage {a.anfrage_nr}" if a.anfrage_nr else "",
+		datum=format_date(a.versandt_am or a.creation, "dd.MM.yyyy"), projekt=a.projekt or "",
+		absender=absender_fuer(firma, s.absender_name)[0], firma=firma,
+	)
+	text = (s.get("nachfass_vorlage") or NACHFASS_VORLAGE).format_map(werte)
+	if v and v.betreff:
+		betreff = antwort_betreff(v.betreff)
+	elif letzte:
+		betreff = antwort_betreff(letzte.betreff or d.betreff)
+	else:
+		betreff = f"Unser Angebot {a.name}" + (f" zu Ihrer Anfrage {a.anfrage_nr}" if a.anfrage_nr else "")
+	return {
+		"an": an, "cc": cc, "betreff": betreff, "text": text, "anhang": f"Angebot {a.name}.pdf",
+		"bezug": {"betreff": v.betreff or "", "datum": _iso(v.datum)} if v else None,
+		"versandt": _iso(a.versandt_am), "nachgefasst": _iso(a.get("nachgefasst_am")), "anzahl": a.get("nachfass_anzahl") or 0,
+		"bereit": bool(s.smtp_server and s.benutzer and s.get_password("passwort", raise_exception=False)), "absender": s.benutzer or "",
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def nachfassen_senden(angebot, an, cc="", betreff="", text="", pdf=1):
+	"""Schickt die Nachfass-Mail (Text und HTML, auf Wunsch mit dem Angebot noch einmal als PDF) als Antwort auf unsere
+	letzte Mail zum Angebot. Danach: Kopie in „Gesendet“, Eintrag im Versandprotokoll und im Verlauf der Anfrage,
+	am Angebot „nachgefasst am“ und die Anzahl."""
+	nur_cnc()
+	zeichnungsschutz.nur_buero()
+	from email.message import EmailMessage
+	from email.utils import formataddr, formatdate, make_msgid
+
+	from frappe.utils import now_datetime, validate_email_address
+
+	from cnc_one.api import angebot as angebot_api
+	from cnc_one.api.firma import firma_ui
+
+	a = frappe.get_doc("Angebot", angebot)
+	a.check_permission("write")
+	_nachfassen_pruefen(a)
+	an_liste, cc_liste = _adressliste(an), _adressliste(cc)
+	if not an_liste:
+		frappe.throw(_("Bitte einen Empfänger eintragen."))
+	for x in an_liste + cc_liste:
+		validate_email_address(x, throw=True)
+	if not (betreff or "").strip() or not (text or "").strip():
+		frappe.throw(_("Bitte Betreff und Text eintragen."))
+
+	s = mail.einstellungen()
+	d, letzte, _an, _cc = _empfaenger_aus_angebot(a, s)
+	v = _letzter_versand(a)
+	bezug_id = (v.message_id if v else "") or (letzte.message_id if letzte else "")
+	referenzen = ""
+	if bezug_id:
+		frueher = next((n for n in (d.nachrichten if d else []) if n.message_id == bezug_id), None)
+		vorher = (frueher.referenzen if frueher else "") or ""
+		referenzen = " ".join(x for x in (vorher.strip(), bezug_id) if x)
+
+	firmenname = firma_ui().get("firmenname", "")
+	msg = EmailMessage()
+	msg["From"] = formataddr((absender_fuer(firmenname, s.absender_name)[1], s.benutzer or ""))
+	msg["To"] = ", ".join(an_liste)
+	if cc_liste:
+		msg["Cc"] = ", ".join(cc_liste)
+	msg["Subject"] = betreff.strip()
+	msg["Date"] = formatdate(localtime=True)
+	msg["Message-ID"] = make_msgid(domain=(s.benutzer or "cnc-one.local").rsplit("@", 1)[-1])
+	if bezug_id:
+		msg["In-Reply-To"] = bezug_id
+		msg["References"] = referenzen
+	msg.set_content(text)
+	msg.add_alternative(antwort_html(text), subtype="html")
+	anhaenge = []
+	if frappe.utils.cint(pdf):
+		datei = angebot_api.pdf_ablegen(a)
+		with open(datei.get_full_path(), "rb") as fh:
+			inhalt = fh.read()
+		msg.add_attachment(inhalt, maintype="application", subtype="pdf", filename=datei.file_name)
+		anhaenge.append({"name": datei.file_name, "url": datei.file_url, "groesse": len(inhalt)})
+
+	mail.smtp_senden(s, msg, an_liste + cc_liste, ("Angebot", a.name))
+	hinweis = mail.gesendet_ablegen(s, msg)
+
+	if d:
+		d.append("nachrichten", {
+			"richtung": "Ausgang", "datum": now_datetime(), "von_email": (s.benutzer or "").lower(),
+			"von_name": absender_fuer(firmenname, s.absender_name)[1], "an": msg["To"], "cc": msg["Cc"] or "", "betreff": msg["Subject"],
+			"message_id": msg["Message-ID"], "in_reply_to": bezug_id, "referenzen": referenzen, "text": text,
+			"html": antwort_html(text, ganz=False), "anhaenge": json.dumps(anhaenge, ensure_ascii=False),
+		})
+		d.save(ignore_permissions=True)
+	a.db_set({"nachgefasst_am": now_datetime(), "nachfass_anzahl": (a.get("nachfass_anzahl") or 0) + 1}, update_modified=False)
+	return {"angebot": angebot_api.angebot_ui(frappe.get_doc("Angebot", a.name)), "hinweis": hinweis}
 
 
 # ----------------------------------------------------------------- Freie Antwort (wie in Outlook)

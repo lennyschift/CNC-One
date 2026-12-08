@@ -115,7 +115,8 @@ async function laden() {
   markierungen.value = [];
   verlauf.length = 0;
   drehung.value = 0;
-  const gespeichert = call('cnc_one.api.zeichnung.markierungen', { datei: props.url }).catch(() => null);
+  // lokale Dateien (blob:, z. B. im Bestell-Import vor dem Hochladen) haben noch keine gespeicherten Markierungen
+  const gespeichert = /^blob:/.test(props.url) ? Promise.resolve(null) : call('cnc_one.api.zeichnung.markierungen', { datei: props.url }).catch(() => null);
   try {
     ladeAufgabe = pdfjs.getDocument({ isEvalSupported: false, url: props.url, withCredentials: true });
     const doc = await ladeAufgabe.promise;

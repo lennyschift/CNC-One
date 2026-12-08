@@ -3,7 +3,7 @@ import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { Plus, FileText, Send, Search } from '@lucide/vue';
+import { Plus, FileText, Send, Search, BellRing } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjektMarke from '../components/ProjektMarke.vue';
@@ -21,7 +21,9 @@ const anfragenZu = (x) => anfragen.fuerAngebot({ angebotId: x.id });
 
 const filter = ref('Alle');
 // „Alle“ ohne ersetzte Fassungen (die gelten nicht mehr); die stehen unter „Ersetzt“
-const filterListe = ['Alle', 'Entwurf', 'Gesendet', 'Bestellt', 'Ersetzt'];
+// „Nachfassen“: gesendet, ohne Auftrag, Frist aus den Mail-Einstellungen abgelaufen (Angebotsverfolgung)
+const filterListe = ['Alle', 'Entwurf', 'Gesendet', 'Nachfassen', 'Bestellt', 'Ersetzt'];
+const nachfassen = (x) => x.anzeige === 'Gesendet' && x.nachfassFaellig;
 const suche = ref('');
 const ansprechpartner = (x) => x.kopf.kontaktName || x.mailAnfrage?.vonName || x.mailAnfrage?.vonEmail || '';
 // Filter (anpassbar, siehe FilterLeiste): erst die Schnellfilter oben, dann die gespeicherten/angehefteten Filter
@@ -31,7 +33,7 @@ const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
   return b.angebote
     .map((x) => ({ ...x, anzeige: b.statusVon(x) }))
-    .filter((x) => (filter.value === 'Alle' ? x.status !== 'Ersetzt' : x.anzeige.includes(filter.value)) || (filter.value === 'Bestellt' && x.anzeige === 'Teilweise bestellt'))
+    .filter((x) => (filter.value === 'Nachfassen' ? nachfassen(x) : filter.value === 'Alle' ? x.status !== 'Ersetzt' : x.anzeige.includes(filter.value)) || (filter.value === 'Bestellt' && x.anzeige === 'Teilweise bestellt'))
     .filter((x) => !q || `${x.id} ${x.kopf.projekt} ${x.kopf.kundeName} ${ansprechpartner(x)} ${x.kopf.anfrageNr} ${x.positionen.map((p) => `${p.teil.name} ${p.teil.teilenummer}`).join(' ')}`.toLowerCase().includes(q));
 });
 
@@ -84,7 +86,10 @@ const SPALTEN = [
       <template #frist="{ x }"><span class="tnum" :class="frist(x)?.klasse === 'text-accent' ? 'font-semibold text-accent' : ''">{{ x.kopf.angebotsfrist ? de(x.kopf.angebotsfrist) : '–' }}</span><div v-if="frist(x)" class="text-[11px]" :class="frist(x).klasse">{{ frist(x).text }}</div></template>
       <template #netto="{ x }"><span class="font-semibold">{{ eur(x.netto) }}</span></template>
       <template #datum="{ x }"><span class="tnum">{{ de(x.versandt ?? x.erstellt) }}</span></template>
-      <template #status="{ x }"><StatusBadge :status="x.anzeige" /></template>
+      <template #status="{ x }"><StatusBadge :status="x.anzeige" />
+        <div v-if="nachfassen(x)" class="mt-1 inline-flex items-center gap-1 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn" title="Gesendet, noch kein Auftrag: beim Kunden nachfragen"><BellRing :size="11" /> nachfassen</div>
+        <div v-if="x.nachgefasst" class="mt-0.5 text-[11px] text-mute tnum">{{ x.nachfassAnzahl }}× nachgefasst, zuletzt {{ de(x.nachgefasst) }}</div>
+      </template>
       <template #leer>
         <div class="grid place-items-center px-6 py-16 text-center">
           <FileText :size="36" class="text-mute" :stroke-width="1.4" />

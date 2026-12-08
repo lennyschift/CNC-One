@@ -96,7 +96,7 @@ class TestRechnungMail(tr.TestRechnung):
 		self.assertEqual(v["gesendetAm"], "")
 
 		gesendet = []
-		with patch.object(mail, "smtp_senden", side_effect=lambda s, m, an: gesendet.append((m, an))), patch.object(mail, "gesendet_ablegen", return_value=""):
+		with patch.object(mail, "smtp_senden", side_effect=lambda s, m, an, bezug=None: gesendet.append((m, an))), patch.object(mail, "gesendet_ablegen", return_value=""):
 			res = mail_api.rechnung_senden(r["id"], v["an"], "", v["betreff"], v["text"])
 		msg, an = gesendet[0]
 		self.assertEqual(an, ["rechnung@zz-kunde.de"])

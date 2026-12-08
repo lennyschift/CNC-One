@@ -2,11 +2,12 @@
 // Zeichnung und 3D-Modell eines Workbench-Bauteils nebeneinander. Dateien lassen sich direkt auf die Fläche ziehen oder auswählen;
 // sie werden sofort hochgeladen. Aus dem ersten gelesenen Modell entsteht automatisch das Vorschaubild des Bauteils.
 import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue';
-import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap } from '@lucide/vue';
+import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap, ShoppingCart } from '@lucide/vue';
 import SchwaerzenDialog from './SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
 import { fenster, oeffnen, senden, schliessen, empfangen } from '../lib/fenster.js';
 import ErkennungsHinweis from './ErkennungsHinweis.vue';
+import BelegLink from './BelegLink.vue';
 const ErkennungDialog = defineAsyncComponent(() => import('./ErkennungDialog.vue'));
 import { useAngebot } from '../stores/angebot.js';
 import { useUi } from '../stores/ui.js';
@@ -156,6 +157,11 @@ function zusammenfuehren() {
   <section class="card p-5">
     <div class="mb-3 flex flex-wrap items-center gap-2">
       <h3 class="flex items-center gap-2 text-sm font-semibold"><Box :size="16" class="text-accent" /> Zeichnung und 3D-Modell</h3>
+      <!-- Bestellung des Kunden zum Abgleichen: öffnet im Belegfenster (gern auf dem 2. Bildschirm) -->
+      <BelegLink v-for="x in angebot.bestellPdfs" :key="x.datei" :url="x.datei" name="Bestellung" :titel="[x.nr && `Bestellung ${x.nr}`, x.auftrag].filter(Boolean).join(' · ')"
+        class="inline-flex items-center gap-1 rounded-full border border-accent/40 bg-accent-soft/50 px-2.5 py-0.5 text-xs font-medium text-accent hover:bg-accent-soft">
+        <ShoppingCart :size="13" /> Bestellung {{ x.nr || x.auftrag }}
+      </BelegLink>
       <span v-if="laufend.length" class="ml-auto inline-flex items-center gap-1.5 text-xs text-mute"><Loader :size="13" class="animate-spin" /> {{ laufend.join(', ') }} wird hochgeladen …</span>
     </div>
 

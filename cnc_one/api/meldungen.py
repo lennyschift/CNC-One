@@ -28,6 +28,7 @@ ARTEN = [
 	("versand", "Mail nicht zugestellt", "Rückläufer oder vom Server abgelehnte Empfänger einer gesendeten Mail"),
 	("anfragen", "Neue Anfragen", "Anfragen im Posteingang ohne Angebot"),
 	("angebotsfrist", "Angebotsfrist", "Angebot muss bald raus (2 Tage vorher)"),
+	("nachfassen", "Angebot nachfassen", "gesendetes Angebot ohne Auftrag, Frist aus den Mail-Einstellungen abgelaufen"),
 	("nachgereicht", "Nachgeschickte Dateien", "Zeichnung oder Modell kam im Mail-Verlauf einer Anfrage nach"),
 	("fertigung", "Fertigung überfällig", "Fertig-bis-Termin überschritten"),
 	("lieferant", "Antworten der Lieferanten", "neue Antwort auf eine Lieferantenanfrage"),
@@ -109,6 +110,37 @@ def _versand(heute):
 			" · ".join(x for x in (u["betreff"], f"{u['bezugTitel']} {u['bezugName']}".strip()) if x),
 			u["bezugLink"] or f"/versand?id={v.name}", str(v.rueckmeldung_datum or v.datum)[:10],
 			"hinweis" if v.status == "Verzögert" else "wichtig", v.status,
+		))
+	return out
+
+
+def _nachfassen(heute):
+	"""Gesendete Angebote ohne Auftrag, deren Versand (oder letztes Nachfassen) länger als die eingestellte Frist her ist.
+	Nur die letzten 180 Tage; abgehakt bleibt eine Meldung weg, bis wieder nachgefasst wurde (Zähler im Schlüssel)."""
+	from frappe.utils import format_date
+
+	from cnc_one.api.mail import nachfass_tage
+
+	if not _darf("Angebot"):
+		return []
+	tage = nachfass_tage()
+	zeilen = frappe.db.sql("""select a.name, a.kunde_name, a.projekt, a.versandt_am, a.nachgefasst_am, a.nachfass_anzahl from `tabAngebot` a
+		where a.status = 'Gesendet' and ifnull(a.ersetzt_durch, '') = '' and a.versandt_am >= %(seit)s
+			and date(coalesce(a.nachgefasst_am, a.versandt_am)) <= %(grenze)s
+			and not exists (select 1 from `tabAuftrag` x where x.angebot = a.name and x.status != 'Storniert')
+			and not exists (select 1 from `tabAuftragsposition` p join `tabAuftrag` y on y.name = p.parent
+				where p.angebot = a.name and y.status != 'Storniert')
+		order by a.versandt_am limit %(n)s""", {"seit": add_days(heute, -180), "grenze": add_days(heute, -tage), "n": MAX_JE_ART}, as_dict=True)
+	out = []
+	for a in zeilen:
+		text = f"gesendet am {format_date(a.versandt_am, 'dd.MM.yyyy')}"
+		if a.nachgefasst_am:
+			text += f", zuletzt nachgefasst am {format_date(a.nachgefasst_am, 'dd.MM.yyyy')}"
+		if a.projekt:
+			text += f" · {a.projekt}"
+		out.append(_m(
+			f"nachfassen:{a.name}:{a.nachfass_anzahl or 0}", "nachfassen", f"Angebot {a.name} nachfassen: {a.kunde_name or ''}".strip(": ")[:160],
+			text, f"/angebote/{a.name}?nachfassen=1", str(a.nachgefasst_am or a.versandt_am)[:10],
 		))
 	return out
 
@@ -262,6 +294,7 @@ def berechnen(z, bilder=False):
 		"versand": lambda: _versand(heute),
 		"anfragen": lambda: _anfragen(heute),
 		"nachgereicht": lambda: _nachgereicht(heute),
+		"nachfassen": lambda: _nachfassen(heute),
 		"fertigung": lambda: _fertigung(heute, bilder),
 		"lieferant": _lieferanten,
 		"eingangsrechnung": _eingangsrechnungen,

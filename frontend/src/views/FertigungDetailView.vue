@@ -5,6 +5,9 @@ import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { ClipboardCheck, ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check, RotateCcw, CalendarClock } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
 import WiederholZeichen from '../components/WiederholZeichen.vue';
+import ParallelHinweis from '../components/ParallelHinweis.vue';
+import { laufendeTeile, anderswo } from '../lib/parallel.js';
+import { useBelege } from '../stores/belege.js';
 import BauteilDateienAnsicht from '../components/BauteilDateienAnsicht.vue';
 import FertigungCheckliste from '../components/FertigungCheckliste.vue';
 import FertigungPruefung from '../components/pruefplan/FertigungPruefung.vue';
@@ -27,6 +30,10 @@ const route = useRoute();
 const f = useFertigung();
 const stamm = useStamm();
 const fb = computed(() => f.bauteil(route.params.id));
+// dasselbe Bauteil in anderen offenen Aufträgen: zusammen rüsten und fertigen
+const belege = useBelege();
+const parallel = computed(() => (fb.value && fb.value.status !== 'Fertig'
+  ? anderswo(laufendeTeile(belege.auftraege, f.liste), fb.value.teil.bauteilId, fb.value.auftragId, fb.value.auftragPosKey) : []));
 const qs = useQs();
 async function pruefberichtUm() {
   const neu = !fb.value.pruefbericht;
@@ -126,6 +133,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
           <p v-if="fb.kundenSerialnr" class="mr-2 mt-1 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-sm text-accent" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück.">Kunden-Serialnr. <span class="font-semibold tnum">{{ fb.kundenSerialnr }}</span></p>
           <p v-if="fb.serienVon" class="mt-1 inline-flex items-center gap-1.5 rounded-full bg-surface2 px-3 py-1 text-sm"><Hash :size="14" class="text-accent" /> Seriennummern <span class="font-semibold tnum">{{ bereichText(fb.serienVon, fb.serienBis, fb.serienStellen) }}</span></p>
           <p class="mt-1 text-sm">Auftrag <RouterLink :to="`/auftraege/${fb.auftragId}`" class="text-accent hover:underline tnum">{{ fb.auftragId }}</RouterLink> · {{ fb.kundeName }}</p>
+          <ParallelHinweis fertigung :stellen="parallel" class="mt-2 max-w-xl" />
           <!-- Prüfbericht: aus der Einstellung des Kunden, hier je Bauteil änderbar -->
           <button type="button" class="mt-2 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-sm transition" :class="fb.pruefbericht ? 'border-warn/50 bg-warn/15 font-medium text-warn' : 'border-line text-mute hover:text-ink'" :title="fb.pruefberichtKunde?.pruefbericht ? `Kunde: Prüfbericht ${fb.pruefberichtKunde.pruefbericht === 'Jedes Fertigungsbauteil' ? 'für jedes Fertigungsbauteil' : 'bei Bedarf'}${fb.pruefberichtKunde.pruefumfang ? ` · ${fb.pruefberichtKunde.pruefumfang}` : ''}` : 'Kunde braucht normalerweise keinen Prüfbericht'" @click="pruefberichtUm">
             <ClipboardCheck :size="14" /> {{ fb.pruefbericht ? 'Prüfbericht erforderlich' : 'Prüfbericht anfordern' }}<span v-if="fb.pruefbericht && fb.pruefberichtKunde?.pruefumfang" class="font-normal">· {{ fb.pruefberichtKunde.pruefumfang }}</span>

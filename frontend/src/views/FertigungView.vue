@@ -3,7 +3,7 @@
 // per Drag and Drop auf Tag und Maschine), Auslastung je Maschine und Woche sowie die Auswertung der gemeldeten Zeiten.
 import { ref, computed, watch, onMounted } from 'vue';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Search, Factory, Flame, Columns3, List, CalendarDays, Gauge, BarChart3, ClipboardList, X } from '@lucide/vue';
+import { Search, Factory, Flame, Columns3, List, CalendarDays, Gauge, BarChart3, ClipboardList, X, Layers } from '@lucide/vue';
 import { useRoute, useRouter } from 'vue-router';
 import FertigungKarte from '../components/FertigungKarte.vue';
 import FertigungListe from '../components/FertigungListe.vue';
@@ -17,6 +17,7 @@ import { useUi } from '../stores/ui.js';
 import { repo } from '../data/repo.js';
 import { STATUS, maschinenFuer, restMinuten } from '../lib/fertigung.js';
 import { zahl } from '../lib/format.js';
+import { laufendeTeile, anderswo } from '../lib/parallel.js';
 
 const f = useFertigung();
 const b = useBelege();
@@ -42,6 +43,10 @@ watch(gruppe, (v) => merken('fertigung.gruppe', v));
 
 const suche = ref('');
 const nurEilig = ref(false);
+// dasselbe Bauteil in mehreren offenen Aufträgen: Marke auf der Karte, Schnellfilter „Gleiche Teile“
+const laufend = computed(() => laufendeTeile(b.auftraege, f.liste));
+const parallelZu = (fb) => anderswo(laufend.value, fb.teil.bauteilId, fb.auftragId, fb.auftragPosKey);
+const nurParallel = ref(false);
 // Aus dem Auftrag kommend (?auftrag=…): alle Positionen dieses Auftrags, gespeicherte Filter gelten dann nicht
 const route = useRoute();
 const router = useRouter();
@@ -59,7 +64,7 @@ const rang = { prioritaet: ['Eilig', 'Hoch', 'Normal'], status: ['In Fertigung',
 const vorgefiltert = computed(() => f.liste.map((x) => ({ ...x, projekt: b.auftrag(x.auftragId)?.projekt ?? '' })).filter((x) => {
   const q = suche.value.trim().toLowerCase();
   const text = `${x.teil.name} ${x.teil.teilenummer} ${x.auftragId} ${x.kundeName} ${x.id} ${b.auftrag(x.auftragId)?.projekt ?? ''}`.toLowerCase();
-  return (!q || text.includes(q)) && (!nurEilig.value || x.prioritaet !== 'Normal') && (!auftragFilter.value || x.auftragId === auftragFilter.value);
+  return (!q || text.includes(q)) && (!nurEilig.value || x.prioritaet !== 'Normal') && (!nurParallel.value || (x.status !== 'Fertig' && parallelZu(x).length > 0)) && (!auftragFilter.value || x.auftragId === auftragFilter.value);
 }));
 const gefiltert = computed(() => (auftragFilter.value
   ? vorgefiltert.value.map((z) => f.liste.find((x) => x.id === z.id)).filter(Boolean).sort((a, b) => (a.auftragPosKey || '').localeCompare(b.auftragPosKey || '', 'de', { numeric: true }))
@@ -118,6 +123,7 @@ const akzent = { Offen: 'bg-mute', 'In Fertigung': 'bg-warn', Fertig: 'bg-ok' };
         <input v-model="suche" class="field !w-64 !pl-9" placeholder="Bauteil, Auftrag, Kunde …" />
       </label>
       <button class="btn" :class="nurEilig ? '!border-accent !bg-accent-soft !text-accent' : ''" @click="nurEilig = !nurEilig"><Flame :size="15" /> Nur eilige</button>
+      <button class="btn" :class="nurParallel ? '!border-accent !bg-accent-soft !text-accent' : ''" title="Nur Bauteile, die auch in einem anderen offenen Auftrag laufen: zusammen rüsten und fertigen" @click="nurParallel = !nurParallel"><Layers :size="15" /> Gleiche Teile</button>
       <div class="ml-auto text-sm text-mute"><span class="font-medium text-ink tnum">{{ f.offen.length }}</span> offen · <span class="tnum">{{ gefiltert.length }}</span> von <span class="tnum">{{ f.liste.length }}</span></div>
     </div>
     <div v-if="auftragFilter" class="mb-4 flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft px-3.5 py-2 text-sm text-accent">
@@ -161,14 +167,14 @@ const akzent = { Offen: 'bg-mute', 'In Fertigung': 'bg-warn', Fertig: 'bg-ok' };
             <span class="rounded-full bg-surface px-2 py-0.5 text-xs text-mute tnum">{{ s.items.length }}</span>
           </header>
           <div v-auto-animate class="space-y-3">
-            <FertigungKarte v-for="x in s.items" :key="x.id" :fb="x" @drag="ziehend = $event" />
+            <FertigungKarte v-for="x in s.items" :key="x.id" :fb="x" :parallel="parallelZu(x)" @drag="ziehend = $event" />
           </div>
           <p v-if="!s.items.length" class="px-2 py-10 text-center text-xs text-mute">{{ gruppe === 'art' ? 'Nichts offen' : 'Hierher ziehen' }}</p>
         </section>
       </div>
     </template>
 
-    <FertigungListe v-else-if="ansicht === 'liste'" :liste="gefiltert" />
+    <FertigungListe v-else-if="ansicht === 'liste'" :liste="gefiltert" :parallel-zu="parallelZu" />
     <FertigungKalender v-else-if="ansicht === 'kalender'" :liste="gefiltert" :maschinen="maschinen" />
     <FertigungAuslastung v-else-if="ansicht === 'auslastung'" :liste="gefiltert" :maschinen="maschinen" />
     <FertigungAuswertung v-else-if="ansicht === 'auswertung'" :liste="gefiltert" />

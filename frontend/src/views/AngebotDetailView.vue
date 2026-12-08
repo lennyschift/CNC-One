@@ -1,7 +1,7 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Pencil, Send, Printer, ShoppingCart, XCircle, Trash2, ArrowLeft, Mail, Inbox, ClipboardList, Calculator, FilePen, History, ArrowRight } from '@lucide/vue';
+import { Pencil, Send, Printer, ShoppingCart, XCircle, Trash2, ArrowLeft, Mail, Inbox, ClipboardList, Calculator, FilePen, History, ArrowRight, BellRing } from '@lucide/vue';
 import AngebotMailDialog from '../components/AngebotMailDialog.vue';
 import { useUi } from '../stores/ui.js';
 import BelegPdf from '../components/BelegPdf.vue';
@@ -23,6 +23,11 @@ const b = useBelege();
 const draft = useAngebot();
 const ui = useUi();
 const mailDialog = ref(false);
+// Angebotsverfolgung: Nachfass-Mail zu einem gesendeten Angebot (aus der Klingel mit ?nachfassen=1 gleich offen)
+const nachfassDialog = ref(false);
+const nachfassenGewuenscht = ref(!!route.query.nachfassen);
+onMounted(() => { if (route.query.nachfassen) router.replace({ query: {} }); });
+const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '');
 
 const angebot = computed(() => b.angebot(route.params.id));
 const status = computed(() => (angebot.value ? b.statusVon(angebot.value) : ''));
@@ -32,6 +37,9 @@ const dialog = ref(false);
 const stand = computed(() => (status.value === 'Bestellt' ? 2 : status.value === 'Teilweise bestellt' ? 1 : 0));
 // Mit einem Auftrag ist das Angebot angenommen: nicht mehr senden oder ablehnen. Weitere Aufträge (Abrufe) gehen weiterhin.
 const beauftragt = computed(() => stand.value > 0);
+const kannNachfassen = computed(() => angebot.value?.status === 'Gesendet' && !beauftragt.value && !angebot.value.ersetztDurch);
+// sobald das Angebot geladen ist (auch wenn es erst nachkommt)
+watch(kannNachfassen, (ja) => { if (ja && nachfassenGewuenscht.value) { nachfassenGewuenscht.value = false; nachfassDialog.value = true; } }, { immediate: true });
 const auftraegeDazu = computed(() => b.auftraege.filter((x) => x.angebotId === angebot.value?.id && x.status !== 'Storniert'));
 
 // Angezeigt und gedruckt wird das PDF, wie es verschickt wird (beim Entwurf frisch erzeugt, nach dem Senden das verschickte)
@@ -103,6 +111,8 @@ function angelegt(auftrag) {
           </template>
           <template v-else-if="angebot.status === 'Gesendet' && !beauftragt">
             <button class="btn btn-primary w-full justify-center" @click="dialog = true"><ShoppingCart :size="16" /> In Auftrag übernehmen</button>
+            <button v-if="kannNachfassen" class="btn w-full justify-center" title="Beim Kunden nachfragen, ob er das Angebot geprüft hat: Mail als Antwort auf unsere Angebotsmail, Text aus den Mail-Einstellungen" @click="nachfassDialog = true"><BellRing :size="16" /> Nachfassen</button>
+            <p v-if="angebot.nachgefasst" class="text-center text-xs text-mute">{{ angebot.nachfassAnzahl }}× nachgefasst, zuletzt am {{ de(angebot.nachgefasst) }}</p>
             <button class="btn w-full justify-center" @click="mailDialog = true"><Mail :size="16" /> Erneut per Mail senden</button>
           </template>
           <!-- Nachverhandlung, Position entfällt …: neue Fassung statt das gesendete Angebot zu ändern -->
@@ -161,6 +171,7 @@ function angelegt(auftrag) {
       <AngebotAnfragen :ziel="{ angebotId: angebot.id }" variante="karte" />
     </aside>
 
+    <AngebotMailDialog v-if="nachfassDialog" :angebot="angebot" nachfassen @schliessen="nachfassDialog = false" @gesendet="nachfassDialog = false" />
     <AngebotMailDialog v-if="mailDialog" :angebot="angebot" @schliessen="mailDialog = false" @gesendet="mailDialog = false" @bilder="geladen = Date.now()" />
     <AuftragDialog v-if="dialog" :angebot="angebot" @schliessen="dialog = false" @angelegt="angelegt" />
   </div>

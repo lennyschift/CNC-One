@@ -26,6 +26,8 @@
   "material_drucken",
   "bestellung",
   "versandt_am",
+  "nachgefasst_am",
+  "nachfass_anzahl",
   "sb_pos",
   "positionen"
  ],
@@ -177,6 +179,18 @@
    "read_only": 1
   },
   {
+   "fieldname": "nachgefasst_am",
+   "fieldtype": "Datetime",
+   "label": "Zuletzt nachgefasst am",
+   "read_only": 1
+  },
+  {
+   "fieldname": "nachfass_anzahl",
+   "fieldtype": "Int",
+   "label": "Wie oft nachgefasst",
+   "read_only": 1
+  },
+  {
    "fieldname": "sb_pos",
    "fieldtype": "Section Break",
    "label": "Positionen"
@@ -189,7 +203,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Angebot",

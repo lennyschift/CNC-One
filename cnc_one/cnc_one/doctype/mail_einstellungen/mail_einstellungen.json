@@ -30,6 +30,8 @@
   "sb_antwort",
   "antwort_vorlage",
   "rechnung_vorlage",
+  "nachfass_vorlage",
+  "nachfass_tage",
   "sb_stand",
   "letzter_abruf",
   "letzter_fehler"
@@ -192,6 +194,19 @@
    "description": "Platzhalter: {anrede}, {rechnung}, {bestellung}, {auftrag}, {betrag}, {faellig}, {absender}, {firma}. Leer = Standardtext"
   },
   {
+   "fieldname": "nachfass_vorlage",
+   "fieldtype": "Text",
+   "label": "Text zum Nachfassen eines Angebots",
+   "description": "Platzhalter: {anrede}, {angebot}, {anfrage}, {datum} (gesendet am), {projekt}, {absender}, {firma}. Leer = Standardtext"
+  },
+  {
+   "default": "14",
+   "fieldname": "nachfass_tage",
+   "fieldtype": "Int",
+   "label": "Nachfassen nach Tagen",
+   "description": "Nach so vielen Tagen ohne Auftrag erinnert die Klingel ans Nachfassen (auch nach dem letzten Nachfassen)"
+  },
+  {
    "fieldname": "sb_stand",
    "fieldtype": "Section Break",
    "label": "Stand"
@@ -210,7 +225,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-03 10:00:00.000000",
+ "modified": "2026-12-08 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Mail Einstellungen",

@@ -21,6 +21,8 @@ import ProjektMarke from '../components/ProjektMarke.vue';
 import ProjektFeld from '../components/ProjektFeld.vue';
 import PartImage from '../components/PartImage.vue';
 import WiederholZeichen from '../components/WiederholZeichen.vue';
+import ParallelHinweis from '../components/ParallelHinweis.vue';
+import { laufendeTeile, anderswo } from '../lib/parallel.js';
 import { datumMitKw } from '../lib/kw.js';
 import { useBelege } from '../stores/belege.js';
 import { useAngebot } from '../stores/angebot.js';
@@ -33,6 +35,9 @@ const b = useBelege();
 const f = useFertigung();
 const auftrag = computed(() => b.auftrag(route.params.id));
 onMounted(() => b.auftraegeNeuLaden());
+// dasselbe Bauteil in anderen offenen Aufträgen (z. B. zweite Bestellung des Kunden): zusammen fertigen
+const laufend = computed(() => laufendeTeile(b.auftraege, f.liste));
+const parallelZu = (p) => (p.entfallen || !['Offen', 'In Fertigung'].includes(auftrag.value?.status) ? [] : anderswo(laufend.value, p.teil.bauteilId, auftrag.value.id, p.key));
 const lieferDialog = ref(false);
 // Bestellnummer des Kunden: auch bei laufendem Auftrag änderbar
 const bestellnrEdit = ref(false);
@@ -180,6 +185,7 @@ const bestellungDialog = ref(false);
             <span v-if="p.serienVon" class="inline-flex items-center gap-1 text-ink"><Hash :size="12" /> Seriennummern {{ bereichText(p.serienVon, p.serienBis, p.serienStellen) }}</span>
             <span class="inline-flex items-center gap-1"><CalendarDays :size="12" /> Liefertermin {{ p.termin ? datumMitKw(p.termin) : 'offen' }}</span>
           </div>
+          <ParallelHinweis :stellen="parallelZu(p)" class="mt-2" />
           <!-- was in der Bestellung des Kunden zu dieser Position steht -->
           <div v-if="p.bestellung" class="mt-2 rounded-xl border border-line px-3 py-2 text-xs">
             <div class="flex flex-wrap items-center gap-x-4 gap-y-0.5">

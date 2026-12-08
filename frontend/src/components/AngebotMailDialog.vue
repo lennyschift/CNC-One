@@ -1,10 +1,11 @@
 <script setup>
 // Beleg per Mail schicken. Angebot: bei einer Mail-Anfrage als Antwort im selben Verlauf, sonst an den Kontakt des Kunden.
 // Auftragsbestätigung (mit `auftrag`): an den Ansprechpartner des Auftrags. Rechnung (mit `rechnung`): an die Rechnungs-E-Mail
-// des Kunden, Betreff „Rechnung … zu Bestellnummer …“. Empfänger, Betreff und Text sind vorbelegt
+// des Kunden, Betreff „Rechnung … zu Bestellnummer …“. Nachfassen (Angebot mit `nachfassen`): Erinnerung an ein gesendetes
+// Angebot als Antwort auf unsere letzte Mail dazu, das PDF auf Wunsch noch einmal dabei. Empfänger, Betreff und Text sind vorbelegt
 // und änderbar; der Beleg hängt als PDF an. Links steht das PDF groß (mit Schalter für die Bauteilbilder), rechts die Mail.
 import { ref, computed, onMounted, defineAsyncComponent } from 'vue';
-import { X, Send, FileText, Reply, AlertTriangle, Loader, Download } from '@lucide/vue';
+import { X, Send, FileText, Reply, AlertTriangle, Loader, Download, BellRing } from '@lucide/vue';
 import { call } from '../data/api.js';
 import BilderSchalter from './BilderSchalter.vue';
 import MailHtml from './MailHtml.vue';
@@ -15,7 +16,7 @@ import { belegPdfUrl } from '../lib/belegpdf.js';
 import { useMail } from '../stores/mail.js';
 import { useUi } from '../stores/ui.js';
 
-const props = defineProps({ angebot: { type: Object, default: null }, auftrag: { type: Object, default: null }, rechnung: { type: Object, default: null } });
+const props = defineProps({ angebot: { type: Object, default: null }, auftrag: { type: Object, default: null }, rechnung: { type: Object, default: null }, nachfassen: { type: Boolean, default: false } });
 const emit = defineEmits(['schliessen', 'gesendet', 'bilder']);
 const DrawingViewer = defineAsyncComponent(() => import('./DrawingViewer.vue'));
 const ui = useUi();
@@ -26,15 +27,17 @@ const v = ref(null);
 const sendet = ref(false);
 const geladen = ref(Date.now()); // neu laden nach dem Umschalten der Bauteilbilder
 const zitieren = ref(true);
+const mitPdf = ref(true); // Nachfassen: Angebot noch einmal anhängen
 const istAdmin = (benutzer()?.rollen ?? []).some((x) => ['CNC Admin', 'System Manager'].includes(x));
 
 const re = computed(() => !!props.rechnung);
 const ab = computed(() => !re.value && !!props.auftrag);
+const nf = computed(() => !re.value && !ab.value && props.nachfassen);
 const kopf = computed(() => {
   if (re.value) return { titel: 'Rechnung per Mail senden', id: props.rechnung.nummer || props.rechnung.id, kunde: props.rechnung.kundeName };
   return ab.value
     ? { titel: 'Auftragsbestätigung per Mail senden', id: props.auftrag.id, kunde: props.auftrag.kundeName }
-    : { titel: 'Angebot per Mail senden', id: props.angebot.id, kunde: props.angebot.kopf.kundeName };
+    : { titel: nf.value ? 'Angebot nachfassen' : 'Angebot per Mail senden', id: props.angebot.id, kunde: props.angebot.kopf.kundeName };
 });
 const beleg = computed(() => {
   if (re.value) return { doctype: 'Rechnung', id: props.rechnung.id };
@@ -46,6 +49,7 @@ function bilderGeaendert() { geladen.value = Date.now(); emit('bilder'); }
 onMounted(async () => {
   try {
     if (re.value) v.value = await call('cnc_one.api.mail.rechnung_vorschlag', { rechnung: props.rechnung.id });
+    else if (nf.value) v.value = await call('cnc_one.api.mail.nachfassen_vorschlag', { angebot: props.angebot.id });
     else v.value = ab.value
       ? await call('cnc_one.api.mail.ab_vorschlag', { auftrag: props.auftrag.id })
       : await call('cnc_one.api.mail.antwort_vorschlag', { angebot: props.angebot.id });
@@ -66,6 +70,14 @@ async function senden() {
       const r = await call('cnc_one.api.mail.ab_senden', { auftrag: props.auftrag.id, an: v.value.an, cc: v.value.cc, betreff: v.value.betreff, text: v.value.text });
       belege.auftragEinsetzen(r.auftrag);
       ui.toast(`Auftragsbestätigung an ${v.value.an} geschickt`, 'ok');
+      if (r.hinweis) ui.toast(r.hinweis, 'warn');
+      emit('gesendet', r);
+      return;
+    }
+    if (nf.value) {
+      const r = await call('cnc_one.api.mail.nachfassen_senden', { angebot: props.angebot.id, an: v.value.an, cc: v.value.cc, betreff: v.value.betreff, text: v.value.text, pdf: mitPdf.value ? 1 : 0 });
+      belege.einsetzen(r.angebot);
+      ui.toast(`Nachgefasst: Mail an ${v.value.an} geschickt`, 'ok');
       if (r.hinweis) ui.toast(r.hinweis, 'warn');
       emit('gesendet', r);
       return;
@@ -103,7 +115,7 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <section class="flex min-h-[40vh] min-w-0 flex-col border-b border-line bg-surface2/50 lg:border-b-0 lg:border-r">
             <div class="flex flex-wrap items-center gap-3 px-4 py-2">
               <span class="flex min-w-0 flex-1 items-center gap-1.5 truncate text-xs text-mute"><FileText :size="14" class="shrink-0" /> {{ v?.anhang || 'PDF' }}</span>
-              <BilderSchalter v-if="!re" :doctype="beleg.doctype" :beleg-id="beleg.id" @geaendert="bilderGeaendert" />
+              <BilderSchalter v-if="!re && !nf" :doctype="beleg.doctype" :beleg-id="beleg.id" @geaendert="bilderGeaendert" />
               <a :href="pdfUrl" :download="v?.anhang" class="btn !py-1 text-xs"><Download :size="14" /> Herunterladen</a>
             </div>
             <div class="min-h-0 flex-1 px-3 pb-3"><DrawingViewer :key="pdfUrl" :url="pdfUrl" :name="v?.anhang || ''" /></div>
@@ -112,6 +124,9 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <div v-else class="min-h-0 space-y-3 overflow-auto px-6 py-5">
             <p v-if="v.ohneAdresse" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /> Beim Kunden ist keine E-Mail für Rechnungen hinterlegt (Stammdaten → Kunden → Steuer und Rechnung). Bitte die Adresse hier eintragen.</p>
             <p v-if="v.gesendetAm" class="rounded-xl bg-surface2 px-3 py-2 text-sm">Schon gesendet am {{ zeit(v.gesendetAm) }}. Erneut senden schickt die aktuelle Fassung.</p>
+            <p v-if="nf" class="flex items-start gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-sm"><BellRing :size="15" class="mt-0.5 shrink-0 text-accent" />
+              <span>Angebot gesendet am {{ zeit(v.versandt) }}<template v-if="v.anzahl">, schon {{ v.anzahl }}× nachgefasst (zuletzt {{ zeit(v.nachgefasst) }})</template>.
+                <template v-if="v.bezug"> Die Mail geht als Antwort auf „{{ v.bezug.betreff }}“ vom {{ zeit(v.bezug.datum) }}, im selben Verlauf.</template></span></p>
             <p v-if="v.antwortAuf" class="flex items-center gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-sm"><Reply :size="15" class="shrink-0 text-accent" /> Antwort auf die Anfrage von <strong>{{ v.antwortAuf.vonName }}</strong> vom {{ zeit(v.antwortAuf.datum) }}, im selben Verlauf</p>
             <p v-if="!v.bereit" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn">
               <AlertTriangle :size="15" class="mt-0.5 shrink-0" />
@@ -131,12 +146,14 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
                 </div>
               </div>
             </div>
-            <p class="flex items-center gap-1.5 text-xs text-mute"><FileText :size="14" /> Anhang: {{ v.anhang }}</p>
+            <Toggle v-if="nf" v-model="mitPdf" klein :label="`Angebot noch einmal anhängen (${v.anhang})`" />
+            <p v-else class="flex items-center gap-1.5 text-xs text-mute"><FileText :size="14" /> Anhang: {{ v.anhang }}</p>
           </div>
           </div>
 
           <footer class="flex items-center justify-end gap-2 border-t border-line px-6 py-4">
-            <span v-if="!ab && !re && angebot.status === 'Entwurf'" class="mr-auto text-xs text-mute">Nach dem Senden steht das Angebot auf „Gesendet“.</span>
+            <span v-if="nf" class="mr-auto text-xs text-mute">Am Angebot wird „nachgefasst am“ vermerkt; die Klingel erinnert erst nach der eingestellten Frist wieder.</span>
+            <span v-else-if="!ab && !re && angebot.status === 'Entwurf'" class="mr-auto text-xs text-mute">Nach dem Senden steht das Angebot auf „Gesendet“.</span>
             <button class="btn" @click="emit('schliessen')">Abbrechen</button>
             <button class="btn btn-primary" :disabled="!v || !v.bereit || sendet || !v.an.trim()" :class="!v || !v.bereit || !v.an.trim() ? 'pointer-events-none opacity-40' : ''" @click="senden">
               <Send :size="15" /> {{ sendet ? 'Wird gesendet …' : 'Senden' }}
