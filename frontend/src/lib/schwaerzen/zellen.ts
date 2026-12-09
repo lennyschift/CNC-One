@@ -130,6 +130,26 @@ export function nachbar(linien: Linien, z: Box, richtung: "rechts" | "unten", se
   return zelleAn(linien, (z.x0 + z.x1) / 2, z.y1 + 1.5, seite);
 }
 
+/**
+ * Spalte einer Tabelle ab der Kopfzelle: die Zellen darüber bzw. darunter, solange sie genau so breit sind wie die
+ * Kopfzelle (gleiche senkrechte Linien links und rechts). Endet an einer breiteren/schmaleren Zelle (z. B. Blattformat-
+ * Feld über der Änderungstabelle) oder wo die Linien aufhören. Unabhängig von der Lage auf dem Blatt.
+ */
+export function spalteZellen(linien: Linien, kopf: Box, richtung: "oben" | "unten", seite: { breite: number; hoehe: number }, max = 60): Box[] {
+  const start = zelleUm(linien, kopf, seite);
+  if (!start) return [];
+  const cx = (start.x0 + start.x1) / 2;
+  const out: Box[] = [];
+  let z: Box = start;
+  for (let i = 0; i < max; i++) {
+    const n = richtung === "oben" ? zelleAn(linien, cx, z.y0 - 1.5, seite) : zelleAn(linien, cx, z.y1 + 1.5, seite);
+    if (!n || Math.abs(n.x0 - start.x0) > 2 || Math.abs(n.x1 - start.x1) > 2) break;
+    out.push(n);
+    z = n;
+  }
+  return out;
+}
+
 export const innen = (z: Box, b: Box) => {
   const cx = (b.x0 + b.x1) / 2;
   const cy = (b.y0 + b.y1) / 2;

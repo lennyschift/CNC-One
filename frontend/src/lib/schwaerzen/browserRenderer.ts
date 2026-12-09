@@ -1,4 +1,28 @@
 import type { PageRenderer, RenderedPage } from "./renderer";
+import { DEFAULT_EXPORT_SETTINGS } from "./types";
+
+/**
+ * Mindest-Strichstärke beim Rendern: jede Linie, die auf der Leinwand dünner als `minPx` Pixel wäre (Haarlinien aus CAD
+ * sind sonst genau 1 Pixel), wird mit `minPx` gezeichnet. Text und Füllungen bleiben unberührt.
+ */
+export function mindestStrich(ctx: CanvasRenderingContext2D, minPx: number): void {
+  if (!(minPx > 1)) return;
+  const nativ = ctx.stroke.bind(ctx) as (...a: unknown[]) => void;
+  (ctx as unknown as { stroke: (...a: unknown[]) => void }).stroke = (...args: unknown[]) => {
+    const t = ctx.getTransform();
+    const s = Math.sqrt(Math.abs(t.a * t.d - t.b * t.c)) || 1;
+    if (ctx.lineWidth * s >= minPx) return nativ(...args);
+    const vorher = ctx.lineWidth;
+    ctx.lineWidth = minPx / s;
+    try {
+      nativ(...args);
+    } finally {
+      ctx.lineWidth = vorher;
+    }
+  };
+}
+/** Pixel je mm bei `scale` (Pixel je pt). */
+export const strichPx = (scale: number, mm = DEFAULT_EXPORT_SETTINGS.minStrichMm ?? 0) => (mm / 25.4) * 72 * scale;
 
 /** Eine Leinwand als Seite, auf die gemalt und aus der Pixel gelesen werden können. */
 export function wrapCanvas(canvas: HTMLCanvasElement): RenderedPage {
@@ -57,6 +81,7 @@ export const browserRenderer: PageRenderer = {
     if (ctx) {
       ctx.fillStyle = "#ffffff";
       ctx.fillRect(0, 0, canvas.width, canvas.height);
+      mindestStrich(ctx, strichPx(scale));
     }
     await page.render({ canvas, viewport }).promise;
     return wrapCanvas(canvas);

@@ -12,7 +12,7 @@ import { DEFAULT_EXPORT_SETTINGS } from './types';
 import { seitenDaten } from './anlernen';
 import { detectAnnotations } from './annotations';
 import { verkleinerungsStufen } from './verkleinern';
-import { wrapCanvas } from './browserRenderer';
+import { wrapCanvas, mindestStrich, strichPx } from './browserRenderer';
 import { normToPixelRect, planRenderScale } from './geometry';
 import { paintAreas } from './paintAreas';
 import { parseHexColor } from './types';
@@ -95,6 +95,7 @@ async function basis(doc, nr, scale) {
   const ctx = canvas.getContext('2d', { willReadFrequently: true });
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  mindestStrich(ctx, strichPx(scale)); // wie beim Speichern
   await page.render({ canvas, viewport: vp }).promise;
   // wie beim Speichern: Linien kräftiger, bevor geschwärzt wird (sonst wirkt das Ergebnis dunkler als die Vorschau)
   if (DEFAULT_EXPORT_SETTINGS.linienStaerken) wrapCanvas(canvas).thicken(Math.max(1, Math.round((scale * 72) / 450)));

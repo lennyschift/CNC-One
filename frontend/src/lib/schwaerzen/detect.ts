@@ -44,8 +44,8 @@ export async function runDetection(opts: {
 
   const text = await detectTextOnDocument(doc, rules, {
     signal,
-    // CNC One: Tabellenlinien aus einem Bild der Seite für die Zellen-Regel (nur wenn es Zellen-Stichwörter gibt)
-    renderer: (rules.cellKeywords ?? []).length ? (opts.renderer ?? browserRenderer) : undefined,
+    // CNC One: Tabellenlinien aus einem Bild der Seite für die Zellen-Regel und die Spalten der Änderungstabelle
+    renderer: [...(rules.cellKeywords ?? []), ...rules.changeTableKeywords, ...(rules.columnAboveKeywords ?? [])].length ? (opts.renderer ?? browserRenderer) : undefined,
     onPage: (page) => opts.onProgress?.({ phase: "text", page, pageCount }),
   });
   const allLogos = [...rules.logos, ...(opts.extraLogos ?? [])];

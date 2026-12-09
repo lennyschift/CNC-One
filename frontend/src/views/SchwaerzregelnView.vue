@@ -24,8 +24,8 @@ const LISTEN = [
   { key: 'cellKeywords', label: 'Zelle im Schriftfeld', text: 'Stichwort legt die Zelle fest; geschwärzt wird ihr Inhalt, sonst die Zelle rechts, sonst darunter (z. B. „Gez.“, „Konstrukteur“)' },
   { key: 'labelRightKeywords', label: 'Beschriftung → Werte rechts daneben', text: 'z. B. „Gez.“, „Gepr.“: Name und Datum daneben' },
   { key: 'headerKeywords', label: 'Kopfzeile → Text darunter', text: 'z. B. „Name“, „Abt.“ im Schriftfeld' },
-  { key: 'changeTableKeywords', label: 'Änderungstabelle: ganze Spalte darunter', text: 'muss auch als Kopfzeile eingetragen sein; obere 35 % der Seite' },
-  { key: 'columnAboveKeywords', label: 'Änderungstabelle: Spalte darüber', text: 'für Tabellen, die nach oben wachsen; untere 35 % der Seite' },
+  { key: 'changeTableKeywords', label: 'Änderungstabelle: ganze Spalte darunter', text: 'Spaltenkopf, z. B. „Name“: alles in der Spalte darunter bis zum Ende der Tabelle (über die Tabellenlinien, egal wo auf dem Blatt)' },
+  { key: 'columnAboveKeywords', label: 'Änderungstabelle: Spalte darüber', text: 'für Tabellen, die nach oben wachsen (Kopf unten, z. B. „Name“): alles in der Spalte darüber bis zum Ende der Tabelle' },
 ];
 const ZONEN = { all: 'überall', top: 'oben', bottom: 'unten', left: 'links', right: 'rechts', corners: 'Ecken' };
 

@@ -72,3 +72,40 @@ describe("Zellen-Regel beim Schwärzen", () => {
     expect(zellenWerte(assembleLines(items), LINIEN, 842, 842, ["Gez."], {}, ["Datum", "Name"])).toEqual([]);
   });
 });
+
+describe("Änderungstabelle über die Tabellenlinien (keine Seitenzonen)", () => {
+  // nach oben wachsende Tabelle mitten auf dem Blatt, darunter das Schriftfeld mit eigenem „Name“:
+  //   y 300 |  B  | AN-1 | 03.06.26 | MUSTER  |
+  //   y 315 |  A  | AN-2 | 24.03.26 | BEISPIEL|
+  //   y 330 | Rev.| Änd. | Datum    | Name    |   ← Kopf
+  //   y 345 | Gez.        | 12.03.26 | Name    |   (Schriftfeld: hier steht „Name“ als Beschriftung, darüber anderes Raster)
+  const xs = [100, 130, 200, 260, 330];
+  const L: Linien = {
+    h: [300, 315, 330, 345, 360].map((y) => ({ y, x0: 100, x1: 330 })),
+    v: [...xs.map((x) => ({ x, y0: 300, y1: 345 })), { x: 100, y0: 345, y1: 360 }, { x: 260, y0: 345, y1: 360 }, { x: 330, y0: 345, y1: 360 }, { x: 200, y0: 345, y1: 360 }],
+  };
+  const item = (str: string, x: number, y: number, w: number): PageTextItem =>
+    ({ str, matrix: [8, 0, 0, -8, x, y], fontSize: 8, widthPt: w, bbox: { x0: x, y0: y - 8, x1: x + w, y1: y + 2 } }) as unknown as PageTextItem;
+  const items = [
+    item("B", 110, 311, 6), item("AN-1", 140, 311, 25), item("03.06.26", 205, 311, 35), item("MUSTER", 270, 311, 40),
+    item("A", 110, 326, 6), item("AN-2", 140, 326, 25), item("24.03.26", 205, 326, 35), item("BEISPIEL", 270, 326, 45),
+    item("Rev.", 105, 341, 15), item("Änderungen", 135, 341, 50), item("Datum", 210, 341, 25), item("Name", 280, 341, 22),
+    item("Gez.", 105, 356, 15), item("12.03.26", 205, 356, 35), item("Name", 280, 356, 22),
+  ];
+  const regeln = { directKeywords: [], headerKeywords: [], changeTableKeywords: [], columnAboveKeywords: ["Name"], detectEmail: false, detectPhone: false } as never;
+  it("schwärzt die Namen über „Name“, nicht die Beschriftungen, und zwar bis zum Tabellenende", async () => {
+    const { detectTextRules } = await import("./textRules");
+    const r = detectTextRules({ items, pageWidthPt: 842, pageHeightPt: 595, rules: regeln, linien: L });
+    const spalte = r.filter((d) => d.kind === "changeTable");
+    const cy = spalte.map((d) => Math.round((d.rect.y0 + d.rect.y1) / 2)).sort();
+    expect(cy).toEqual([308, 323]);
+    expect(spalte.every((d) => d.rect.x0 >= 260 && d.rect.x1 <= 330)).toBe(true);
+  });
+  it("Spalte darunter: gleicher Weg nach unten", async () => {
+    const { detectTextRules } = await import("./textRules");
+    const oben = items.map((i) => ({ ...i, matrix: [8, 0, 0, -8, (i as never as { matrix: number[] }).matrix[4], 660 - (i as never as { matrix: number[] }).matrix[5] + 8] }) as unknown as PageTextItem);
+    const L2: Linien = { h: L.h.map((l) => ({ ...l, y: 660 - l.y })), v: L.v.map((l) => ({ ...l, y0: 660 - l.y1, y1: 660 - l.y0 })) };
+    const r = detectTextRules({ items: oben, pageWidthPt: 842, pageHeightPt: 900, rules: { ...(regeln as object), columnAboveKeywords: [], changeTableKeywords: ["Datum"] } as never, linien: L2 });
+    expect(r.filter((d) => d.kind === "changeTable").length).toBe(2);
+  });
+});

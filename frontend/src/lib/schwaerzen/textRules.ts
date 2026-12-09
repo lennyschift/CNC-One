@@ -3,7 +3,7 @@ import { looksLikePhone } from "./sensitive";
 import type { RuleSet } from "./rules";
 import type { PageTextItem } from "./textItems";
 import type { RuleKind } from "./types";
-import { innen, nachDemStichwort, ohneSchrift, wertZellen, zelleUm, type Linien, type Richtung } from "./zellen";
+import { innen, nachDemStichwort, ohneSchrift, spalteZellen, wertZellen, zelleUm, type Linien, type Richtung } from "./zellen";
 
 /*
  * Text-based detection: port of the rules of auto_redact_v11_robust.py as
@@ -480,55 +480,66 @@ export function zellenWerte(lines: readonly Line[], linien: Linien, W: number, H
   return out;
 }
 
-const TABLE_ZONE_TOP_FRAC = 0.35;
-
 export function detectTextRules(input: TextRuleInput): Detection[] {
   const { items, pageWidthPt: W, pageHeightPt: H, rules } = input;
   const lines = assembleLines(items);
   const out: Detection[] = [];
 
-  // 1) header words → text below / revision-table column
+  // Spalten von Änderungstabellen über die gezeichneten Tabellenlinien: Kopfzelle („Name“) finden, dann Zelle für Zelle nach
+  // unten bzw. oben, solange die Spalte gleich breit bleibt. Gilt für jedes Vorkommen, egal wo auf dem Blatt. Nur ohne
+  // Linien um das Wort (z. B. Tabelle ohne Rahmen) greift die Textsuche in der Spalte (columnRows).
+  const seite = { breite: W, hoehe: H };
+  const linienOhneSchrift = input.linien ? ohneSchrift(input.linien, horizontalBoxes(items)) : null;
+  const kopfWoerter = new Set([
+    ...BESCHRIFTUNGEN,
+    ...[...rules.headerKeywords, ...rules.changeTableKeywords, ...(rules.columnAboveKeywords ?? [])].map((k) => normalizeKeyword(k).replace(/[.:]+$/, "")),
+  ]);
+  const nurBeschriftung = (t: string) => {
+    const n = normalizeKeyword(t).replace(/[.:\s]+$/, "");
+    return !n || kopfWoerter.has(n);
+  };
+  const spalteUeberLinien = (h: Header, richtung: "oben" | "unten", grund: string): boolean => {
+    if (!linienOhneSchrift) return false;
+    const zellen = spalteZellen(linienOhneSchrift, h.box, richtung, seite);
+    if (!zellen.length) return false;
+    for (const z of zellen) {
+      const drin = lines.flatMap((l) => l.items).filter((li) => innen(z, li.geo.tight) && /\S/u.test(li.item.str));
+      // nur Beschriftungen in der Zelle: die nächste Kopfzeile (z. B. Schriftfeld) – die Spalte ist hier zu Ende
+      if (drin.length && drin.every((li) => nurBeschriftung(li.item.str))) break;
+      {
+        for (const li of drin) {
+          if (nurBeschriftung(li.item.str)) continue;
+          const k = pad(li.geo.tight);
+          out.push({ rect: { x0: Math.max(z.x0 + 0.5, k.x0), y0: Math.max(z.y0 + 0.5, k.y0), x1: Math.min(z.x1 - 0.5, k.x1), y1: Math.min(z.y1 - 0.5, k.y1) }, reason: grund, kind: "changeTable" });
+        }
+      }
+    }
+    return true;
+  };
+
+  // 1) header words → text below / revision-table column below
   const changeSet = new Set(rules.changeTableKeywords.map((k) => k.toLowerCase().trim()));
-  const headers = findHeaders(lines, rules.headerKeywords);
-  const topmost = new Map<string, Rect>();
-  for (const h of headers) {
-    const key = h.keyword.toLowerCase().trim();
-    if (!changeSet.has(key) || h.box.y1 > TABLE_ZONE_TOP_FRAC * H) continue;
-    const cur = topmost.get(key);
-    if (!cur || h.box.y0 < cur.y0) topmost.set(key, h.box);
-  }
+  const headers = findHeaders(lines, [...new Set([...rules.headerKeywords, ...rules.changeTableKeywords])]);
   for (const h of headers) {
     const key = h.keyword.toLowerCase().trim();
     if (changeSet.has(key)) {
-      const top = topmost.get(key);
-      if (!top || Math.abs(h.box.x0 - top.x0) > 2 || Math.abs(h.box.y0 - top.y0) > 2) continue; // only the first one in the upper 35 %
-      for (const r of columnRows(horizontalBoxes(items), h.box, W, H)) {
-        out.push({ rect: r, reason: `Änderungstabelle ‚${h.keyword}‘`, kind: "changeTable" });
-      }
+      const grund = `Änderungstabelle ‚${h.keyword}‘`;
+      if (spalteUeberLinien(h, "unten", grund)) continue;
+      for (const r of columnRows(horizontalBoxes(items), h.box, W, H)) out.push({ rect: r, reason: grund, kind: "changeTable" });
       continue;
     }
     const under = textUnderHeader(items, h.box);
     if (under) out.push({ rect: under, reason: `Unter Kopfzeile ‚${h.keyword}‘`, kind: "header" });
   }
 
-  // 1b) revision tables that grow UPWARD (header at the bottom, rows above it): the column ABOVE the header, lowest 35 % of the page
+  // 1b) revision tables that grow UPWARD (header at the bottom, rows above it): the column ABOVE the header
   const aboveKeywords = rules.columnAboveKeywords ?? [];
   if (aboveKeywords.length > 0) {
-    const boxes = horizontalBoxes(items);
-    const flipped = boxes.map((b) => flipY(b, H));
-    const aboveHeaders = findHeaders(lines, aboveKeywords).filter((h) => flipY(h.box, H).y1 <= TABLE_ZONE_TOP_FRAC * H);
-    const lowest = new Map<string, Rect>(); // the lowest header of each word = first one seen from the bottom edge
-    for (const h of aboveHeaders) {
-      const key = h.keyword.toLowerCase().trim();
-      const cur = lowest.get(key);
-      if (!cur || h.box.y1 > cur.y1) lowest.set(key, h.box);
-    }
-    for (const h of aboveHeaders) {
-      const top = lowest.get(h.keyword.toLowerCase().trim());
-      if (!top || Math.abs(h.box.x0 - top.x0) > 2 || Math.abs(h.box.y0 - top.y0) > 2) continue;
-      for (const r of columnRows(flipped, flipY(h.box, H), W, H)) {
-        out.push({ rect: flipY(r, H), reason: `Spalte über ‚${h.keyword}‘ (Änderungstabelle)`, kind: "changeTable" });
-      }
+    const flipped = horizontalBoxes(items).map((b) => flipY(b, H));
+    for (const h of findHeaders(lines, aboveKeywords)) {
+      const grund = `Spalte über ‚${h.keyword}‘ (Änderungstabelle)`;
+      if (spalteUeberLinien(h, "oben", grund)) continue;
+      for (const r of columnRows(flipped, flipY(h.box, H), W, H)) out.push({ rect: flipY(r, H), reason: grund, kind: "changeTable" });
     }
   }
 

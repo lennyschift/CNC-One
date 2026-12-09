@@ -47,7 +47,7 @@ export interface RuleSet {
   changeTableKeywords: string[];
   /** Beschriftungen („Gez.“, „Gepr.“): die Felder RECHTS daneben in derselben Zeile werden geschwärzt. */
   labelRightKeywords: string[];
-  /** Spaltenköpfe von Änderungstabellen, die nach OBEN wachsen (unterste 35 % der Seite). */
+  /** Spaltenköpfe von Änderungstabellen, die nach OBEN wachsen (über die Tabellenlinien, überall auf dem Blatt). */
   columnAboveKeywords: string[];
   /** CNC One: Stichwort legt die Zelle im Schriftfeld fest; geschwärzt wird ihr Inhalt / die Zelle rechts / darunter. */
   cellKeywords: string[];

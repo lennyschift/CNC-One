@@ -22,8 +22,8 @@ const LISTEN = [
   { key: 'cellKeywords', label: 'Zelle im Schriftfeld', text: 'Stichwort legt die Zelle fest; geschwärzt wird ihr Inhalt, sonst die Zelle rechts, sonst darunter (z. B. „Gez.“, „Konstrukteur“)', haupt: true },
   { key: 'labelRightKeywords', label: 'Beschriftung → Wert rechts daneben', text: 'z. B. „Gez.“, „Gepr.“, „Datum“: der Name daneben wird geschwärzt' },
   { key: 'headerKeywords', label: 'Kopfzeile → Text darunter', text: 'z. B. „Name“, „Abt.“ im Schriftfeld' },
-  { key: 'changeTableKeywords', label: 'Änderungstabelle: Spalte darunter', text: 'auch als Kopfzeile eintragen; obere 35 % der Seite' },
-  { key: 'columnAboveKeywords', label: 'Änderungstabelle: Spalte darüber', text: 'für Tabellen, die nach oben wachsen; untere 35 % der Seite' },
+  { key: 'changeTableKeywords', label: 'Änderungstabelle: Spalte darunter', text: 'Spaltenkopf, z. B. „Name“: alles in der Spalte darunter bis zum Ende der Tabelle (über die Tabellenlinien, egal wo auf dem Blatt)' },
+  { key: 'columnAboveKeywords', label: 'Änderungstabelle: Spalte darüber', text: 'für Tabellen, die nach oben wachsen (Kopf unten, z. B. „Name“): alles in der Spalte darüber bis zum Ende der Tabelle' },
 ];
 const ZONEN = { all: 'überall', top: 'oben', bottom: 'unten', left: 'links', right: 'rechts', corners: 'Ecken' };
 
@@ -123,11 +123,17 @@ defineExpose({ speichernWennGeaendert: async () => (geaendert.value ? speichern(
         <div v-for="(l, i) in f.regeln.logos" :key="l.id" class="flex flex-wrap items-center gap-3 rounded-xl border border-line bg-surface p-2">
           <img :src="l.dataUrl" alt="" class="h-12 max-w-[140px] rounded bg-white object-contain" />
           <input v-model="l.name" class="field !w-40 !py-1 text-xs" :disabled="!darf" />
-          <label class="flex items-center gap-1 text-xs text-mute" title="Wie ähnlich ein Fund sein muss (höher = strenger)">Schwelle <input v-model.number="opt(l.id).threshold" type="number" min="0.3" max="0.95" step="0.05" class="field !w-20 !py-1 text-xs" :placeholder="String(f.regeln.logoThreshold ?? 0.45)" /></label>
-          <label class="flex items-center gap-1 text-xs text-mute">Suchen <select v-model="opt(l.id).zone" class="field !w-auto !py-1 text-xs"><option v-for="(t, z) in ZONEN" :key="z" :value="z">{{ t }}</option></select></label>
+          <label class="flex items-center gap-1 text-xs text-mute" title="Wie ähnlich eine Stelle dem Logo sein muss: höher = strenger (weniger Fehltreffer), niedriger = findet mehr (auch Fremdes). Leer = Standard">Schwelle <input v-model.number="opt(l.id).threshold" type="number" min="0.3" max="0.95" step="0.05" class="field !w-20 !py-1 text-xs" :placeholder="String(f.regeln.logoThreshold ?? 0.45)" /></label>
+          <label class="flex items-center gap-1 text-xs text-mute">Suchen <select :value="opt(l.id).zone || 'all'" @change="opt(l.id).zone = $event.target.value" class="field !w-auto !py-1 text-xs"><option v-for="(t, z) in ZONEN" :key="z" :value="z">{{ t }}</option></select></label>
           <Toggle v-model="l.enabled" klein label="aktiv" />
           <button v-if="darf" type="button" class="ml-auto text-mute hover:text-accent" title="Logo entfernen" @click="logoWeg(i)"><Trash2 :size="14" /></button>
         </div>
+        <p v-if="f.regeln.logos?.length" class="text-xs leading-relaxed text-mute">
+          <strong class="font-medium text-ink">Schwelle</strong> (0,30–0,95, leer = {{ String(f.regeln.logoThreshold ?? 0.45).replace('.', ',') }}): wie ähnlich eine Stelle der Zeichnung dem Logo sein muss, damit sie geschwärzt wird.
+          <strong class="font-medium text-ink">Höher</strong> = strenger: nur fast gleiche Stellen, kaum Fehltreffer – ein verkleinertes, unscharfes oder leicht anderes Logo wird aber eher übersehen.
+          <strong class="font-medium text-ink">Niedriger</strong> = findet auch abgewandelte Logos, schwärzt aber eher Fremdes mit (Text, Symbole).
+          Wird das Logo nicht gefunden, um 0,05 senken; schwärzt es zu viel, um 0,05 erhöhen. „Suchen“ schränkt ein, wo auf dem Blatt gesucht wird.
+        </p>
         <p v-if="!f.regeln.logos?.length" class="text-xs text-mute">Noch kein Logo. Am besten das Logo aus einer Zeichnung des Kunden ausschneiden (Windows: Win+Umschalt+S) und hier einfügen.</p>
       </div>
     </section>

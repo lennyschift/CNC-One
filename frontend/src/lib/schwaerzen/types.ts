@@ -57,6 +57,8 @@ export interface ExportSettings {
    * wirkt die Zeichnung sonst blass.
    */
   linienStaerken?: boolean;
+  /** CNC One: dünnste Linie im Bild (mm). Haarlinien wären sonst 1 Pixel und wirken am Bildschirm grau; 0 = aus. */
+  minStrichMm?: number;
 }
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
@@ -69,6 +71,9 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   keepLines: true,
   // aus (Wunsch 2026-12-01): das Ergebnis soll wie das Original aussehen, nicht mit dickeren Linien
   linienStaerken: false,
+  // Haarlinien (CAD) auf mindestens 0,15 mm: wirken sonst blass, weil der Betrachter 1-Pixel-Linien beim Verkleinern grau mittelt.
+  // Nur Linien, Text und Flächen bleiben unverändert (anders als linienStaerken).
+  minStrichMm: 0.15,
 };
 
 export const LIMITS = {
