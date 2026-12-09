@@ -32,6 +32,8 @@ export function neuesTeil(name = 'Neues Bauteil') {
     stueckBetrag: 0,
     material: '',
     materialPreisKg: 0,
+    materialPreisArt: 'kg', // 'kg' = Gewicht × €/kg, 'stueck' = fester Betrag je Stück
+    materialStueckFest: 0,
     gewichtKg: 0,
     aufmass: 0,
     pauschalMaterial: 0,

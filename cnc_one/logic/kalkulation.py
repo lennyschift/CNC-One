@@ -86,6 +86,9 @@ def fremd_pro_stueck(p):
 
 
 def material_pro_stueck(p):
+	"""Gewicht × €/kg, oder ein fester Betrag je Stück (materialPreisArt "stueck"); wie materialProStueck in calc.js."""
+	if p.get("materialPreisArt") == "stueck":
+		return r2(num(p.get("materialStueckFest")))
 	return r2(num(p.get("gewichtKg")) * num(p.get("materialPreisKg")))
 
 

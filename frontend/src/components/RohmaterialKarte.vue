@@ -147,6 +147,13 @@ const jeEinheit = computed(() => {
 });
 const kg = (v) => `${zahl(v, v < 1 ? 3 : 2)} kg`;
 const proStueck = computed(() => materialProStueck(props.teil));
+const festJeStueck = computed(() => props.teil.materialPreisArt === 'stueck');
+function stueckAn() {
+  if (!festJeStueck.value && !(Number(props.teil.materialStueckFest) > 0)) props.teil.materialStueckFest = proStueck.value;
+  props.teil.materialPreisArt = 'stueck';
+}
+// Kurzer Preistext: Gewicht × €/kg oder der feste Betrag je Stück
+const preisText = computed(() => (festJeStueck.value ? `fest ${eur(proStueck.value)} je Stück` : `${kg(props.teil.gewichtKg || 0)} × ${eur(props.teil.materialPreisKg || 0)}/kg`));
 </script>
 
 <template>
@@ -157,7 +164,7 @@ const proStueck = computed(() => materialProStueck(props.teil));
         <div class="grid h-10 w-10 shrink-0 place-items-center rounded-xl text-lg font-bold" :style="iso ? { background: iso.farbe, color: iso.schrift } : {}" :class="iso ? '' : 'border-2 border-dashed border-line text-mute'" :title="iso ? `ISO ${iso.code}: ${iso.name}` : 'ISO-Gruppe unbekannt'">{{ iso?.code ?? '?' }}</div>
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5"><span class="truncate font-medium" :class="teil.material ? '' : 'text-mute'">{{ artikel || 'Werkstoff wählen' }}</span><Pencil :size="12" class="shrink-0 text-mute opacity-0 transition group-hover:opacity-100" /></div>
-          <div class="truncate text-xs text-mute tnum">{{ rohText(roh) ? rohText(roh) + ' mm' : 'Abmessung und Zuschnitt fehlen' }}<template v-if="!ohnePreis"> · {{ kg(teil.gewichtKg || 0) }} × {{ eur(teil.materialPreisKg || 0) }}/kg</template></div>
+          <div class="text-xs text-mute tnum">{{ rohText(roh) ? rohText(roh) + ' mm' : 'Abmessung und Zuschnitt fehlen' }}<template v-if="!ohnePreis"> · {{ preisText }}</template></div>
           <div v-if="anf.zeugnis || anf.pruefungen?.length || roh.ausLager" class="mt-1 flex flex-wrap gap-1">
             <span v-if="anf.zeugnis" class="chip !text-[10px]"><FileBadge :size="11" /> {{ zeugnisKurz(anf.zeugnis) }}</span>
             <span v-for="p in anf.pruefungen" :key="p" class="chip !text-[10px]"><ShieldCheck :size="11" /> {{ p }}</span>
@@ -183,7 +190,7 @@ const proStueck = computed(() => materialProStueck(props.teil));
             <div class="truncate text-base font-semibold" :class="teil.material ? '' : 'text-mute'">{{ artikel || 'Werkstoff wählen' }}</div>
             <div class="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-sm text-mute">
               <span v-if="rohText(roh)" class="font-medium text-ink tnum">{{ rohText(roh) }} mm</span><span v-else>Abmessung und Zuschnitt fehlen</span>
-              <span v-if="!ohnePreis" class="tnum">{{ kg(teil.gewichtKg || 0) }} × {{ eur(teil.materialPreisKg || 0) }}/kg</span>
+              <span v-if="!ohnePreis" class="tnum">{{ preisText }}</span>
             </div>
           </div>
           <div v-if="!ohnePreis" class="shrink-0 text-right"><div class="label">je Stück</div><div class="text-xl font-semibold tnum">{{ eur(proStueck) }}</div></div>
@@ -244,7 +251,17 @@ const proStueck = computed(() => materialProStueck(props.teil));
                     </div>
                     <NumField v-else v-model="teil.gewichtKg" unit="kg" :step="0.05" :decimals="3" />
                   </div>
-                  <NumField v-model="teil.materialPreisKg" label="Preis" unit="€/kg" :hint="'= ' + eur(proStueck) + ' je Stück'" />
+                  <div>
+                    <div class="mb-1 flex items-center justify-between gap-2">
+                      <span class="label">Preis</span>
+                      <span class="inline-flex rounded-lg border border-line bg-surface2 p-px text-[11px]" role="radiogroup" aria-label="Materialpreis je kg oder je Stück">
+                        <button type="button" role="radio" :aria-checked="!festJeStueck" class="rounded-md px-2" :class="!festJeStueck ? 'bg-surface font-semibold text-accent shadow-sm' : 'text-mute'" @click="teil.materialPreisArt = 'kg'">€/kg</button>
+                        <button type="button" role="radio" :aria-checked="festJeStueck" class="rounded-md px-2" :class="festJeStueck ? 'bg-surface font-semibold text-accent shadow-sm' : 'text-mute'" @click="stueckAn">€/Stk</button>
+                      </span>
+                    </div>
+                    <NumField v-if="festJeStueck" v-model="teil.materialStueckFest" unit="€/Stk" hint="fester Betrag je Stück, Gewicht zählt nicht" />
+                    <NumField v-else v-model="teil.materialPreisKg" unit="€/kg" :hint="'= ' + eur(proStueck) + ' je Stück'" />
+                  </div>
                   <NumField v-model="teil.pauschalMaterial" label="Pauschal Material (einmalig)" unit="€" />
                   <div class="flex flex-col justify-end gap-2 pb-1">
                     <Toggle v-model="teil.pauschalAlsZeile" klein label="Pauschale als eigene Zeile" />
@@ -281,7 +298,7 @@ const proStueck = computed(() => materialProStueck(props.teil));
             </div>
 
             <footer class="flex items-center gap-2 border-t border-line bg-surface2 px-6 py-3">
-              <span v-if="!ohnePreis" class="text-xs text-mute tnum">{{ kg(teil.gewichtKg || 0) }} × {{ eur(teil.materialPreisKg || 0) }}/kg = {{ eur(proStueck) }} je Stück</span>
+              <span v-if="!ohnePreis" class="text-xs text-mute tnum">{{ festJeStueck ? preisText : `${preisText} = ${eur(proStueck)} je Stück` }}</span>
               <button type="button" class="btn btn-primary ml-auto" @click="offen = false"><Check :size="15" /> Fertig</button>
             </footer>
           </div>

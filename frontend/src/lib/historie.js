@@ -4,7 +4,7 @@
 
 // Felder der Kalkulation; Bezeichnung, Nummern, Dateien, Menge und Notizen des aktuellen Bauteils bleiben
 export const KALKULATION = [
-  'maschine', 'satzRuest', 'satzStueck', 'ruestMin', 'stueckMin', 'ruestBetrag', 'stueckBetrag', 'material', 'materialPreisKg', 'gewichtKg', 'aufmass',
+  'maschine', 'satzRuest', 'satzStueck', 'ruestMin', 'stueckMin', 'ruestBetrag', 'stueckBetrag', 'material', 'materialPreisKg', 'materialPreisArt', 'materialStueckFest', 'gewichtKg', 'aufmass',
   'pauschalMaterial', 'pauschalAlsZeile', 'messkosten', 'sonderkosten', 'expresskosten', 'inStueckpreis', 'preisart',
   'festpreis', 'staffel', 'arbeitsgaenge', 'roh',
 ];

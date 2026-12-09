@@ -44,7 +44,9 @@ export const stueckKosten = (p) => (hatPlan(p)
 // Fremdvergabe: Kosten je Stück (zählen zu den Stückkosten)
 export const fremdProStueck = (p) => r2(fremdAg(p).reduce((s, a) => s + num(a.fremdProStk), 0));
 
-export const materialProStueck = (p) => r2(num(p.gewichtKg) * num(p.materialPreisKg));
+// Material je Stück: Gewicht × €/kg, oder ein fester Betrag je Stück (materialPreisArt 'stueck', z. B. Zuschnitt zum Festpreis, beigestellt = 0)
+export const materialAusKg = (p) => r2(num(p.gewichtKg) * num(p.materialPreisKg));
+export const materialProStueck = (p) => (p.materialPreisArt === 'stueck' ? r2(num(p.materialStueckFest)) : materialAusKg(p));
 
 function basis(p) {
   return {

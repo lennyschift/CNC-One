@@ -39,6 +39,12 @@ describe('Einzelpreis', () => {
     expect(r.stueckpreis).toBe(26);
   });
 
+  it('Material als fester Betrag je Stück statt Gewicht × €/kg', () => {
+    expect(berechne(teil({ materialPreisArt: 'stueck', materialStueckFest: 7 })).gesamt).toBe(290);
+    expect(berechne(teil({ materialPreisArt: 'stueck', materialStueckFest: 0 })).gesamt).toBe(220); // beigestellt
+    expect(berechne(teil({ materialPreisArt: 'kg', materialStueckFest: 7 })).gesamt).toBe(260); // fester Betrag zählt nur im Modus €/Stk
+  });
+
   it('Rüstkosten im Stückpreis ändern nur die Darstellung, nicht die Summe', () => {
     const r = berechne(teil({ inStueckpreis: { ruest: true } }));
     expect(r.gesamt).toBe(260);

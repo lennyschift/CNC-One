@@ -31,6 +31,14 @@ class TestKalkulation(UnitTestCase):
 		self.assertEqual(r["setup"], 170)
 		self.assertEqual(r["unit"], 8.5)
 
+	def test_material_fest_je_stueck(self):
+		"""Wie calc.test.js: Material als fester Betrag je Stück statt Gewicht × €/kg."""
+		p = {"name": "T", "menge": 10, "ruestMin": 60, "satzRuest": 100, "stueckMin": 6, "satzStueck": 100, "gewichtKg": 0.5, "materialPreisKg": 8,
+			"messkosten": 20, "inStueckpreis": {}, "staffel": {"aktiv": False, "stufen": []}}
+		self.assertEqual(berechne(p)["gesamt"], 260)
+		self.assertEqual(berechne({**p, "materialPreisArt": "stueck", "materialStueckFest": 7})["gesamt"], 290)
+		self.assertEqual(berechne({**p, "materialPreisArt": "stueck", "materialStueckFest": 0})["gesamt"], 220)
+
 	def test_zahlen_wie_in_javascript(self):
 		self.assertEqual(num("12.5"), 12.5)
 		self.assertEqual(num("12,5"), 0)

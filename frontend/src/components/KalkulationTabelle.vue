@@ -12,7 +12,7 @@ import RohmaterialKarte from './RohmaterialKarte.vue';
 import FremdAngebote from './FremdAngebote.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import { eur, zahl } from '../lib/format.js';
-import { kostenTabelle, festerPreis, hatPlan, materialProStueck, ruestKosten } from '../lib/calc.js';
+import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
 import { vorgaenge } from '../lib/vergleich.js';
 
@@ -88,6 +88,11 @@ const imStueckpreis = (k) => !fest.value && !!props.teil.inStueckpreis?.[k];
 const wert = (v) => (Math.abs(v) < 0.005 ? '–' : eur(v));
 const einzelnGesamt = computed(() => t.value.einzeln.some((v) => v > 0));
 // Material für die ganze Stückzahl: Kosten (mit Pauschale), Gewicht und Stangenlänge bzw. Plattenfläche
+// Wechsel auf festen Betrag je Stück: mit dem bisher berechneten Wert anfangen
+function stueckPreisAn() {
+  if (props.teil.materialPreisArt !== 'stueck' && !(Number(props.teil.materialStueckFest) > 0)) props.teil.materialStueckFest = materialAusKg(props.teil);
+  props.teil.materialPreisArt = 'stueck';
+}
 const materialGesamt = (menge) => materialProStueck(props.teil) * menge + (Number(props.teil.pauschalMaterial) || 0);
 function bedarfText(menge) {
   const r = props.teil.roh ?? {};
@@ -142,10 +147,22 @@ function bedarfText(menge) {
               <NumField v-model="teil.pauschalMaterial" unit="€" class="klein" />
               <div class="unter">{{ teil.pauschalMaterial > 0 ? (staffel || !teil.pauschalAlsZeile ? 'im Stückpreis' : 'eigene Zeile') : '&nbsp;' }}</div>
             </div>
-            <div class="betrag-eingabe">
-              <div class="oben">Material je Stück</div>
-              <span class="tnum text-base font-semibold">{{ eur(materialProStueck(teil)) }}</span>
-              <div class="unter tnum">{{ zahl(teil.gewichtKg || 0, 3) }} kg × {{ zahl(teil.materialPreisKg || 0, 2) }} €/kg</div>
+            <div>
+              <div class="oben flex items-center justify-between gap-1">
+                <span>Material</span>
+                <span v-if="!nurAnsicht" class="modus" role="radiogroup" aria-label="Materialpreis je kg oder je Stück">
+                  <button type="button" role="radio" :aria-checked="teil.materialPreisArt !== 'stueck'" :class="teil.materialPreisArt !== 'stueck' ? 'aktiv' : ''" title="Gewicht × Preis je kg" @click="teil.materialPreisArt = 'kg'">€/kg</button>
+                  <button type="button" role="radio" :aria-checked="teil.materialPreisArt === 'stueck'" :class="teil.materialPreisArt === 'stueck' ? 'aktiv' : ''" title="Fester Betrag je Stück (z. B. Zuschnitt zum Festpreis, 0 € = beigestellt)" @click="stueckPreisAn">€/Stk</button>
+                </span>
+              </div>
+              <template v-if="teil.materialPreisArt === 'stueck'">
+                <NumField v-model="teil.materialStueckFest" unit="€/Stk" class="klein" />
+                <div class="unter tnum !whitespace-normal" :title="`aus Gewicht wären es ${eur(materialAusKg(teil))}`">fest je Stück · aus kg: {{ eur(materialAusKg(teil)) }}</div>
+              </template>
+              <template v-else>
+                <NumField v-model="teil.materialPreisKg" unit="€/kg" class="klein" />
+                <div class="unter tnum !whitespace-normal">{{ zahl(teil.gewichtKg || 0, 3) }} kg = <span class="font-semibold text-ink">{{ eur(materialProStueck(teil)) }}</span> je Stück</div>
+              </template>
             </div>
             <div v-for="(v, k) in t.zeilen.material.je" :key="k" class="wert material" :class="k === t.haupt && staffel ? 'haupt' : ''">
               <span class="text-[10px] text-mute">je Stück</span>
