@@ -15,6 +15,7 @@ def position(teil_id="t1", ag="a1", name="Flansch", nr="ZZ-A1", mengen=(10, 25))
 class TestAnfrage(IntegrationTestCase):
 	def setUp(self):
 		frappe.set_user("Administrator")
+		frappe.db.set_single_value("Mail Einstellungen", "anfrage_tabelle", None)  # eingestellte Tabelle gilt nicht im Test (Rollback stellt sie wieder her)
 		self.kunde = frappe.get_doc({"doctype": "Kunde", "kundenname": "ZZ Anfragekunde"}).insert().name
 		for n in ("ZZ Härterei A", "ZZ Härterei B"):
 			frappe.get_doc({"doctype": "Lieferant", "lieferantenname": n}).insert()
@@ -120,6 +121,7 @@ class TestAnfrageMail(IntegrationTestCase):
 		from cnc_one.tests.dateischutz import dateien_vorher
 
 		self._dateien = dateien_vorher()
+		frappe.db.set_single_value("Mail Einstellungen", "anfrage_tabelle", None)
 		frappe.set_user("Administrator")
 		for n, m in (("ZZ Alu A", "verkauf@zz-alu-a.de"), ("ZZ Alu B", "info@zz-alu-b.de"), ("ZZ Alu C", "")):
 			frappe.get_doc({"doctype": "Lieferant", "lieferantenname": n, "email": m}).insert()
@@ -242,6 +244,36 @@ class TestAnfrageMail(IntegrationTestCase):
 		key = neu[0]["positionen"][0]["key"]
 		r = anfrage.liefertermine(vorgang, {key: ""})
 		self.assertEqual(r[1]["positionen"][0]["liefertermin"], "")
+
+	def test_tabelle_selbst_einstellen(self):
+		doc = frappe._dict(art="Fremdvergabe", positionen=[frappe._dict({
+			"bezeichnung": "Flipperträger", "teilenummer": "216022", "zeichnungsnr": "", "material": "EN AW-7075 · Platte 50 mm", "ag_name": "Hartcoatieren: schwarz",
+			"abmessung": "", "anforderungen": "", "einheit": "Stk", "mengen": "[20]",
+		})])
+		# Standard: nur der Werkstoff, ohne Rohteil-Maß
+		t = anfrage.tabelle(doc)
+		self.assertEqual(t["kopf"], ["Pos", "Leistung", "Bezeichnung", "Teilenummer", "Werkstoff", "Menge"])
+		self.assertEqual(t["zeilen"][0][4], "EN AW-7075")
+		# eigene Spalten, Reihenfolge und Überschriften für Fremdvergaben; Material bleibt beim Standard
+		r = anfrage.tabelle_layout_speichern("Fremdvergabe", {"leereAusblenden": True, "spalten": [
+			{"k": "teilenummer", "t": "Ihre Nr.", "an": True}, {"k": "leistung", "t": "", "an": True}, {"k": "menge", "t": "Stück", "an": True},
+			{"k": "werkstoff", "t": "Werkstoff", "an": False}, {"k": "gibtsnicht", "t": "x", "an": True}, {"k": "teilenummer", "t": "doppelt", "an": True},
+		]})
+		self.assertEqual(anfrage.tabelle(doc)["kopf"], ["Ihre Nr.", "Leistung", "Stück"])
+		self.assertEqual(anfrage.tabelle(doc)["zeilen"][0], ["216022", "Hartcoatieren: schwarz", "20 Stk"])
+		self.assertEqual(len(r["layouts"]["Fremdvergabe"]["spalten"]), len(anfrage.SPALTEN))
+		self.assertIn("Werkstoff", anfrage.tabelle(doc, "Material")["kopf"])
+		# leere Spalten auf Wunsch stehen lassen; Rohmaterial mit Maß kann man dazunehmen
+		anfrage.tabelle_layout_speichern("Fremdvergabe", {"leereAusblenden": False, "spalten": [
+			{"k": "pos", "an": True}, {"k": "rohmaterial", "an": True}, {"k": "termin", "an": True}]})
+		t = anfrage.tabelle(doc)
+		self.assertEqual(t["kopf"], ["Pos", "Rohmaterial", "Liefertermin"])
+		self.assertEqual(t["zeilen"][0], ["1", "EN AW-7075 · Platte 50 mm", ""])
+		with self.assertRaises(frappe.ValidationError):
+			anfrage.tabelle_layout_speichern("Fremdvergabe", {"spalten": [{"k": "pos", "an": False}]})
+		# zurück zum Standard
+		anfrage.tabelle_layout_speichern("Fremdvergabe", None)
+		self.assertEqual(anfrage.tabelle(doc)["kopf"][:2], ["Pos", "Leistung"])
 
 	def test_angebot_kommt_spaeter_dazu(self):
 		neu = anfrage.anlegen("", ["ZZ Alu A"], self.pos)

@@ -2,8 +2,9 @@
 // Vorschau der Anfrage-Mail, bevor die Anfrage angelegt ist: Betreff, Text und Tabelle genau wie beim Senden (vom Server,
 // cnc_one.api.anfrage.mail_muster). Wird kurz nach jeder Änderung neu geholt.
 import { ref, watch, onBeforeUnmount } from 'vue';
-import { Mail, Loader } from '@lucide/vue';
+import { Mail, Loader, Table2 } from '@lucide/vue';
 import MailHtml from './MailHtml.vue';
+import TabelleAnpassenDialog from './TabelleAnpassenDialog.vue';
 import { call } from '../data/api.js';
 
 const props = defineProps({
@@ -15,9 +16,11 @@ const props = defineProps({
 });
 const vorschau = ref(null);
 const laedt = ref(false);
+const anpassen = ref(false);
+const neuLaden = ref(0);
 let zeitgeber = null;
 let nr = 0;
-watch(() => JSON.stringify([props.art, props.notiz, props.positionen, props.vorgang]), () => {
+watch(() => JSON.stringify([props.art, props.notiz, props.positionen, props.vorgang, neuLaden.value]), () => {
   clearTimeout(zeitgeber);
   if (!props.positionen.length) { vorschau.value = null; return; }
   zeitgeber = setTimeout(async () => {
@@ -34,7 +37,8 @@ onBeforeUnmount(() => clearTimeout(zeitgeber));
 
 <template>
   <div class="min-w-0">
-    <div class="label mb-2 flex items-center gap-1.5"><Mail :size="13" /> So sieht die Mail aus <span class="normal-case tracking-normal">(Text im nächsten Schritt änderbar)</span><Loader v-if="laedt" :size="12" class="animate-spin" /></div>
+    <div class="label mb-2 flex items-center gap-1.5"><Mail :size="13" /> So sieht die Mail aus <span class="normal-case tracking-normal">(Text im nächsten Schritt änderbar)</span><Loader v-if="laedt" :size="12" class="animate-spin" />
+      <button type="button" class="ml-auto inline-flex items-center gap-1 text-xs normal-case tracking-normal text-accent hover:underline" @click="anpassen = true"><Table2 :size="12" /> Tabelle anpassen</button></div>
     <div class="rounded-xl border border-line bg-white p-4">
       <template v-if="vorschau && positionen.length">
         <div class="mb-3 border-b border-[#e5e5e5] pb-2 text-[13px]"><span class="text-[#777]">Betreff: </span><span class="font-medium text-[#1c1c1c]">{{ vorschau.betreff }}</span></div>
@@ -42,5 +46,6 @@ onBeforeUnmount(() => clearTimeout(zeitgeber));
       </template>
       <p v-else class="text-sm text-[#777]">{{ positionen.length ? 'Vorschau wird erstellt …' : leerText }}</p>
     </div>
+    <TabelleAnpassenDialog v-if="anpassen" :art="art" @schliessen="anpassen = false" @gespeichert="neuLaden++" />
   </div>
 </template>

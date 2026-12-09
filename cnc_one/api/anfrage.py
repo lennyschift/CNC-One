@@ -500,16 +500,78 @@ def _doppelt(bezeichnung, werkstoff, abmessung):
 	return bool(teile) and bool(werkstoff or abmessung) and all(t in rest for t in teile)
 
 
-# Spalten der Tabelle: (Schlüssel, Überschrift); Spalten, die in keiner Zeile etwas enthalten, fallen weg
+# Alle möglichen Spalten der Tabelle: (Schlüssel, Standard-Überschrift, Erklärung). Welche davon in welcher Reihenfolge
+# und mit welcher Überschrift erscheinen, stellt der Benutzer je Anfrage-Art ein (Mail Einstellungen, Feld anfrage_tabelle).
 SPALTEN = (
-	("pos", "Pos"), ("leistung", "Leistung"), ("was", "Bezeichnung"), ("teilenummer", "Teilenummer"), ("zeichnung", "Zeichnung"),
-	("werkstoff", "Werkstoff"), ("masse", "Abmessung"), ("anforderungen", "Anforderungen"), ("bemerkung", "Bemerkung"), ("menge", "Menge"), ("termin", "Liefertermin"),
+	("pos", "Pos", "laufende Nummer"),
+	("leistung", "Leistung", "Arbeitsgang bei Fremdvergabe, z. B. Hartcoatieren: schwarz"),
+	("was", "Bezeichnung", "Bezeichnung des Bauteils oder Materials (entfällt, wenn sie nur Werkstoff und Abmessung wiederholt)"),
+	("teilenummer", "Teilenummer", "Teilenummer des Kunden"),
+	("zeichnung", "Zeichnung", "Zeichnungsnummer mit Revision"),
+	("werkstoff", "Werkstoff", "nur der Werkstoff, z. B. EN AW-7075"),
+	("rohmaterial", "Rohmaterial", "Werkstoff mit Rohteil-Form und -Maß, z. B. EN AW-7075 · Platte 50 mm"),
+	("masse", "Abmessung", "Abmessung bei Material-Anfragen"),
+	("anforderungen", "Anforderungen", "Zeugnis, Prüfungen"),
+	("bemerkung", "Bemerkung", "Bemerkung zur Position"),
+	("menge", "Menge", "Mengen mit Einheit"),
+	("termin", "Liefertermin", "gewünschter Liefertermin"),
 )
+SPALTEN_AUS = ("rohmaterial",)  # stehen anfangs nicht in der Tabelle
 
 
-def tabelle(doc):
-	"""Die Positionen der Anfrage als Tabelle {kopf, zeilen}: nur die Spalten, die etwas sagen, ohne Doppelungen
-	(die Bezeichnung entfällt, wenn sie nur Werkstoff und Abmessung wiederholt), mit den Anforderungen (Zeugnis, Prüfungen)."""
+def layout_standard():
+	return {"spalten": [{"k": k, "t": t, "an": k not in SPALTEN_AUS} for k, t, _e in SPALTEN], "leereAusblenden": True}
+
+
+def _layout_bereinigt(l):
+	"""Eingabe prüfen: nur bekannte Spalten, jede einmal; fehlende (z. B. später neu dazugekommene) hinten an, aus."""
+	bekannt = {k: t for k, t, _e in SPALTEN}
+	spalten, gesehen = [], set()
+	for s in (l or {}).get("spalten") or []:
+		k = str((s or {}).get("k") or "")
+		if k in bekannt and k not in gesehen:
+			gesehen.add(k)
+			spalten.append({"k": k, "t": str(s.get("t") or "").strip()[:40] or bekannt[k], "an": bool(s.get("an"))})
+	spalten += [{"k": k, "t": t, "an": False} for k, t, _e in SPALTEN if k not in gesehen]
+	return {"spalten": spalten, "leereAusblenden": bool((l or {}).get("leereAusblenden", True))}
+
+
+def layouts():
+	"""Eingestellte Tabellen je Anfrage-Art; nicht eingestellte Arten bekommen den Standard."""
+	try:
+		roh = frappe.db.get_single_value("Mail Einstellungen", "anfrage_tabelle")
+		gespeichert = json.loads(roh) if roh else {}
+	except Exception:
+		gespeichert = {}
+	return {a: _layout_bereinigt(gespeichert[a]) if isinstance(gespeichert.get(a), dict) else layout_standard() for a in ARTEN}
+
+
+@frappe.whitelist(methods=["POST"])
+def tabelle_layout():
+	"""Spalten-Katalog und die eingestellten Tabellen je Art, für „Tabelle anpassen“."""
+	nur_cnc()
+	return {"katalog": [{"k": k, "t": t, "erklaerung": e} for k, t, e in SPALTEN], "arten": list(ARTEN), "layouts": layouts()}
+
+
+@frappe.whitelist(methods=["POST"])
+def tabelle_layout_speichern(art, layout=None):
+	"""Tabelle einer Anfrage-Art speichern; layout leer = zurück zum Standard."""
+	nur_cnc()
+	if art not in ARTEN:
+		frappe.throw(_("Unbekannte Art {0}.").format(art))
+	if isinstance(layout, str):
+		layout = frappe.parse_json(layout)
+	alle = {a: l for a, l in layouts().items()}
+	alle[art] = _layout_bereinigt(layout) if layout else layout_standard()
+	if not any(s["an"] for s in alle[art]["spalten"]):
+		frappe.throw(_("Mindestens eine Spalte muss in der Tabelle stehen."))
+	frappe.db.set_single_value("Mail Einstellungen", "anfrage_tabelle", json.dumps(alle, ensure_ascii=False))
+	return tabelle_layout()
+
+
+def tabelle(doc, art=None):
+	"""Die Positionen der Anfrage als Tabelle {kopf, zeilen}, so wie für die Art eingestellt (Spalten, Reihenfolge,
+	Überschriften); leere Spalten fallen auf Wunsch weg, die Bezeichnung entfällt, wenn sie nur Werkstoff und Abmessung wiederholt."""
 	from frappe.utils import formatdate
 
 	reihen = []
@@ -521,10 +583,13 @@ def tabelle(doc):
 		reihen.append({
 			"pos": str(i), "leistung": p.ag_name or "", "was": was.strip(), "teilenummer": p.teilenummer or "",
 			"zeichnung": (p.zeichnungsnr or "") + (f" Rev. {rev}" if p.zeichnungsnr and rev else ""),
-			"werkstoff": werkstoff, "masse": abmessung, "anforderungen": getattr(p, "anforderungen", "") or "", "bemerkung": getattr(p, "bemerkung", "") or "",
+			"werkstoff": re.split(r"\s+·\s+", werkstoff, maxsplit=1)[0].strip(), "rohmaterial": werkstoff, "masse": abmessung,
+			"anforderungen": getattr(p, "anforderungen", "") or "", "bemerkung": getattr(p, "bemerkung", "") or "",
 			"menge": _mengen_text(p), "termin": formatdate(termin, "dd.MM.yyyy") if termin else "",
 		})
-	spalten = [(k, t) for k, t in SPALTEN if k in ("pos", "menge") or any(r[k] for r in reihen)]
+	art = art or doc.get("art") or ""
+	l = layouts().get(art) or layout_standard()
+	spalten = [(s["k"], s["t"]) for s in l["spalten"] if s["an"] and (not l["leereAusblenden"] or s["k"] in ("pos", "menge") or any(r[s["k"]] for r in reihen))]
 	return {"kopf": [t for _k, t in spalten], "zeilen": [[r[k] for k, _t in spalten] for r in reihen]}
 
 
@@ -652,7 +717,7 @@ def mail_vorschlag(vorgang):
 	return {
 		"an": s.benutzer or "", "cc": "", "bcc": ", ".join(x for _l, a in adressen for x in a),
 		"ohneAdresse": [l for l, a in adressen if not a],
-		"betreff": f"Anfrage {vorgang}: {titel}", "text": text,
+		"betreff": f"Anfrage {vorgang}: {titel}", "text": text, "art": erste.art or "",
 		"tabelle": tabelle(erste),
 		"zeichnungen": mit_bauteil, "bereit": bereit, "absender": s.benutzer or "",
 		"zeichnungenListe": zeichnungen_der_anfrage(erste),
@@ -699,7 +764,7 @@ def mail_muster(art="", notiz="", positionen=None, vorgang=""):
 		positionen = frappe.parse_json(positionen)
 	art = art if art in ARTEN else "Material"
 	nummer = f"{vorgang_stamm(vorgang)}-n" if vorgang else f"LA-{frappe.utils.nowdate()[:4]}-NNNN"
-	doc = frappe._dict(positionen=[
+	doc = frappe._dict(art=art, positionen=[
 		frappe._dict(
 			bezeichnung=(p.get("teil") or {}).get("name") or "", teilenummer=(p.get("teil") or {}).get("teilenummer") or "",
 			zeichnungsnr=(p.get("teil") or {}).get("zeichnungsnr") or "", material=(p.get("teil") or {}).get("material") or "",

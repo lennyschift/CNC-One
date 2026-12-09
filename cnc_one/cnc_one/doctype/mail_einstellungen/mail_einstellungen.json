@@ -32,6 +32,7 @@
   "rechnung_vorlage",
   "nachfass_vorlage",
   "nachfass_tage",
+  "anfrage_tabelle",
   "sb_stand",
   "letzter_abruf",
   "letzter_fehler"
@@ -207,6 +208,13 @@
    "description": "Nach so vielen Tagen ohne Auftrag erinnert die Klingel ans Nachfassen (auch nach dem letzten Nachfassen)"
   },
   {
+   "fieldname": "anfrage_tabelle",
+   "fieldtype": "Long Text",
+   "label": "Tabelle der Anfrage-Mail",
+   "hidden": 1,
+   "description": "Spalten je Anfrage-Art (JSON); eingestellt in der Anfrage-Mail über „Tabelle anpassen“"
+  },
+  {
    "fieldname": "sb_stand",
    "fieldtype": "Section Break",
    "label": "Stand"
@@ -225,7 +233,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-12-09 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Mail Einstellungen",

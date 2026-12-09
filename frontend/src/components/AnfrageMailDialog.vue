@@ -12,6 +12,7 @@ import { benutzer } from '../data/repo.js';
 import { useAnfragen } from '../stores/anfragen.js';
 import { useUi } from '../stores/ui.js';
 import DatumFeld from './DatumFeld.vue';
+import TabelleAnpassenDialog from './TabelleAnpassenDialog.vue';
 
 const props = defineProps({ vorgang: { type: String, required: true } });
 const emit = defineEmits(['schliessen', 'gesendet']);
@@ -23,6 +24,7 @@ const sendet = ref(false);
 const zeichnungen = ref(true);
 const modelle = ref(false);
 const textfeld = ref(null);
+const anpassen = ref(false);
 const istAdmin = (benutzer()?.rollen ?? []).some((x) => ['CNC Admin', 'System Manager'].includes(x));
 
 onMounted(async () => {
@@ -158,7 +160,10 @@ const bereit = () => v.value && v.value.bereit && (v.value.an.trim() || v.value.
                 <button v-if="!v.text.includes('{tabelle}')" type="button" class="inline-flex items-center gap-1 text-xs normal-case tracking-normal text-accent hover:underline" @click="tabelleEinfuegen"><Table2 :size="12" /> Tabelle hier einsetzen</button>
               </span>
               <textarea ref="textfeld" v-model="v.text" rows="14" class="field font-[inherit] leading-relaxed" />
-              <span class="mt-1 block text-[11px] text-mute">An der Stelle <code class="rounded bg-surface2 px-1">{tabelle}</code> steht in der Mail die Tabelle der Positionen (siehe Vorschau).</span>
+              <span class="mt-1 flex flex-wrap items-center justify-between gap-2 text-[11px] text-mute">
+                <span>An der Stelle <code class="rounded bg-surface2 px-1">{tabelle}</code> steht in der Mail die Tabelle der Positionen (siehe Vorschau).</span>
+                <button type="button" class="inline-flex items-center gap-1 text-xs text-accent hover:underline" @click.prevent="anpassen = true"><Table2 :size="12" /> Tabelle anpassen</button>
+              </span>
             </label>
             <div v-if="v.zeichnungen" class="flex flex-wrap gap-5">
               <Toggle v-model="zeichnungen" klein label="Zeichnungen anhängen (nur geschwärzt)" />
@@ -200,5 +205,6 @@ const bereit = () => v.value && v.value.bereit && (v.value.an.trim() || v.value.
       </Transition>
     </div>
     <SchwaerzenDialog v-if="pruefen" :eintrag="pruefen" @schliessen="pruefen = null" @freigegeben="pruefen = null" />
+    <TabelleAnpassenDialog v-if="anpassen" :art="v?.art" @schliessen="anpassen = false" @gespeichert="vorschauNeu" />
   </Teleport>
 </template>
