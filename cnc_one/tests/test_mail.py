@@ -90,6 +90,28 @@ class TestMailAnfragen(IntegrationTestCase):
 		self.assertEqual(ui["kontaktVorschlag"], {"anrede": "", "vorname": "Max", "nachname": "Mustermann"})
 		self.assertIsNone(mail.verarbeiten(zz_mail()))  # schon da
 
+	def test_langer_betreff_wird_uebernommen(self):
+		lang = "Anfrage " + "Distanzbuchse Stabilisator SN 9F0.407.749 " * 8
+		d = mail.verarbeiten(zz_mail(betreff=lang, von=("Z" * 300) + " <einkauf@zz-kunde.de>"))
+		doc = frappe.get_doc("Mail Anfrage", d.name)
+		self.assertEqual(doc.betreff, lang.strip())
+		self.assertEqual(doc.nachrichten[0].betreff, lang.strip())
+
+	def test_fehlerhafte_mail_haelt_den_abruf_nicht_auf(self):
+		imap = FakeImap([zz_mail(betreff="Anfrage ZZ kaputt", mid="<zz-k@zz-kunde.de>"), zz_mail(betreff="Anfrage ZZ gut", mid="<zz-g@zz-kunde.de>")])
+		echt = mail.verarbeiten
+
+		def verarbeiten(roh, *a, **k):
+			if b"kaputt" in roh:
+				raise frappe.ValidationError("zz kaputt")
+			return echt(roh, *a, **k)
+
+		with patch.object(mail, "imap_verbinden", return_value=imap), patch.object(mail, "verarbeiten", verarbeiten), \
+				patch.object(frappe.db, "commit"), patch.object(frappe.db, "rollback"), patch.object(frappe, "log_error"):
+			self.assertEqual(mail.abholen(), 1)
+		self.assertTrue(frappe.db.exists("Mail Anfrage", {"betreff": "Anfrage ZZ gut"}))
+		self.assertIn("Anfrage ZZ kaputt", frappe.db.get_single_value("Mail Einstellungen", "letzter_fehler"))
+
 	def test_antwort_im_verlauf_kommt_zur_anfrage(self):
 		d = mail.verarbeiten(zz_mail())
 		self.assertIsNotNone(mail.verarbeiten(zz_mail(betreff="AW: Anfrage ZZ Flansch", mid="<zz-2@zz-kunde.de>", antwort_auf="<zz-1@zz-kunde.de>", text="Noch eine Zeichnung.")))

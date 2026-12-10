@@ -691,7 +691,9 @@ def _anhaenge(docs, zeichnungen=True, modelle=False):
 			name = frappe.db.get_value("File", {"file_url": url}, "name")
 			if name:
 				f = frappe.get_doc("File", name)
-				out.append((f.file_name, f.get_content()))
+				# roh lesen: STEP ist Text, get_content() gäbe dann str statt bytes
+				with open(f.get_full_path(), "rb") as fh:
+					out.append((f.file_name, fh.read()))
 	return out
 
 
@@ -822,6 +824,8 @@ def mail_senden(vorgang, an="", cc="", bcc="", betreff="", text="", zeichnungen=
 	anhaenge = _anhaenge(docs, frappe.utils.cint(zeichnungen), frappe.utils.cint(modelle))
 	for name, inhalt in anhaenge:
 		haupt, _s, unter = (mimetypes.guess_type(name)[0] or "application/octet-stream").partition("/")
+		if isinstance(inhalt, str):  # Text-Dateien (z. B. STEP) als Bytes anhängen, sonst lehnt EmailMessage maintype ab
+			inhalt = inhalt.encode("utf-8")
 		msg.add_attachment(inhalt, maintype=haupt, subtype=unter, filename=name)
 
 	# BCC steht nicht in den Kopfzeilen, nur in der Empfängerliste des Servers

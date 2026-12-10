@@ -37,12 +37,14 @@
   {
    "fieldname": "von_email",
    "fieldtype": "Data",
+   "length": 320,
    "label": "Von (Adresse)",
    "in_list_view": 1
   },
   {
    "fieldname": "von_name",
    "fieldtype": "Data",
+   "length": 500,
    "label": "Von (Name)",
    "ignore_xss_filter": 1
   },
@@ -61,6 +63,7 @@
   {
    "fieldname": "betreff",
    "fieldtype": "Data",
+   "length": 1000,
    "label": "Betreff",
    "in_list_view": 1,
    "ignore_xss_filter": 1
@@ -68,6 +71,7 @@
   {
    "fieldname": "message_id",
    "fieldtype": "Data",
+   "length": 1000,
    "label": "Message-ID",
    "read_only": 1,
    "ignore_xss_filter": 1
@@ -75,6 +79,7 @@
   {
    "fieldname": "in_reply_to",
    "fieldtype": "Data",
+   "length": 1000,
    "label": "Antwort auf (Message-ID)",
    "read_only": 1,
    "ignore_xss_filter": 1

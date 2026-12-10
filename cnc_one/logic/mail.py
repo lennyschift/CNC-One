@@ -541,6 +541,7 @@ def abholen(s=None):
 	if not woerter and not s.bekannte_absender:
 		frappe.throw(_("Bitte mindestens ein Stichwort für den Betreff eintragen oder Mails bekannter Absender abholen."))
 	neu = 0
+	fehler = []
 	with filelock("cnc_one_mail_abruf", timeout=60):
 		m = imap_verbinden(s)
 		try:
@@ -571,17 +572,33 @@ def abholen(s=None):
 				if (mid and mid in bekannt) or von == eigene or absender_gesperrt(von, gesperrt):
 					continue
 				roh = laden(m, uid)
-				if roh and not versand.rueckmeldung(roh) and verarbeiten(roh):
-					neu += 1
-				frappe.db.commit()
+				try:
+					if roh and not versand.rueckmeldung(roh) and verarbeiten(roh):
+						neu += 1
+					frappe.db.commit()
+				except Exception as e:
+					# eine fehlerhafte Mail hält die anderen nicht auf; sie wird beim nächsten Abruf erneut versucht
+					frappe.db.rollback()
+					fehler.append(f"{_betreff_kurz(roh)}: {e}")
 		finally:
 			try:
 				m.logout()
 			except Exception:
 				pass
-	frappe.db.set_single_value("Mail Einstellungen", {"letzter_abruf": now_datetime(), "letzter_fehler": ""})
+	text = ("Nicht übernommen: " + " | ".join(fehler))[:1000] if fehler else ""
+	if text and text != (s.get("letzter_fehler") or ""):
+		frappe.log_error(title="CNC One: Mail nicht übernommen", message=text)  # nur bei neuem Fehler, nicht alle 5 Minuten
+	frappe.db.set_single_value("Mail Einstellungen", {"letzter_abruf": now_datetime(), "letzter_fehler": text})
 	frappe.db.commit()
 	return neu
+
+
+def _betreff_kurz(roh):
+	try:
+		return "„" + str(email.message_from_bytes(roh or b"", policy=POLICY).get("Subject") or "ohne Betreff")[:80] + "“"
+	except Exception:
+		return "eine Mail"
+
 
 
 def geplant():
@@ -941,13 +958,15 @@ def verarbeiten(roh, nur_rechnung=False):
 	"""Legt eine Mail als Anfrage an oder hängt sie an den Verlauf einer bestehenden. Liefert die Anfrage oder None (schon da).
 	`nur_rechnung` (Rechnungspostfach): immer eine eigene Mail der Kategorie Rechnung, jedes PDF wird Eingangsrechnung."""
 	msg = email.message_from_bytes(roh, policy=POLICY)
-	mid = (msg.get("Message-ID") or "").strip() or f"<ohne-id-{hashlib.sha1(roh).hexdigest()}@cnc-one>"
+	# Längen wie in den Doctypes (Mail Nachricht/Mail Anfrage): eine einzelne lange Kopfzeile darf den Abruf nie stoppen
+	mid = (msg.get("Message-ID") or "").strip()[:1000] or f"<ohne-id-{hashlib.sha1(roh).hexdigest()}@cnc-one>"
 	if frappe.db.exists("Mail Nachricht", {"message_id": mid}):
 		return None
 	von_name, von = absender(msg.get("From"))
-	betreff = str(msg.get("Subject") or "").strip()
+	von_name, von = (von_name or "")[:500], (von or "")[:320]
+	betreff = str(msg.get("Subject") or "").strip()[:1000]
 	datum = _datum(msg)
-	in_reply_to = (msg.get("In-Reply-To") or "").strip()
+	in_reply_to = (msg.get("In-Reply-To") or "").strip()[:1000]
 	referenzen = str(msg.get("References") or "").strip()
 	zeile = {
 		"richtung": "Eingang", "datum": datum, "von_email": von, "von_name": von_name, "an": _adressen(msg.get("To")),

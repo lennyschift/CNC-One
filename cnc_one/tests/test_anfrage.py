@@ -170,6 +170,16 @@ class TestAnfrageMail(IntegrationTestCase):
 		self.assertIn("<table", msg.get_body(("html",)).get_content())
 		self.assertTrue(all(a["versendetAm"] and a["nachrichten"][-1]["richtung"] == "Ausgang" for a in r["anfragen"]))
 
+	def test_step_modell_als_text_wird_angehaengt(self):
+		from unittest.mock import patch
+
+		step = "ISO-10303-21;\nHEADER;\nENDSEC;\nEND-ISO-10303-21;\n"
+		with patch.object(anfrage, "_anhaenge", return_value=[("zz-teil.stp", step)]):
+			_vorgang, _v, _r, g = self.senden()
+		teile = [t for t in g["msg"].iter_attachments() if t.get_filename() == "zz-teil.stp"]
+		self.assertEqual(len(teile), 1)
+		self.assertEqual(teile[0].get_payload(decode=True).decode(), step)
+
 	def test_antwort_landet_beim_richtigen_lieferanten(self):
 		from cnc_one.logic import mail
 		from cnc_one.tests.test_dateien import leeres_pdf
