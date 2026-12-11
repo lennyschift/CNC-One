@@ -308,6 +308,68 @@ def rohmaterial_anlegen(name, schreibweise=""):
 	return _rohmaterial_ui(doc)
 
 
+def _spezifikation_ui(d):
+	from cnc_one.api.stamm import spezifikation_ui
+
+	return spezifikation_ui(d)
+
+
+@frappe.whitelist(methods=["POST"])
+def spezifikation_anlegen(kennung, material, schreibweise="", kunde="", zustand="", ausfuehrung=""):
+	"""Legt aus der Erkennung eine Werkstoffspezifikation an (z. B. Kundennorm AFR-MS-AL-09 zu EN AW-7075) und merkt sich
+	die Schreibweise von der Zeichnung an ihr. Stand diese Schreibweise bisher am Werkstoff, wandert sie zur Spezifikation.
+	Gibt es die Kennung schon, wird nur die Schreibweise ergänzt."""
+	nur_cnc()
+	kennung = _text(kennung)
+	if not kennung:
+		frappe.throw(_("Bitte eine Kennung für die Spezifikation angeben (z. B. AFR-MS-AL-09)."))
+	if frappe.db.exists("Werkstoffspezifikation", kennung):
+		return spezifikation_schreibweise_merken(kennung, schreibweise)
+	if not frappe.db.exists("Material", material or ""):
+		frappe.throw(_("Bitte den Grundwerkstoff wählen."))
+	doc = frappe.new_doc("Werkstoffspezifikation")
+	doc.kennung = kennung
+	doc.material = material
+	doc.kunde = kunde if kunde and frappe.db.exists("Kunde", kunde) else None
+	doc.zustand = _text(zustand)[:40]
+	doc.ausfuehrung = _text(ausfuehrung)[:80]
+	t = _text(schreibweise)
+	if t and t.lower() != kennung.lower():
+		doc.schreibweisen = t
+	doc.aktiv = 1
+	doc.insert()
+	_vom_werkstoff_entfernen(material, t)
+	return _spezifikation_ui(doc)
+
+
+@frappe.whitelist(methods=["POST"])
+def spezifikation_schreibweise_merken(spezifikation, text):
+	"""Merkt sich eine weitere Schreibweise einer Spezifikation von der Zeichnung."""
+	nur_cnc()
+	doc = frappe.get_doc("Werkstoffspezifikation", spezifikation)
+	doc.check_permission("write")
+	t = _text(text)
+	liste = schreibweisen(doc.schreibweisen)
+	if t and t.lower() != doc.name.lower() and t.lower() not in [x.lower() for x in liste]:
+		liste.append(t)
+		doc.schreibweisen = "\n".join(liste[-MAX_SCHREIBWEISEN:])
+		doc.save()
+	_vom_werkstoff_entfernen(doc.material, t)
+	return _spezifikation_ui(doc)
+
+
+def _vom_werkstoff_entfernen(material, text):
+	"""Eine Schreibweise gehört entweder zum Werkstoff oder zu einer Spezifikation, sonst fände die Erkennung beides."""
+	if not text or not material or not frappe.has_permission("Material", "write", doc=material):
+		return
+	m = frappe.get_doc("Material", material)
+	liste = schreibweisen(m.schreibweisen)
+	rest = [x for x in liste if x.lower() != text.lower()]
+	if len(rest) != len(liste):
+		m.schreibweisen = "\n".join(rest)
+		m.save()
+
+
 # ----------------------------------------------------------------- Markierungen und Drehung einer Zeichnung
 # Gespeichert je Datei (URL) als eigene Ebene: die PDF bleibt unverändert, alle sehen die Markierungen überall, wo die
 # Zeichnung angezeigt wird (Workbench, Auftrag, Fertigung, Posteingang). Lagen als Anteil der Seite (0 bis 1), ohne die Drehung.

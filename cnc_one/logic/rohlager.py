@@ -52,7 +52,7 @@ def je_einheit(charge, spez):
 
 
 def pruefen(charge, anforderungen):
-	"""Erfüllt die Charge Werkszeugnis und Prüfungen? → (ok, fehlt)"""
+	"""Erfüllt die Charge Werkszeugnis, Prüfungen und die Werkstoffspezifikation? → (ok, fehlt)"""
 	anf = anforderungen or {}
 	fehlt = []
 	z = anf.get("zeugnis") or ""
@@ -61,6 +61,9 @@ def pruefen(charge, anforderungen):
 	for p in anf.get("pruefungen") or []:
 		if p not in (charge.get("pruefungen") or []):
 			fehlt.append(p)
+	s = anf.get("spezifikation") or ""
+	if s and s not in (charge.get("spezifikationen") or []):
+		fehlt.append(f"nach {s}")
 	return not fehlt, fehlt
 
 

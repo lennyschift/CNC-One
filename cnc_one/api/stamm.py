@@ -293,6 +293,20 @@ def schreibweisen(text):
 	return [z.strip() for z in (text or "").splitlines() if z.strip()]
 
 
+def spezifikation_ui(r):
+	"""Werkstoffspezifikation (Norm des Kunden oder allgemein) für die Oberfläche."""
+	return {
+		"id": r.name, "name": r.name, "material": r.material or "", "kundeId": r.kunde or "", "zustand": r.zustand or "", "ausfuehrung": r.ausfuehrung or "",
+		"zeugnis": r.zeugnis or "", "pruefungen": schreibweisen(r.pruefungen), "schreibweisen": schreibweisen(r.schreibweisen), "bemerkung": r.bemerkung or "",
+		"aktiv": bool(r.aktiv),
+	}
+
+
+def spezifikationen():
+	felder = ["name", "material", "kunde", "zustand", "ausfuehrung", "zeugnis", "pruefungen", "schreibweisen", "bemerkung", "aktiv"]
+	return [spezifikation_ui(r) for r in frappe.get_list("Werkstoffspezifikation", filters={"aktiv": 1}, fields=felder, order_by="name asc", limit_page_length=0)]
+
+
 def stammdaten():
 	return {
 		"kunden": [kunde_ui(frappe.get_doc("Kunde", n)) for n in _namen("Kunde", {"aktiv": 1})],
@@ -311,6 +325,7 @@ def stammdaten():
 			}
 			for r in frappe.get_list("Material", filters={"aktiv": 1}, fields=["name", "preis_kg", "dichte", "schreibweisen", "iso_gruppe", "kurzname", "zustaende", "formen"], order_by="name asc", limit_page_length=0)
 		],
+		"spezifikationen": spezifikationen(),
 		"werkstoffbaum": _werkstoffbaum(),
 		"arten": [art_ui(frappe.get_doc("Arbeitsgangart", n)) for n in _namen("Arbeitsgangart", {"aktiv": 1})],
 		"vorlagen": [vorlage_ui(frappe.get_doc("Arbeitsplan Vorlage", n)) for n in _namen("Arbeitsplan Vorlage")],

@@ -12,6 +12,7 @@ const SCHREIBEN = {
   lieferant: ['CNC Admin', 'CNC Vertrieb', 'System Manager'],
   maschine: ['CNC Admin', 'System Manager'],
   material: ['CNC Admin', 'System Manager'],
+  spezifikation: ['CNC Admin', 'CNC Vertrieb', 'System Manager'],
   bauteil: ['CNC Admin', 'CNC Vertrieb', 'CNC Fertigung', 'System Manager'],
   arbeitsgaenge: ['CNC Admin', 'System Manager'],
   anfragevorlage: ['CNC Admin', 'CNC Vertrieb', 'System Manager'],
@@ -21,7 +22,7 @@ const SCHREIBEN = {
 export const useStammdaten = defineStore('stammdaten', () => {
   const ui = useUi();
   const stamm = useStamm();
-  const listen = reactive({ kunde: null, lieferant: null, maschine: null, material: null, bauteil: null, anfragevorlage: null });
+  const listen = reactive({ kunde: null, lieferant: null, maschine: null, material: null, spezifikation: null, bauteil: null, anfragevorlage: null });
 
   const darf = (art) => (benutzer()?.rollen ?? []).some((r) => (SCHREIBEN[art] ?? []).includes(r));
 

@@ -4,7 +4,7 @@
 // (z. B. „7075 Rund Ø60“: alle Chargen mit Längen, Stangen und Besonderheiten). Interne Chargennummer nach eigenem Muster
 // (z. B. Lieferantenkürzel + Eingangsdatum). Wareneingang wählt das Material genau wie die Workbench (RohmaterialWahl).
 import { ref, reactive, computed, watch, onMounted } from 'vue';
-import { Layers, Plus, Search, FileBadge, ShieldCheck, Upload, Check, Rows3, List, Settings2, X } from '@lucide/vue';
+import { Layers, Plus, Search, FileBadge, ShieldCheck, Upload, Check, Rows3, List, Settings2, X, ScrollText } from '@lucide/vue';
 import ListenTabelle from './ListenTabelle.vue';
 import StammDialog from './StammDialog.vue';
 import NumField from './NumField.vue';
@@ -91,10 +91,10 @@ function eingang() {
   Object.assign(wahl, { werkstoff: filter.werkstoff || '', zustand: filter.zustand || '', form: filter.form || 'Rund', ausfuehrung: '', abmessungId: filter.abmessung || '' });
   datei.value = null;
   nrVonHand.value = false;
-  bearbeitet.value = { id: '', interneNr: '', chargennr: '', lieferant: '', eingang: new Date().toISOString().slice(0, 10), laenge: 3000, breite: 0, stueck: 1, gewichtKg: 0, preis: 0, zeugnis: '3.1', pruefungen: [], lagerplatz: '', bemerkung: '', status: 'Vorrätig' };
+  bearbeitet.value = { id: '', interneNr: '', chargennr: '', lieferant: '', eingang: new Date().toISOString().slice(0, 10), laenge: 3000, breite: 0, stueck: 1, gewichtKg: 0, preis: 0, zeugnis: '3.1', pruefungen: [], spezifikationen: [], lagerplatz: '', bemerkung: '', status: 'Vorrätig' };
   nrVorschlagen();
 }
-function oeffnen(c) { datei.value = null; nrVonHand.value = true; bearbeitet.value = JSON.parse(JSON.stringify(c)); }
+function oeffnen(c) { datei.value = null; nrVonHand.value = true; bearbeitet.value = { spezifikationen: [], ...JSON.parse(JSON.stringify(c)) }; }
 const neu = computed(() => !bearbeitet.value?.id);
 function nrVorschlagen() {
   if (bearbeitet.value && neu.value && !nrVonHand.value) bearbeitet.value.interneNr = interneChargennr(muster.value, kuerzelVon(bearbeitet.value.lieferant), bearbeitet.value.eingang);
@@ -113,6 +113,12 @@ const gewichtVorschlag = computed(() => {
 });
 const gewicht = computed(() => bearbeitet.value?.gewichtKg || gewichtVorschlag.value);
 const preisKg = computed(() => (gewicht.value && bearbeitet.value?.preis ? bearbeitet.value.preis / gewicht.value : 0));
+// Spezifikationen (Normen) des Werkstoffs, die diese Charge laut Zeugnis erfüllt
+const spezAuswahl = computed(() => {
+  const w = neu.value ? wahl.werkstoff : bearbeitet.value?.werkstoff;
+  return (stammdatenRoh().spezifikationen ?? []).filter((s) => s.material === w);
+});
+const spezUmschalten = (s) => { const l = bearbeitet.value.spezifikationen ?? []; bearbeitet.value.spezifikationen = l.includes(s) ? l.filter((x) => x !== s) : [...l, s]; };
 const pruefung = (p) => { const l = bearbeitet.value.pruefungen; bearbeitet.value.pruefungen = l.includes(p) ? l.filter((x) => x !== p) : [...l, p]; };
 async function speichern() {
   speichert.value = true;
@@ -180,6 +186,7 @@ async function speichern() {
                 </td>
                 <td class="px-2 py-2">
                   <div class="flex flex-wrap gap-1">
+                    <span v-for="s in c.spezifikationen ?? []" :key="s" class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent"><ScrollText :size="11" /> {{ s }}</span>
                     <span v-for="p in c.pruefungen" :key="p" class="inline-flex items-center gap-1 rounded-full bg-accent-soft px-2 py-0.5 text-[11px] text-accent"><ShieldCheck :size="11" /> {{ p }}</span>
                     <span v-if="c.ausfuehrung && c.ausfuehrung !== g.ausfuehrung" class="rounded-full bg-surface2 px-2 py-0.5 text-[11px] text-mute">{{ c.ausfuehrung }}</span>
                     <span v-if="c.bemerkung" class="max-w-[220px] truncate rounded-full bg-surface2 px-2 py-0.5 text-[11px] text-mute" :title="c.bemerkung">{{ c.bemerkung }}</span>
@@ -204,7 +211,7 @@ async function speichern() {
           <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-sm font-bold" :style="iso(x) ? { background: iso(x).farbe, color: iso(x).schrift } : {}">{{ iso(x)?.code ?? '?' }}</span>
           <FormSymbol :form="x.form" :groesse="22" :farbe="iso(x)?.farbe || ''" />
           <div class="min-w-0"><div class="truncate font-medium">{{ artikelText(x.werkstoff, { zustand: x.zustand, form: x.form, abmessung: x.abmessungText, ausfuehrung: x.ausfuehrung }) }}</div>
-            <div v-if="x.pruefungen.length" class="truncate text-[11px] text-mute"><ShieldCheck :size="10" class="inline" /> {{ x.pruefungen.join(', ') }}</div></div>
+            <div v-if="x.pruefungen.length || x.spezifikationen?.length" class="text-[11px] text-mute"><ShieldCheck :size="10" class="inline" /> {{ [...(x.spezifikationen ?? []).map((s) => `nach ${s}`), ...x.pruefungen].join(', ') }}</div></div>
         </div>
       </template>
       <template #id="{ x }"><div class="tnum">{{ x.interneNr || x.id }}</div><div class="text-[11px] text-mute">{{ [x.interneNr ? x.id : '', x.chargennr].filter(Boolean).join(' · ') }}</div></template>
@@ -260,6 +267,11 @@ async function speichern() {
         <div class="min-w-0 flex-1"><div class="label mb-1">Bestätigte Anforderungen</div>
           <div class="flex flex-wrap gap-1.5">
             <button v-for="a in ws.baum.anforderungen" :key="a.name" type="button" class="rounded-full border px-2.5 py-1 text-xs transition" :class="bearbeitet.pruefungen.includes(a.name) ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute hover:text-ink'" @click="pruefung(a.name)"><Check v-if="bearbeitet.pruefungen.includes(a.name)" :size="11" class="inline" /> {{ a.name }}</button>
+          </div>
+        </div>
+        <div v-if="spezAuswahl.length" class="min-w-0 basis-full"><div class="label mb-1">Erfüllt Spezifikationen (laut Zeugnis)</div>
+          <div class="flex flex-wrap gap-1.5">
+            <button v-for="s in spezAuswahl" :key="s.name" type="button" class="rounded-full border px-2.5 py-1 text-xs transition" :class="bearbeitet.spezifikationen?.includes(s.name) ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute hover:text-ink'" :title="[s.zustand, s.ausfuehrung, s.bemerkung].filter(Boolean).join(' · ')" @click="spezUmschalten(s.name)"><ScrollText :size="11" class="inline" /> {{ s.name }}</button>
           </div>
         </div>
       </div>

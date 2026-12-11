@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   querschnitt, kgJeMeter, kgJeQm, masText, artikelText, chargePruefen, reichtFuer, ausfuehrungenFuer, formenVon, rohAusAbmessung,
-  abmessungVorschlag, anforderungenMit, zeugnisMax, materialBedarf, anforderungenVon, anforderungenText, zeugnisKurz, chargenBuendeln, interneChargennr, chargeGewicht,
+  abmessungVorschlag, anforderungenMit, mitSpezifikation, zeugnisMax, materialBedarf, anforderungenVon, anforderungenText, zeugnisKurz, chargenBuendeln, interneChargennr, chargeGewicht,
 } from './werkstoffbaum.js';
 import { rohVolumen, rohText } from './rohmaterial.js';
 
@@ -133,5 +133,22 @@ describe('Gewicht einer Charge', () => {
     // Platte 20 mm × 1000 × 500, 2,7 g/cm³ = 27 kg
     expect(chargeGewicht('Platte', 20, 0, 2.7, 1000, 500, 1)).toBeCloseTo(27, 5);
     expect(chargeGewicht('Rund', 60, 0, 0, 3000, 0, 1)).toBe(0);
+  });
+});
+
+describe('Werkstoffspezifikation', () => {
+  const spez = { name: 'AFR-MS-AL-09', zeugnis: '3.1', pruefungen: ['Ultraschallgeprüft'] };
+  it('gilt mindestens und lässt sich wieder herausnehmen', () => {
+    const a = mitSpezifikation({ zeugnis: '2.2', pruefungen: ['RoHS'] }, spez);
+    expect(a).toEqual({ zeugnis: '3.1', pruefungen: ['Ultraschallgeprüft', 'RoHS'], spezifikation: 'AFR-MS-AL-09' });
+    expect(mitSpezifikation(a, null)).toEqual({ zeugnis: '3.1', pruefungen: ['Ultraschallgeprüft', 'RoHS'] });
+    expect(anforderungenMit(a, { zeugnis: '3.2', pruefungen: [] }).spezifikation).toBe('AFR-MS-AL-09');
+    expect(anforderungenMit({ zeugnis: '', pruefungen: [] }, { zeugnis: '', pruefungen: [] })).not.toHaveProperty('spezifikation');
+  });
+  it('steht im Text der Anfrage und wird an der Charge geprüft', () => {
+    const a = mitSpezifikation({ zeugnis: '3.1', pruefungen: [] }, { name: 'AFR-MS-AL-09' });
+    expect(anforderungenText(a)).toBe('nach AFR-MS-AL-09, Abnahmeprüfzeugnis 3.1 (EN 10204)');
+    expect(chargePruefen({ zeugnis: '3.1', pruefungen: [], spezifikationen: ['AFR-MS-AL-09'] }, a)).toEqual({ ok: true, fehlt: [] });
+    expect(chargePruefen({ zeugnis: '3.1', pruefungen: [] }, a)).toEqual({ ok: false, fehlt: ['nach AFR-MS-AL-09'] });
   });
 });

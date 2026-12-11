@@ -4,7 +4,7 @@
 // neue Einträge lassen sich auch direkt bei der Auswahl anlegen.
 import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Layers, FlaskConical, Wrench, Ruler, ShieldCheck } from '@lucide/vue';
+import { Layers, FlaskConical, Wrench, Ruler, ShieldCheck, ScrollText } from '@lucide/vue';
 import StammNav from '../components/StammNav.vue';
 import StammListe from '../components/StammListe.vue';
 import WerkstoffbaumPflege from '../components/WerkstoffbaumPflege.vue';
@@ -17,6 +17,8 @@ import { zahl } from '../lib/format.js';
 import { datumText } from '../lib/kw.js';
 import { useWerkstoff } from '../stores/werkstoff.js';
 import { useStammdaten } from '../stores/stammdaten.js';
+import { stammdatenRoh } from '../data/repo.js';
+import { ZEUGNISSE, zeugnisKurz } from '../lib/werkstoffbaum.js';
 
 const ws = useWerkstoff();
 const darf = computed(() => useStammdaten().darf('material'));
@@ -28,6 +30,7 @@ const REITER = [
   { id: 'ausfuehrung', label: 'Ausführungen', icon: Wrench },
   { id: 'abmessung', label: 'Abmessungen', icon: Ruler },
   { id: 'anforderung', label: 'Anforderungen', icon: ShieldCheck },
+  { id: 'spezifikation', label: 'Spezifikationen', icon: ScrollText },
 ];
 const reiter = ref(REITER.some((r) => r.id === route.query.reiter) ? route.query.reiter : 'werkstoffe');
 watch(reiter, (r) => router.replace({ query: r === 'werkstoffe' ? {} : { reiter: r } }));
@@ -44,6 +47,19 @@ const felder = computed(() => [
   { key: 'zustaende', label: 'Zustände', typ: 'mehrfach', optionen: ws.baum.zustaende.map((z) => ({ wert: z.code, label: z.code })), hinweis: 'Erst unter „Zustände“ anlegen.' },
   { key: 'formen', label: 'Formen (keine gewählt = alle)', typ: 'mehrfach', optionen: FORM_IDS.map((f) => ({ wert: f, label: f })) },
   { key: 'schreibweisen', label: 'Schreibweisen auf Zeichnungen (eine je Zeile, z. B. 3.4365, AlZnMgCu1,5)', typ: 'text-lang' },
+]);
+
+// Werkstoffspezifikationen: Norm des Kunden (oder allgemein) zu einem Grundwerkstoff. Gewicht und Preis rechnen mit dem
+// Werkstoff, die Spezifikation geht mit in Anfrage, Charge und Fertigung.
+const spezFelder = computed(() => [
+  { key: 'material', label: 'Grundwerkstoff', typ: 'auswahl', optionen: [{ wert: '', label: 'Werkstoff wählen …' }, ...(stammdatenRoh().materialien ?? []).map((m) => ({ wert: m.name, label: m.name }))] },
+  { key: 'kundeId', label: 'Kunde', typ: 'auswahl', optionen: [{ wert: '', label: 'alle Kunden' }, ...(stammdatenRoh().kunden ?? []).map((k) => ({ wert: k.id, label: k.name }))], leer: () => 'alle Kunden' },
+  { key: 'zustand', label: 'Zustand (Vorgabe)', typ: 'auswahl', optionen: [{ wert: '', label: '–' }, ...ws.baum.zustaende.map((z) => ({ wert: z.code, label: z.code }))] },
+  { key: 'ausfuehrung', label: 'Ausführung (Vorgabe)', typ: 'text', hinweis: 'z. B. stranggepresst' },
+  { key: 'zeugnis', label: 'Werkszeugnis mindestens', typ: 'auswahl', optionen: ZEUGNISSE.map((z) => ({ wert: z, label: zeugnisKurz(z) })) },
+  { key: 'pruefungen', label: 'Prüfungen und Nachweise', typ: 'mehrfach', optionen: ws.baum.anforderungen.map((a) => ({ wert: a.name, label: a.name })) },
+  { key: 'schreibweisen', label: 'Schreibweisen auf Zeichnungen (eine je Zeile, z. B. AFR-MS-AL-09-7075T6EXTRUDEDBARS)', typ: 'text-lang' },
+  { key: 'bemerkung', label: 'Bemerkung', typ: 'text-lang' },
 ]);
 
 // Filter über der Liste: ISO-Gruppen und Formen als Pillen (mehrere wählbar, leere Reihe = alle)
@@ -90,6 +106,7 @@ onMounted(async () => { letzte.value = (await ws.letzteEinkaeufe()) ?? {}; });
         <WerkstoffEinkaeufe v-if="x?.id" :werkstoff="x.name" :richtwert="x.preisKg" />
       </template>
     </StammListe>
+    <StammListe v-else-if="reiter === 'spezifikation'" :nav="false" art="spezifikation" einzahl="Spezifikation" :icon="ScrollText" beschreibung="Normen und Werkstoffspezifikationen (z. B. Kundennorm AFR-MS-AL-09 oder AMS 4045) zu einem Grundwerkstoff. Gewicht und Preis rechnen mit dem Werkstoff; die Spezifikation steht in der Anfrage, an der Charge und in der Fertigung. Die Erkennung findet sie über Kennung und Schreibweisen." :felder="spezFelder" :spalten="['material', 'kundeId', 'zustand']" :kopfnamen="{ name: 'Kennung' }" />
     <WerkstoffbaumPflege v-else :key="reiter" :art="reiter" :darf="darf" />
   </div>
 </template>

@@ -21,6 +21,7 @@
   "preis",
   "zeugnis",
   "pruefungen",
+  "spezifikationen",
   "zeugnis_datei",
   "lagerplatz",
   "status",
@@ -138,6 +139,12 @@
    "fieldtype": "Small Text",
    "label": "Bestätigte Anforderungen",
    "description": "Materialanforderung, eine je Zeile"
+  },
+  {
+   "fieldname": "spezifikationen",
+   "fieldtype": "Small Text",
+   "label": "Erfüllt Spezifikationen",
+   "description": "Werkstoffspezifikation, eine je Zeile"
   },
   {
    "fieldname": "zeugnis_datei",

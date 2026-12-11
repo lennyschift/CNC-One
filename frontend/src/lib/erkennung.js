@@ -86,6 +86,43 @@ export function materialFinden(werkstoff, materialien) {
   return materialien.find((m) => namen(m).some((n) => werkstoffNummer(n) === nr)) ?? materialien.find((m) => ohneZeichen(m.name).includes(kern)) ?? null;
 }
 
+// Werkstoffspezifikation (Norm des Kunden, z. B. AFR-MS-AL-09) zur Werkstoffangabe der Zeichnung: Kennung oder gemerkte
+// Schreibweise steckt im Text. Spezifikationen des Kunden gehen vor allgemeinen, die längste Übereinstimmung gewinnt.
+export function spezifikationFinden(werkstoff, spezifikationen, kundeId = '') {
+  const text = ohneZeichen(werkstoff);
+  if (!text) return null;
+  let best = null;
+  for (const s of spezifikationen ?? []) {
+    if (s.kundeId && kundeId && s.kundeId !== kundeId) continue;
+    for (const n of [s.name, ...(s.schreibweisen ?? [])]) {
+      const x = ohneZeichen(n);
+      if (!x || !(x === text || (x.length >= 4 && text.includes(x)))) continue;
+      const punkte = x.length + (s.kundeId && s.kundeId === kundeId ? 1000 : 0);
+      if (!best || punkte > best.punkte) best = { s, punkte };
+    }
+  }
+  return best?.s ?? null;
+}
+
+// Vorschlag für die Kennung einer neuen Spezifikation: der Text vor der Werkstoffnummer, z. B.
+// „AFR-MS-AL-09-7075T6EXTRUDEDBARS“ → „AFR-MS-AL-09“; sonst der ganze Text
+export function spezifikationKennung(werkstoff, material = '') {
+  const t = String(werkstoff ?? '').replace(/\s+/g, ' ').trim();
+  const nummern = [werkstoffNummer(t), werkstoffNummer(material), ...String(material).match(/\d{4}/g) ?? []].filter(Boolean)
+    .map((nr) => nr.replace(/^EN AW-/, ''));
+  for (const nr of nummern) {
+    const i = t.indexOf(nr);
+    if (i > 2) return t.slice(0, i).replace(/[\s\-_/.:]+$/, '');
+  }
+  return t;
+}
+
+// Zustand (z. B. T6, T651) aus der Werkstoffangabe, nur aus den Zuständen des Werkstoffs; der längste gewinnt
+export function zustandAusText(werkstoff, zustaende) {
+  const t = String(werkstoff ?? '').toUpperCase();
+  return [...(zustaende ?? [])].sort((a, b) => b.length - a.length).find((z) => z && new RegExp(`${z.replace(/[+.]/g, '\\$&')}(?![0-9])`, 'i').test(t)) ?? '';
+}
+
 // Name für ein neues Rohmaterial aus der Werkstoffangabe: Werkstoffnummer vorne, wenn sie nicht schon im Text steht
 export function rohmaterialName(werkstoff) {
   const text = String(werkstoff ?? '').replace(/\s+/g, ' ').trim();

@@ -238,7 +238,7 @@ def _roh_ui(d):
 		"verbrauch": {k: bekannt.get(k) for k in ("jeStueck", "einheit", "fb", "auftrag", "am")} if bekannt else None,
 		"status": st["status"], "text": st["text"], "teile": st["teile"],
 		"passend": [
-			{k: c.get(k) for k in ("id", "interneNr", "chargennr", "lieferant", "lieferantKurz", "rest", "bemerkung", "werkstoff", "ausfuehrung", "zeugnisDatei", "form", "laenge", "breite", "stueck", "zeugnis", "pruefungen", "lagerplatz", "eingang", "zustand", "abmessungText", "reicht", "jeEinheit", "ok", "fehlt")}
+			{k: c.get(k) for k in ("id", "interneNr", "chargennr", "lieferant", "lieferantKurz", "rest", "bemerkung", "werkstoff", "ausfuehrung", "zeugnisDatei", "form", "laenge", "breite", "stueck", "zeugnis", "pruefungen", "spezifikationen", "lagerplatz", "eingang", "zustand", "abmessungText", "reicht", "jeEinheit", "ok", "fehlt")}
 			for c in st["passend"]
 		],
 	}

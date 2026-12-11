@@ -23,8 +23,8 @@ export const zeugnisKurz = (z) => (!z ? 'keins' : z === '3.1' ? '3.1 WAZ' : z);
 export const zeugnisText = (z) => (!z ? '' : `${z === '2.2' ? 'Werkszeugnis' : 'Abnahmeprüfzeugnis'} ${z} (EN 10204)`);
 // Anforderungen eines Rohteils; ohne eigene Angabe (neu angelegt) gilt der Standard, ein gespeichertes „keins“ bleibt
 export const anforderungenVon = (roh) => roh?.anforderungen ?? { zeugnis: roh?.zeugnis ?? STANDARD_ZEUGNIS, pruefungen: [] };
-// „Abnahmeprüfzeugnis 3.1 (EN 10204), RoHS/REACH“
-export const anforderungenText = (a) => [zeugnisText(a?.zeugnis), ...(a?.pruefungen ?? [])].filter(Boolean).join(', ');
+// „nach AFR-MS-AL-09, Abnahmeprüfzeugnis 3.1 (EN 10204), RoHS/REACH“
+export const anforderungenText = (a) => [a?.spezifikation ? `nach ${a.spezifikation}` : '', zeugnisText(a?.zeugnis), ...(a?.pruefungen ?? [])].filter(Boolean).join(', ');
 
 const n = (v) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : 0);
 const z = (v) => String(Math.round(n(v) * 100) / 100).replace('.', ',');
@@ -132,7 +132,15 @@ export function artikelText(werkstoff, roh) {
 export function anforderungenMit(eigene, vorgabe) {
   const e = eigene ?? {};
   const v = vorgabe ?? {};
-  return { zeugnis: zeugnisMax(e.zeugnis, v.zeugnis), pruefungen: [...new Set([...(v.pruefungen ?? []), ...(e.pruefungen ?? [])])] };
+  const spezifikation = e.spezifikation || v.spezifikation || '';
+  return { zeugnis: zeugnisMax(e.zeugnis, v.zeugnis), pruefungen: [...new Set([...(v.pruefungen ?? []), ...(e.pruefungen ?? [])])], ...(spezifikation ? { spezifikation } : {}) };
+}
+
+// Anforderungen mit einer Werkstoffspezifikation: ihre Vorgaben (Zeugnis, Prüfungen) gelten mindestens; null/'' nimmt sie heraus
+export function mitSpezifikation(anf, spez) {
+  const { spezifikation: _alt, ...rest } = anf ?? {};
+  if (!spez) return { zeugnis: rest.zeugnis ?? '', pruefungen: rest.pruefungen ?? [] };
+  return { ...anforderungenMit(rest, { zeugnis: spez.zeugnis, pruefungen: spez.pruefungen }), spezifikation: spez.name };
 }
 
 // Erfüllt eine Charge die Anforderungen? → { ok, fehlt: [...] }
@@ -140,6 +148,7 @@ export function chargePruefen(charge, anf) {
   const fehlt = [];
   if (anf?.zeugnis && ZEUGNISSE.indexOf(charge.zeugnis || '') < ZEUGNISSE.indexOf(anf.zeugnis)) fehlt.push(`Zeugnis ${anf.zeugnis}`);
   for (const p of anf?.pruefungen ?? []) if (!(charge.pruefungen ?? []).includes(p)) fehlt.push(p);
+  if (anf?.spezifikation && !(charge.spezifikationen ?? []).includes(anf.spezifikation)) fehlt.push(`nach ${anf.spezifikation}`);
   return { ok: !fehlt.length, fehlt };
 }
 
@@ -186,7 +195,7 @@ export function materialBedarf(teile, chargen = []) {
   for (const t of teile ?? []) {
     const r = t.roh ?? {};
     if (!t.material || !r.abmessungId || !n(r.laenge)) { unvollstaendig.push(t); continue; }
-    const key = [t.material, r.zustand || '', r.abmessungId, r.ausfuehrung || ''].join('|');
+    const key = [t.material, r.zustand || '', r.abmessungId, r.ausfuehrung || '', r.anforderungen?.spezifikation || ''].join('|');
     if (!gruppen.has(key)) {
       gruppen.set(key, { key, werkstoff: t.material, zustand: r.zustand || '', form: r.form, abmessungId: r.abmessungId, abmessung: r.abmessung || '', ausfuehrung: r.ausfuehrung || '', anforderungen: { zeugnis: '', pruefungen: [] }, teile: [], bedarf: 0, bedarfMax: 0, kg: 0, kgMax: 0 });
     }
@@ -254,12 +263,13 @@ export function chargenBuendeln(liste) {
     if (!g.has(key)) {
       g.set(key, {
         key, nr: c.interneNr || c.chargennr || c.id, chargennr: c.interneNr ? c.chargennr || '' : '', lieferant: c.lieferant || '', lieferantKurz: c.lieferantKurz || '',
-        zeugnis: c.zeugnis || '', zeugnisDatei: c.zeugnisDatei || '', pruefungen: [], eingang: c.eingang || '', ok: true, fehlt: [], posten: [], stueck: 0, meter: 0, qm: 0, reicht: 0,
+        zeugnis: c.zeugnis || '', zeugnisDatei: c.zeugnisDatei || '', pruefungen: [], spezifikationen: [], eingang: c.eingang || '', ok: true, fehlt: [], posten: [], stueck: 0, meter: 0, qm: 0, reicht: 0,
       });
     }
     const x = g.get(key);
     x.posten.push(c);
     for (const p of c.pruefungen ?? []) if (!x.pruefungen.includes(p)) x.pruefungen.push(p);
+    for (const s of c.spezifikationen ?? []) if (!x.spezifikationen.includes(s)) x.spezifikationen.push(s);
     if (c.ok === false) { x.ok = false; for (const f of c.fehlt ?? []) if (!x.fehlt.includes(f)) x.fehlt.push(f); }
     x.stueck += n(c.stueck);
     if (c.form === 'Platte') x.qm += (n(c.laenge) * n(c.breite) * Math.max(1, n(c.stueck))) / 1e6;

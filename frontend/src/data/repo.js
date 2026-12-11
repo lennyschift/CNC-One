@@ -32,4 +32,13 @@ export const repo = {
     },
   },
   lieferanten: { async liste() { return daten.lieferanten; } },
+  // Werkstoffspezifikationen (Normen des Kunden oder allgemein) zu einem Grundwerkstoff
+  spezifikationen: {
+    async liste() { return daten.spezifikationen ?? []; },
+    merken(s) {
+      const l = daten.spezifikationen ?? [];
+      const i = l.findIndex((x) => x.name === s.name);
+      daten.spezifikationen = i >= 0 ? l.map((x, j) => (j === i ? { ...x, ...s } : x)) : [...l, s].sort((a, b) => a.name.localeCompare(b.name));
+    },
+  },
 };

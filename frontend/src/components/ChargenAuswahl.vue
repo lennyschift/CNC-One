@@ -3,7 +3,7 @@
 // darunter je Charge die Eigenschaften (Zeugnis, Prüfungen) und ihre Posten mit Maßen untereinander, z. B. volle Stangen
 // und Reststücke. Der Lieferant steht nur als Kürzel dabei. Ein Klick auf einen Posten wählt ihn.
 import { computed } from 'vue';
-import { Check, FileBadge, ShieldCheck, Warehouse, Scissors, AlertTriangle } from '@lucide/vue';
+import { Check, FileBadge, ShieldCheck, Warehouse, Scissors, AlertTriangle, ScrollText } from '@lucide/vue';
 import { chargenBuendeln, zeugnisKurz } from '../lib/werkstoffbaum.js';
 import { zahl } from '../lib/format.js';
 
@@ -45,6 +45,7 @@ const reichtKlasse = (c) => (c.reicht == null ? 'text-mute' : props.bedarf && c.
           <FileBadge :size="13" :class="g.zeugnisDatei ? 'text-accent' : 'text-mute'" />
           <span class="text-sm font-semibold tnum">{{ g.nr }}</span>
           <span class="rounded-md px-1.5 py-px text-[10.5px] font-medium" :class="g.zeugnis ? 'bg-surface text-ink' : 'bg-surface text-mute'">Zeugnis {{ zeugnisKurz(g.zeugnis) }}</span>
+          <span v-for="s in g.spezifikationen ?? []" :key="s" class="inline-flex items-center gap-0.5 rounded-md bg-surface px-1.5 py-px text-[10.5px] text-ok"><ScrollText :size="10" /> {{ s }}</span>
           <span v-for="p in g.pruefungen" :key="p" class="inline-flex items-center gap-0.5 rounded-md bg-surface px-1.5 py-px text-[10.5px] text-ok"><ShieldCheck :size="10" /> {{ p }}</span>
           <span class="ml-auto text-[10.5px] text-mute" :title="[g.lieferant, g.chargennr && `Charge ${g.chargennr}`, g.eingang && `Eingang ${g.eingang}`].filter(Boolean).join(' · ')">{{ [g.lieferantKurz || g.lieferant.split(' ')[0], monat(g.eingang)].filter(Boolean).join(' · ') }}</span>
         </div>

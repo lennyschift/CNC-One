@@ -3,7 +3,7 @@
 // Ein Klick öffnet das Popup: links die Auswahl in Stufen (RohmaterialWahl, mit „+ Neu“ je Stufe), rechts Zuschnitt,
 // Gewicht und Preis, Anforderungen (Werkszeugnis, Prüfungen, mindestens die Vorgabe des Kunden) und passende Chargen im Lager.
 import { ref, reactive, computed, watch } from 'vue';
-import { Layers, X, Wand2, Check, FileBadge, ShieldCheck, Warehouse, Pencil, Plus, Tag, Scissors } from '@lucide/vue';
+import { Layers, X, Wand2, Check, FileBadge, ShieldCheck, Warehouse, Pencil, Plus, Tag, Scissors, ScrollText } from '@lucide/vue';
 import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import FormSymbol from './FormSymbol.vue';
@@ -12,7 +12,7 @@ import ChargenAuswahl from './ChargenAuswahl.vue';
 import { isoGruppe } from '../lib/iso.js';
 import { leeresRoh, rohGewicht, rohText, vollstaendig } from '../lib/rohmaterial.js';
 import {
-  ZEUGNISSE, zeugnisKurz, anforderungenVon, artikelText, anforderungenMit, chargePruefen, reichtFuer, rohAusAbmessung, vorschlagAbmessung, abmessungAusAltemRoh, kgJeMeter, kgJeQm,
+  ZEUGNISSE, zeugnisKurz, anforderungenVon, artikelText, anforderungenMit, mitSpezifikation, chargePruefen, reichtFuer, rohAusAbmessung, vorschlagAbmessung, abmessungAusAltemRoh, kgJeMeter, kgJeQm,
 } from '../lib/werkstoffbaum.js';
 import { dichteSchaetzen } from '../lib/erkennung.js';
 import { materialProStueck } from '../lib/calc.js';
@@ -104,6 +104,25 @@ function pruefungUmschalten(p) {
   const l = anf.value.pruefungen ?? [];
   anforderungenSetzen({ ...anf.value, pruefungen: l.includes(p) ? l.filter((x) => x !== p) : [...l, p] });
 }
+// Werkstoffspezifikation (Norm des Kunden, z. B. AFR-MS-AL-09) zum gewählten Werkstoff; ihre Vorgaben gelten mindestens
+const spezifikationen = computed(() => (stammdatenRoh().spezifikationen ?? []).filter((s) => s.material === props.teil.material && (!s.kundeId || !props.kundeId || s.kundeId === props.kundeId)));
+const spezGewaehlt = computed(() => (stammdatenRoh().spezifikationen ?? []).find((s) => s.name === anf.value.spezifikation) ?? null);
+function spezifikationWaehlen(s) {
+  if (props.nurAnsicht) return;
+  const neu = mitSpezifikation(anf.value, s && s.name !== anf.value.spezifikation ? s : null);
+  anforderungenSetzen(anforderungenMit(neu, vorgabe.value));
+  if (s && s.name === neu.spezifikation) {
+    if (s.zustand && !props.teil.roh.zustand) props.teil.roh.zustand = s.zustand;
+    if (s.ausfuehrung && !props.teil.roh.ausfuehrung) props.teil.roh.ausfuehrung = s.ausfuehrung;
+  }
+}
+// anderer Werkstoff: eine Spezifikation des alten passt nicht mehr
+watch(() => props.teil.material, (m) => {
+  const s = anf.value.spezifikation;
+  if (props.nurAnsicht || !s || !props.teil.roh) return;
+  const eintrag = (stammdatenRoh().spezifikationen ?? []).find((x) => x.name === s);
+  if (eintrag && eintrag.material !== m) anforderungenSetzen(mitSpezifikation(anf.value, null));
+});
 const neueAnforderung = ref(null);
 async function anforderungAnlegen() {
   const a = await ws.anforderungHinzu(neueAnforderung.value);
@@ -165,7 +184,8 @@ const preisText = computed(() => (festJeStueck.value ? `fest ${eur(proStueck.val
         <div class="min-w-0 flex-1">
           <div class="flex items-center gap-1.5"><span class="truncate font-medium" :class="teil.material ? '' : 'text-mute'">{{ artikel || 'Werkstoff wählen' }}</span><Pencil :size="12" class="shrink-0 text-mute opacity-0 transition group-hover:opacity-100" /></div>
           <div class="text-xs text-mute tnum">{{ rohText(roh) ? rohText(roh) + ' mm' : 'Abmessung und Zuschnitt fehlen' }}<template v-if="!ohnePreis"> · {{ preisText }}</template></div>
-          <div v-if="anf.zeugnis || anf.pruefungen?.length || roh.ausLager" class="mt-1 flex flex-wrap gap-1">
+          <div v-if="anf.spezifikation || anf.zeugnis || anf.pruefungen?.length || roh.ausLager" class="mt-1 flex flex-wrap gap-1">
+            <span v-if="anf.spezifikation" class="chip !text-[10px]" title="Werkstoffspezifikation"><ScrollText :size="11" /> nach {{ anf.spezifikation }}</span>
             <span v-if="anf.zeugnis" class="chip !text-[10px]"><FileBadge :size="11" /> {{ zeugnisKurz(anf.zeugnis) }}</span>
             <span v-for="p in anf.pruefungen" :key="p" class="chip !text-[10px]"><ShieldCheck :size="11" /> {{ p }}</span>
             <span v-if="roh.ausLager" class="chip !text-[10px]"><Warehouse :size="11" /> {{ roh.charge || 'Lager' }}</span>
@@ -271,6 +291,17 @@ const preisText = computed(() => (festJeStueck.value ? `fest ${eur(proStueck.val
 
                 <!-- 8 Anforderungen -->
                 <section>
+                  <template v-if="spezifikationen.length || anf.spezifikation">
+                    <div class="label mb-1.5">Werkstoffspezifikation</div>
+                    <div class="mb-3 flex flex-wrap gap-1.5">
+                      <button type="button" class="pill" :class="!anf.spezifikation ? 'aktiv' : ''" :disabled="nurAnsicht" @click="spezifikationWaehlen(null)">keine</button>
+                      <button v-for="s in spezifikationen" :key="s.name" type="button" class="pill" :class="anf.spezifikation === s.name ? 'aktiv' : ''" :disabled="nurAnsicht" :title="[s.zustand, s.ausfuehrung, s.zeugnis && `Zeugnis ${s.zeugnis}`, ...(s.pruefungen ?? []), s.bemerkung].filter(Boolean).join(' · ')" @click="spezifikationWaehlen(s)">
+                        <ScrollText :size="12" /> {{ s.name }}<Tag v-if="s.kundeId" :size="10" class="opacity-70" />
+                      </button>
+                      <span v-if="anf.spezifikation && !spezifikationen.some((s) => s.name === anf.spezifikation)" class="pill aktiv"><ScrollText :size="12" /> {{ anf.spezifikation }}</span>
+                    </div>
+                    <p v-if="spezGewaehlt?.bemerkung" class="-mt-2 mb-3 whitespace-pre-line text-[11px] text-mute">{{ spezGewaehlt.bemerkung }}</p>
+                  </template>
                   <div class="label mb-1.5">Werkszeugnis (EN 10204)</div>
                   <div class="flex gap-1 rounded-xl border border-line bg-surface2 p-1 text-xs" role="radiogroup" aria-label="Werkszeugnis">
                     <button v-for="z in ZEUGNISSE" :key="z" type="button" role="radio" :aria-checked="anf.zeugnis === z" :disabled="zeugnisGesperrt(z)" class="flex-1 rounded-lg py-1.5 transition disabled:cursor-not-allowed disabled:opacity-35" :class="anf.zeugnis === z ? 'bg-surface font-medium text-ink shadow-sm' : 'text-mute hover:text-ink'" @click="zeugnisSetzen(z)">{{ zeugnisKurz(z) }}</button>

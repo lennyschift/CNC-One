@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { werkstoffNummer, materialFinden, ausDateiname, kundeFinden, rohmaterialName, dichteSchaetzen } from './erkennung.js';
+import { werkstoffNummer, materialFinden, ausDateiname, kundeFinden, rohmaterialName, dichteSchaetzen, spezifikationFinden, spezifikationKennung, zustandAusText } from './erkennung.js';
 
 // Die Erkennung selbst (Regeln je Feld) wird in feldregeln/erkennen.test.ts geprüft; hier die Hilfen drumherum.
 describe('Hilfen zur Zeichnung', () => {
@@ -62,3 +62,24 @@ describe('Dichte schätzen', () => {
   });
 });
 
+
+describe('Werkstoffspezifikation aus der Zeichnung', () => {
+  const spez = [
+    { name: 'AFR-MS-AL-09', material: 'EN AW-7075', kundeId: 'K1', schreibweisen: ['AFR-MS-AL-09-7075T6EXTRUDEDBARS'] },
+    { name: 'AMS 4045', material: 'EN AW-7075', kundeId: '', schreibweisen: [] },
+  ];
+  it('findet Kennung oder Schreibweise, beim richtigen Kunden', () => {
+    expect(spezifikationFinden('AFR-MS-AL-09-7075T6EXTRUDEDBARS', spez, 'K1')?.name).toBe('AFR-MS-AL-09');
+    expect(spezifikationFinden('AFR MS AL 09 7075 T6', spez, 'K1')?.name).toBe('AFR-MS-AL-09');
+    expect(spezifikationFinden('AFR-MS-AL-09-7075T6EXTRUDEDBARS', spez, 'K2')).toBeNull();
+    expect(spezifikationFinden('Al 7075 T7351 AMS4045', spez, 'K2')?.name).toBe('AMS 4045');
+    expect(spezifikationFinden('EN AW-7075', spez, 'K1')).toBeNull();
+  });
+  it('schlägt Kennung und Zustand für eine neue Spezifikation vor', () => {
+    expect(spezifikationKennung('AFR-MS-AL-09-7075T6EXTRUDEDBARS', 'EN AW-7075')).toBe('AFR-MS-AL-09');
+    expect(spezifikationKennung('Sondernorm XY', 'EN AW-7075')).toBe('Sondernorm XY');
+    expect(zustandAusText('AFR-MS-AL-09-7075T6EXTRUDEDBARS', ['T6', 'T651', 'T7351'])).toBe('T6');
+    expect(zustandAusText('7075 T651', ['T6', 'T651', 'T7351'])).toBe('T651');
+    expect(zustandAusText('7075', ['T6'])).toBe('');
+  });
+});

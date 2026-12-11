@@ -1,0 +1,146 @@
+{
+ "actions": [],
+ "creation": "2026-12-11 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "kennung",
+  "material",
+  "kunde",
+  "zustand",
+  "ausfuehrung",
+  "zeugnis",
+  "pruefungen",
+  "schreibweisen",
+  "bemerkung",
+  "aktiv"
+ ],
+ "fields": [
+  {
+   "fieldname": "kennung",
+   "fieldtype": "Data",
+   "label": "Kennung",
+   "reqd": 1,
+   "unique": 1,
+   "in_list_view": 1,
+   "description": "Norm oder Werkstoffspezifikation, z. B. AFR-MS-AL-09 oder AMS 4045"
+  },
+  {
+   "fieldname": "material",
+   "fieldtype": "Link",
+   "label": "Grundwerkstoff",
+   "options": "Material",
+   "reqd": 1,
+   "in_list_view": 1,
+   "description": "Dichte, ISO-Gruppe und Preis je kg kommen vom Werkstoff"
+  },
+  {
+   "fieldname": "kunde",
+   "fieldtype": "Link",
+   "label": "Kunde",
+   "options": "Kunde",
+   "in_list_view": 1,
+   "description": "Leer = gilt für alle Kunden"
+  },
+  {
+   "fieldname": "zustand",
+   "fieldtype": "Data",
+   "label": "Zustand",
+   "description": "Vorgabe, z. B. T6"
+  },
+  {
+   "fieldname": "ausfuehrung",
+   "fieldtype": "Data",
+   "label": "Ausführung",
+   "description": "Vorgabe, z. B. stranggepresst"
+  },
+  {
+   "fieldname": "zeugnis",
+   "fieldtype": "Select",
+   "label": "Werkszeugnis mindestens",
+   "options": "\n2.2\n3.1\n3.2"
+  },
+  {
+   "fieldname": "pruefungen",
+   "fieldtype": "Small Text",
+   "label": "Anforderungen",
+   "description": "Materialanforderung, eine je Zeile"
+  },
+  {
+   "fieldname": "schreibweisen",
+   "fieldtype": "Small Text",
+   "label": "Schreibweisen auf Zeichnungen",
+   "description": "eine je Zeile, z. B. AFR-MS-AL-09-7075T6EXTRUDEDBARS"
+  },
+  {
+   "fieldname": "bemerkung",
+   "fieldtype": "Small Text",
+   "label": "Bemerkung"
+  },
+  {
+   "fieldname": "aktiv",
+   "fieldtype": "Check",
+   "label": "Aktiv",
+   "default": "1",
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-12-11 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "Werkstoffspezifikation",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Admin",
+   "create": 1,
+   "delete": 1,
+   "read": 1,
+   "write": 1,
+   "export": 1,
+   "print": 1,
+   "report": 1,
+   "email": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "create": 1,
+   "read": 1,
+   "write": 1,
+   "share": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "read": 1
+  },
+  {
+   "role": "CNC Buchhaltung",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "field:kennung",
+ "naming_rule": "By fieldname",
+ "title_field": "kennung",
+ "show_title_field_in_link": 1,
+ "search_fields": "kennung,material",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "icon": "scroll-text"
+}

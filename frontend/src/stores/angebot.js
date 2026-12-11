@@ -11,8 +11,10 @@ import { einstellung, einstellungSpeichern } from '../data/einstellungen.js';
 import { call, hochladen } from '../data/api.js';
 import { teilenummerTrennen, nummerSchluessel } from '../lib/teilenummer.js';
 import { regelAnlernen, revisionAusName, revisionVergleichen } from '../lib/revision.js';
-import { repo } from '../data/repo.js';
+import { repo, stammdatenRoh } from '../data/repo.js';
 import { leererArbeitsgang } from '../lib/fertigung.js';
+import { leeresRoh } from '../lib/rohmaterial.js';
+import { anforderungenVon, mitSpezifikation } from '../lib/werkstoffbaum.js';
 
 export function neuesTeil(name = 'Neues Bauteil') {
   return {
@@ -340,6 +342,7 @@ export const useAngebot = defineStore('angebot', () => {
       vorschaubild: b.vorschaubild ?? '',
       notizIntern: b.notizIntern ?? '',
     });
+    if (b.spezifikation) spezifikationSetzen(t, b.spezifikation);
     zuordnung.value = { ...zuordnung.value, [t.id]: { bauteilId: b.id, herkunft: 'bestand', seriennummern: !!b.seriennummern, ...revisionenVon(b) } };
     teile.value.push(t);
     auswahlId.value = t.id;
@@ -604,7 +607,10 @@ export const useAngebot = defineStore('angebot', () => {
         try {
           kalkulationUebernehmen(t, await call('cnc_one.api.historie.kalkulation', { angebot: p.quelle.angebot, position_key: p.quelle.angebotKey }), uid);
         } catch { ui.toast(`${p.teilenummer}: Kalkulation aus ${p.quelle.angebot} ließ sich nicht laden`, 'warn'); }
-      } else if (p.bauteil?.material) t.material = p.bauteil.material;
+      } else if (p.bauteil?.material) {
+        t.material = p.bauteil.material;
+        if (p.bauteil.spezifikation) spezifikationSetzen(t, p.bauteil.spezifikation);
+      }
       const b = p.bauteil;
       Object.assign(t, {
         teilenummer: b?.teilenummer || p.teilenummer || '',
@@ -750,11 +756,52 @@ export const useAngebot = defineStore('angebot', () => {
     } catch (e) { ui.toast(`Konstrukteur nicht eingetragen: ${e.message}`, 'warn'); }
   }
 
+  // Werkstoffspezifikation (Norm des Kunden) ans Rohteil: steht bei den Anforderungen, ihre Vorgaben (Zeugnis, Prüfungen,
+  // Zustand, Ausführung) gelten mindestens. `spez` als Eintrag oder Name; leer nimmt sie heraus.
+  function spezifikationSetzen(teil, spez) {
+    const s = typeof spez === 'string' ? (stammdatenSpez().find((x) => x.name === spez) ?? null) : spez;
+    if (!s && !teil.roh?.anforderungen?.spezifikation) return;
+    teil.roh ??= leeresRoh();
+    const anf = mitSpezifikation(anforderungenVon(teil.roh), s);
+    teil.roh.anforderungen = anf;
+    teil.roh.zeugnis = anf.zeugnis;
+    if (s?.zustand && !teil.roh.zustand) teil.roh.zustand = s.zustand;
+    if (s?.ausfuehrung && !teil.roh.ausfuehrung) teil.roh.ausfuehrung = s.ausfuehrung;
+  }
+  const stammdatenSpez = () => stammdatenRoh().spezifikationen ?? [];
+  const spezifikationenLaden = () => repo.spezifikationen.liste();
+
+  // Spezifikation aus der Erkennung anlegen (Schreibweise von der Zeichnung wandert vom Werkstoff zur Spezifikation)
+  async function spezifikationAnlegen({ kennung, material, schreibweise, kunde = '', zustand = '' }) {
+    try {
+      const s = await call('cnc_one.api.zeichnung.spezifikation_anlegen', { kennung, material, schreibweise, kunde, zustand });
+      repo.spezifikationen.merken(s);
+      const m = (await repo.materialien.liste()).find((x) => x.name === material);
+      if (m) repo.materialien.merken({ ...m, schreibweisen: (m.schreibweisen ?? []).filter((x) => x.toLowerCase() !== String(schreibweise ?? '').trim().toLowerCase()) });
+      await spezifikationenLaden();
+      ui.toast(`Spezifikation „${s.name}“ zu ${s.material} angelegt`, 'ok');
+      return s;
+    } catch (e) {
+      ui.toast(e.message, 'warn');
+      return null;
+    }
+  }
+
+  async function spezifikationSchreibweiseMerken(spezifikation, text) {
+    try {
+      repo.spezifikationen.merken(await call('cnc_one.api.zeichnung.spezifikation_schreibweise_merken', { spezifikation, text }));
+      await spezifikationenLaden();
+    } catch (e) {
+      ui.toast(`Schreibweise nicht gemerkt: ${e.message}`, 'warn');
+    }
+  }
+
   async function erkennungUebernehmen(teil, werte) {
     for (const k of ['name', 'teilenummer', 'zeichnungsnr', 'revision', 'zeichnungsdatum']) if (werte[k] !== undefined) teil[k] = werte[k];
     if (werte.teilenummer) teil.nummerQuelle = 'Zeichnung';
     if (werte.angaben) teil.zeichnungsAngaben = { ...(teil.zeichnungsAngaben ?? {}), ...werte.angaben };
     if (werte.material) { teil.material = werte.material.name; teil.materialPreisKg = werte.material.preisKg ?? teil.materialPreisKg; }
+    if (werte.material) spezifikationSetzen(teil, werte.spezifikation ?? null);
     if (werte.kundeId && !kopf.value.kundeId) kopf.value.kundeId = werte.kundeId;
     // Behandlungen von der Zeichnung (Eloxieren, Härten …) als Fremdvergabe-Arbeitsgang einplanen: einen vorhandenen
     // Arbeitsgang dieser Behandlung um die Eigenschaften ergänzen, sonst einen neuen anhängen. Schon gewählte Werte bleiben.
@@ -790,6 +837,7 @@ export const useAngebot = defineStore('angebot', () => {
       seriennummern: !!b.seriennummern, nummerQuelle: 'Bestand',
     });
     if (b.material) { teil.material = b.material; teil.materialPreisKg = m?.preisKg ?? teil.materialPreisKg; }
+    if (b.spezifikation && !teil.roh?.anforderungen?.spezifikation) spezifikationSetzen(teil, b.spezifikation);
     if (!teil.arbeitsgaenge?.length && b.arbeitsgaenge?.length) teil.arbeitsgaenge = b.arbeitsgaenge.map((ag) => ({ ...JSON.parse(JSON.stringify(ag)), id: uid(), anfrageId: '' }));
     if (!teil.vorschaubild && b.vorschaubild) teil.vorschaubild = b.vorschaubild;
     zuordnung.value = { ...zuordnung.value, [teil.id]: { bauteilId: b.id, herkunft: 'bestand', seriennummern: !!b.seriennummern, ...revisionenVon(b) } };
@@ -957,5 +1005,5 @@ export const useAngebot = defineStore('angebot', () => {
     } catch (e) { ui.toast(e.message, 'warn'); }
   }
 
-  return { revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, beispieleEinfuegen };
+  return { revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, spezifikationSetzen, spezifikationAnlegen, spezifikationSchreibweiseMerken, spezifikationenLaden, beispieleEinfuegen };
 });

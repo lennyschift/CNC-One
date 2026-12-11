@@ -10,6 +10,7 @@
   "zeichnungsnr",
   "revision",
   "material",
+  "spezifikation",
   "status",
   "notiz_intern",
   "frueher_gefertigt",
@@ -71,6 +72,12 @@
    "fieldtype": "Link",
    "label": "Werkstoff",
    "options": "Material"
+  },
+  {
+   "fieldname": "spezifikation",
+   "fieldtype": "Link",
+   "label": "Werkstoffspezifikation",
+   "options": "Werkstoffspezifikation"
   },
   {
    "fieldname": "status",

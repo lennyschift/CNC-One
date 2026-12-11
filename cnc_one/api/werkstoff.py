@@ -246,6 +246,7 @@ def charge_ui(d):
 		"id": d.name, "interneNr": d.interne_nr or "", "chargennr": d.chargennr or "", "werkstoff": d.material, "zustand": d.zustand or "", "form": d.form, "abmessung": d.abmessung,
 		"abmessungText": d.abmessung_text or "", "ausfuehrung": d.ausfuehrung or "", "lieferant": d.lieferant or "", "lieferantKurz": _lieferant_kurz(d.lieferant), "eingang": str(d.eingang or ""),
 		"laenge": d.laenge or 0, "breite": d.breite or 0, "stueck": d.stueck or 0, "zeugnis": d.zeugnis or "", "pruefungen": zeilen(d.pruefungen),
+		"spezifikationen": zeilen(d.get("spezifikationen")),
 		"zeugnisDatei": d.zeugnis_datei or "", "lagerplatz": d.lagerplatz or "", "status": d.status or "Vorrätig", "bemerkung": d.bemerkung or "",
 		"rest": (d.bemerkung or "").startswith("Reststück"),
 		"gewichtKg": d.gewicht_kg or 0, "preis": d.preis or 0,
@@ -314,6 +315,9 @@ def charge_speichern(daten):
 		doc.zeugnis = d.get("zeugnis") if d.get("zeugnis") in ZEUGNISSE else ""
 	if "pruefungen" in d:
 		doc.pruefungen = "\n".join(p for p in (d.get("pruefungen") or []) if frappe.db.exists("Materialanforderung", p))
+	if "spezifikationen" in d:
+		gueltig = set(frappe.get_all("Werkstoffspezifikation", filters={"material": doc.material}, pluck="name"))
+		doc.spezifikationen = "\n".join(s for s in dict.fromkeys(d.get("spezifikationen") or []) if s in gueltig)
 	if "lagerplatz" in d:
 		doc.lagerplatz = _t(d.get("lagerplatz"), 40)
 	if "bemerkung" in d:
@@ -388,7 +392,8 @@ def roh_angaben(teil):
 		zuschnitt = f"{_z(roh.get('breite'))} × {_z(roh['laenge'])}" if roh.get("form") == "Platte" and flt(roh.get("breite")) else _z(roh["laenge"])
 		teile.append(f"Zuschnitt {zuschnitt} mm")
 	anf = roh.get("anforderungen") or {"zeugnis": roh.get("zeugnis") or "", "pruefungen": []}
-	nachweise = [f"Zeugnis {anf['zeugnis']}"] if anf.get("zeugnis") else []
+	nachweise = [f"nach {anf['spezifikation']}"] if anf.get("spezifikation") else []
+	nachweise += [f"Zeugnis {anf['zeugnis']}"] if anf.get("zeugnis") else []
 	nachweise += anf.get("pruefungen") or []
 	if nachweise:
 		teile.append(", ".join(nachweise))

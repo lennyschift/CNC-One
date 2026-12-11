@@ -8,7 +8,7 @@ import { ScanText, Loader, AlertTriangle, Database, Check, X, Crosshair, Graduat
 import PartImage from './PartImage.vue';
 import { useAngebot } from '../stores/angebot.js';
 import { repo } from '../data/repo.js';
-import { materialFinden, kundeFinden, rohmaterialName } from '../lib/erkennung.js';
+import { materialFinden, kundeFinden, rohmaterialName, spezifikationFinden, spezifikationKennung, zustandAusText } from '../lib/erkennung.js';
 import { datumAus } from '../lib/mailtabelle.js';
 import { behandlungFinden, behandlungText } from '../lib/behandlung.js';
 import { useStamm } from '../stores/stamm.js';
@@ -19,7 +19,8 @@ const e = computed(() => angebot.erkennungen[props.teil.id] ?? null);
 
 const materialien = ref([]);
 const kunden = ref([]);
-onMounted(async () => { [materialien.value, kunden.value] = await Promise.all([repo.materialien.liste(), repo.kunden.liste()]); });
+const spezifikationen = ref([]);
+onMounted(async () => { [materialien.value, kunden.value, spezifikationen.value] = await Promise.all([repo.materialien.liste(), repo.kunden.liste(), repo.spezifikationen.liste()]); });
 
 const FELDER = [
   ['bezeichnung', 'Bezeichnung', 'name'],
@@ -50,7 +51,7 @@ watch(e, (x) => {
     const bisher = ziel === 'kundeId' ? '' : angabe(ziel) ? String(props.teil.zeichnungsAngaben?.[angabe(ziel)] ?? '') : String(props.teil[ziel] ?? '');
     if (vorher[feld] && vorher[feld].von === quelle && vorher[feld].bisher === bisher) return vorher[feld];
     const wert = quelle?.wert ?? '';
-    return { feld, label, ziel, wert, bisher, von: quelle, sicherheit: quelle?.sicherheit ?? '', quelle: quelle?.quelle ?? '', materialWahl: '', waehlen: false,
+    return { feld, label, ziel, wert, bisher, von: quelle, sicherheit: quelle?.sicherheit ?? '', quelle: quelle?.quelle ?? '', materialWahl: '', waehlen: false, spezWahl: '', spezNeu: null,
       an: !!wert && wert !== bisher && (quelle.sicherheit !== 'niedrig' || !bisher) };
   });
 }, { immediate: true });
@@ -60,8 +61,33 @@ const info = computed(() => []);
 const stamm = useStamm();
 const istBehandlung = (r) => r.feld === 'oberflaeche' || r.feld === 'waermebehandlung';
 const behandlung = (r) => (istBehandlung(r) && r.wert.trim() ? behandlungFinden(r.wert, stamm.arten) : null);
-// Rohmaterial der Werkstoff-Zeile: von Hand gewählt, sonst über Schreibweise bzw. Werkstoffnummer gefunden
-const material = (r) => (r.materialWahl ? materialien.value.find((m) => m.name === r.materialWahl) : materialFinden(r.wert, materialien.value)) ?? null;
+// Werkstoffspezifikation der Werkstoff-Zeile (Norm des Kunden, z. B. AFR-MS-AL-09): von Hand gewählt ('-' = keine), sonst
+// über Kennung bzw. gemerkte Schreibweise gefunden. Sie bestimmt den Grundwerkstoff, solange keiner von Hand gewählt ist.
+const kundeId = computed(() => angebot.kopf.kundeId || '');
+const spez = (r) => {
+  if (r.ziel !== 'material' || r.spezWahl === '-') return null;
+  const s = r.spezWahl ? spezifikationen.value.find((x) => x.name === r.spezWahl) : spezifikationFinden(r.wert, spezifikationen.value, kundeId.value);
+  return s && (!r.materialWahl || s.material === r.materialWahl) ? s : null;
+};
+const spezAuswahl = (r) => spezifikationen.value.filter((s) => s.material === material(r)?.name && (!s.kundeId || !kundeId.value || s.kundeId === kundeId.value));
+// Rohmaterial der Werkstoff-Zeile: von Hand gewählt, sonst aus der Spezifikation, sonst über Schreibweise bzw. Werkstoffnummer
+const material = (r) => (r.materialWahl ? materialien.value.find((m) => m.name === r.materialWahl)
+  : (spez(r) ? materialien.value.find((m) => m.name === spez(r).material) : null) ?? materialFinden(r.wert, materialien.value)) ?? null;
+function spezNeuOeffnen(r) {
+  const m = material(r);
+  r.spezNeu = { kennung: spezifikationKennung(r.wert, m?.name ?? ''), zustand: zustandAusText(r.wert, m?.zustaende ?? []), nurKunde: !!kundeId.value };
+}
+async function spezAnlegen(r) {
+  const m = material(r);
+  if (!m || !r.spezNeu?.kennung.trim()) return;
+  const s = await angebot.spezifikationAnlegen({ kennung: r.spezNeu.kennung.trim(), material: m.name, schreibweise: r.wert.trim(), kunde: r.spezNeu.nurKunde ? kundeId.value : '', zustand: r.spezNeu.zustand });
+  if (!s) return;
+  [materialien.value, spezifikationen.value] = await Promise.all([repo.materialien.liste(), repo.spezifikationen.liste()]);
+  r.materialWahl = '';
+  r.spezWahl = s.name;
+  r.spezNeu = null;
+  r.an = true;
+}
 async function rohmaterialAnlegen(r) {
   const m = await angebot.rohmaterialAnlegen(rohmaterialName(r.wert), r.wert.trim());
   if (!m) return;
@@ -83,7 +109,11 @@ function uebernehmen() {
     if (!r.an || !moeglich(r)) continue;
     if (r.ziel === 'material') {
       werte.material = material(r);
-      if (r.materialWahl) angebot.schreibweiseMerken(r.materialWahl, r.wert.trim()); // von Hand zugeordnet: fürs nächste Mal merken
+      werte.spezifikation = spez(r);
+      const gefunden = spezifikationFinden(r.wert, spezifikationen.value, kundeId.value);
+      // von Hand zugeordnet: fürs nächste Mal merken (an der Spezifikation, sonst am Werkstoff)
+      if (spez(r) && r.spezWahl && gefunden?.name !== spez(r).name) angebot.spezifikationSchreibweiseMerken(spez(r).name, r.wert.trim());
+      else if (r.materialWahl && !spez(r)) angebot.schreibweiseMerken(r.materialWahl, r.wert.trim());
     }
     else if (r.ziel === 'kundeId') werte.kundeId = kunde(r).id;
     else if (r.ziel.startsWith('kontakt:')) continue;
@@ -160,12 +190,32 @@ const titel = { hoch: 'sicher erkannt', mittel: 'wahrscheinlich', niedrig: 'nur 
               </select>
               <span class="text-[11px] text-mute">oder</span>
               <button class="btn !py-1 text-xs" @click="rohmaterialAnlegen(r)">„{{ rohmaterialName(r.wert) }}“ anlegen</button>
+              <select v-if="material(r) && spezAuswahl(r).length" v-model="r.spezWahl" class="field !w-auto !py-1 text-xs" @change="r.an = true">
+                <option value="">Spezifikation automatisch</option>
+                <option value="-">ohne Spezifikation</option>
+                <option v-for="s in spezAuswahl(r)" :key="s.name" :value="s.name">nach {{ s.name }}</option>
+              </select>
+            </div>
+            <!-- Norm des Kunden als Spezifikation des Grundwerkstoffs anlegen: Dichte und Preis bleiben vom Werkstoff -->
+            <div v-if="r.ziel === 'material' && r.spezNeu && material(r)" class="mt-1.5 rounded-lg border border-line bg-surface2/60 p-2 text-xs">
+              <div class="mb-1.5 text-mute">Spezifikation zu <strong class="text-ink">{{ material(r).name }}</strong>: Gewicht und Preis rechnen mit dem Werkstoff, die Norm geht in Anfrage, Charge und Fertigung mit.</div>
+              <div class="flex flex-wrap items-end gap-2">
+                <label class="grid gap-0.5"><span class="text-[11px] text-mute">Kennung</span><input v-model="r.spezNeu.kennung" class="field !w-44 !py-1 text-xs" placeholder="z. B. AFR-MS-AL-09" /></label>
+                <label class="grid gap-0.5"><span class="text-[11px] text-mute">Zustand</span>
+                  <select v-model="r.spezNeu.zustand" class="field !w-auto !py-1 text-xs"><option value="">–</option><option v-for="z in material(r).zustaende ?? []" :key="z" :value="z">{{ z }}</option></select>
+                </label>
+                <label v-if="kundeId" class="inline-flex items-center gap-1 pb-1.5"><input v-model="r.spezNeu.nurKunde" type="checkbox" class="h-3.5 w-3.5 accent-[var(--accent)]" /> nur für diesen Kunden</label>
+                <button class="btn btn-primary !py-1 text-xs" :disabled="!r.spezNeu.kennung.trim()" @click="spezAnlegen(r)">Anlegen</button>
+                <button class="btn !py-1 text-xs" @click="r.spezNeu = null">Abbrechen</button>
+              </div>
+              <div class="mt-1 text-[11px] text-mute">Die Schreibweise „{{ r.wert.trim() }}“ wird an der Spezifikation gemerkt. Zeugnis und Prüfungen später unter Stammdaten › Rohmaterial › Spezifikationen.</div>
             </div>
             <div class="mt-0.5 break-words text-[11px] text-mute">
               <span v-if="r.quelle" class="mr-1">{{ r.quelle }}</span>
               <template v-if="r.ziel === 'material' && r.wert">
-                <span v-if="material(r) && !r.waehlen">→ Rohmaterial <strong>{{ material(r).name }}</strong><template v-if="r.materialWahl"> (Schreibweise wird gemerkt)</template> <button class="ml-1 underline-offset-2 hover:text-accent hover:underline" @click="r.waehlen = true">ändern</button></span>
+                <span v-if="material(r) && !r.waehlen">→ Rohmaterial <strong>{{ material(r).name }}</strong><template v-if="spez(r)"> nach Spezifikation <strong>{{ spez(r).name }}</strong></template><template v-if="r.materialWahl || r.spezWahl"> (Schreibweise wird gemerkt)</template> <button class="ml-1 underline-offset-2 hover:text-accent hover:underline" @click="r.waehlen = true">ändern</button></span>
                 <span v-else-if="!material(r)">Kein passendes Rohmaterial in den Stammdaten:</span>
+                <span v-if="material(r) && !r.waehlen && !spez(r) && !r.spezNeu" class="ml-2"><button class="underline-offset-2 hover:text-accent hover:underline" @click="spezNeuOeffnen(r)">als Spezifikation zu {{ material(r).name }} anlegen</button></span>
               </template>
               <template v-else-if="istBehandlung(r) && r.wert.trim()">
                 <label v-if="behandlung(r)" class="inline-flex cursor-pointer items-center gap-1"><input type="checkbox" class="h-3 w-3 accent-[var(--accent)]" :checked="r.einplanen !== false" @change="r.einplanen = $event.target.checked" /> als Arbeitsgang einplanen: <strong>{{ behandlungText(behandlung(r)) }}</strong> </label>

@@ -243,6 +243,37 @@ def material_setzen(doc, d):
 		doc.formen = "\n".join(f for f in ("Rund", "Vierkant", "Flach", "Sechskant", "Rohr", "Platte") if f in (d.get("formen") or []))
 
 
+def spezifikation_ui(d):
+	from cnc_one.api.stamm import spezifikation_ui as ui
+
+	# Schreibweisen als Text (ein Eingabefeld, eine je Zeile)
+	return {**ui(d), "schreibweisen": "\n".join(ui(d)["schreibweisen"])}
+
+
+def _zeilen(wert):
+	if isinstance(wert, str):
+		wert = wert.splitlines()
+	return [z for z in dict.fromkeys(_text(x) for x in (wert or [])) if z]
+
+
+def spezifikation_setzen(doc, d):
+	if doc.is_new():
+		doc.kennung = _text(d.get("name"))
+	material = _text(d.get("material"))
+	if not material or not frappe.db.exists("Material", material):
+		frappe.throw(_("Bitte den Grundwerkstoff wählen (z. B. EN AW-7075)."))
+	doc.material = material
+	kunde = _text(d.get("kundeId"))
+	doc.kunde = kunde if kunde and frappe.db.exists("Kunde", kunde) else None
+	doc.zustand = _text(d.get("zustand"))[:40]
+	doc.ausfuehrung = _text(d.get("ausfuehrung"))[:80]
+	doc.zeugnis = d.get("zeugnis") if d.get("zeugnis") in ("2.2", "3.1", "3.2") else ""
+	doc.pruefungen = "\n".join(p for p in _zeilen(d.get("pruefungen")) if frappe.db.exists("Materialanforderung", p))
+	doc.schreibweisen = "\n".join(_zeilen(d.get("schreibweisen"))[-30:])
+	doc.bemerkung = (d.get("bemerkung") or "").strip()
+	doc.aktiv = 1 if d.get("aktiv", True) else 0
+
+
 # ----------------------------------------------------------------- Bauteil
 def bauteil_voll_ui(d):
 	return {**bauteil_api.bauteil_ui(d), "revision": d.revision or "", "status": d.status or "Aktiv"}
@@ -258,6 +289,9 @@ def bauteil_setzen(doc, d):
 	bauteil_api.revision_setzen(doc, _text(d.get("revision")))
 	material = _text(d.get("material"))
 	doc.material = material if material and frappe.db.exists("Material", material) else None
+	if "spezifikation" in d:
+		spez = _text(d.get("spezifikation"))
+		doc.spezifikation = spez if spez and frappe.db.exists("Werkstoffspezifikation", spez) else None
 	doc.status = d.get("status") if d.get("status") in ("Aktiv", "Gesperrt") else "Aktiv"
 	if "notizIntern" in d:
 		doc.notiz_intern = (d.get("notizIntern") or "").strip()
@@ -281,6 +315,7 @@ ARTEN = {
 	"lieferant": ("Lieferant", lieferant_ui, lieferant_setzen),
 	"maschine": ("Maschine", maschine_ui, maschine_setzen),
 	"material": ("Material", material_ui, material_setzen),
+	"spezifikation": ("Werkstoffspezifikation", spezifikation_ui, spezifikation_setzen),
 	"bauteil": ("Bauteil", bauteil_voll_ui, bauteil_setzen),
 	"anfragevorlage": ("Anfragevorlage", lambda d: _anfrage().vorlage_ui(d), lambda doc, d: _anfrage().vorlage_setzen(doc, d)),
 }

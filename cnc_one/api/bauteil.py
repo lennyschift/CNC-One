@@ -20,6 +20,7 @@ def bauteil_ui(d):
 		"zeichnungsnr": d.zeichnungsnr or "",
 		"revision": d.revision or "",
 		"material": d.material or "",
+		"spezifikation": d.get("spezifikation") or "",
 		"notizIntern": d.notiz_intern or "",
 		"frueherGefertigt": bool(d.frueher_gefertigt),
 		"frueherNotiz": d.frueher_notiz or "",
@@ -171,12 +172,22 @@ def _material(name):
 	return name if name and frappe.db.exists("Material", name) else None
 
 
+def spezifikation_von(teil, material):
+	"""Werkstoffspezifikation eines Workbench-Teils (steht bei den Anforderungen ans Rohteil), nur wenn sie zum Werkstoff passt."""
+	anf = ((teil.get("roh") or {}).get("anforderungen") or {}) if isinstance(teil.get("roh"), dict) else {}
+	name = str(anf.get("spezifikation") or "").strip()
+	if not name or not material:
+		return None
+	return name if frappe.db.get_value("Werkstoffspezifikation", name, "material") == material else None
+
+
 def _angaben_setzen(doc, teil):
 	"""Bezeichnung, Zeichnung, Werkstoff und Seriennummern-Kennzeichen aus der Workbench ins Bauteil übernehmen.
 	Revision und Dateien kommen über `revision_uebernehmen`, nachdem das Angebot gespeichert ist."""
 	doc.bezeichnung = (teil.get("name") or "").strip()
 	doc.zeichnungsnr = (teil.get("zeichnungsnr") or "").strip()
 	doc.material = _material(teil.get("material"))
+	doc.spezifikation = spezifikation_von(teil, doc.material)
 	doc.seriennummern = 1 if teil.get("seriennummern") else 0
 	notiz_setzen(doc, teil)
 

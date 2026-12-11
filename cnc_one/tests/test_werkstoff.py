@@ -130,3 +130,52 @@ class TestWerkstoffbaum(IntegrationTestCase):
 		self.assertEqual(werkstoff.letzte_einkaeufe()[w["name"]]["quelle"], "Zuschlag")  # neuer als der Wareneingang
 		self.assertAlmostEqual(werkstoff.kg_je_einheit("Platte", 20, 0, 2.7, "Platten", 1000, 500), 27)
 		self.assertEqual(werkstoff.kg_je_einheit("Platte", 20, 0, 2.7, "m"), 0)
+
+
+class TestWerkstoffspezifikation(IntegrationTestCase):
+	"""Kundennorm als Spezifikation eines Grundwerkstoffs: Pflege, Erkennung, Bauteil, Charge."""
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+		self.kunde = frappe.get_doc({"doctype": "Kunde", "kundenname": "ZZ Normkunde"}).insert().name
+		self.w = werkstoff.werkstoff_anlegen("ZZ AW-7075", "N", dichte=2.81, preisKg=9)["name"]
+
+	def tearDown(self):
+		frappe.set_user("Administrator")
+		frappe.db.rollback()
+
+	def test_pflegen_und_im_bootstrap(self):
+		s = stammdaten.speichern("spezifikation", {"name": "ZZ-MS-AL-09", "material": self.w, "kundeId": self.kunde, "zustand": "T6", "zeugnis": "3.1",
+			"pruefungen": ["Ultraschallgeprüft", "Quatsch"], "schreibweisen": "ZZ-MS-AL-09-7075T6\nZZ-MS-AL-09-7075T6"})
+		self.assertEqual((s["material"], s["kundeId"], s["zustand"], s["zeugnis"], s["pruefungen"], s["schreibweisen"]),
+			(self.w, self.kunde, "T6", "3.1", ["Ultraschallgeprüft"], "ZZ-MS-AL-09-7075T6"))  # Pflege: ein Textfeld, eine je Zeile
+		self.assertIn("ZZ-MS-AL-09", [x["name"] for x in stamm.stammdaten()["spezifikationen"]])
+		with self.assertRaises(frappe.ValidationError):
+			stammdaten.speichern("spezifikation", {"name": "ZZ ohne Werkstoff"})
+
+	def test_aus_der_erkennung_anlegen_nimmt_die_schreibweise_vom_werkstoff(self):
+		from cnc_one.api import zeichnung
+
+		zeichnung.schreibweise_merken(self.w, "ZZ-MS-AL-09-7075T6EXTRUDED")
+		s = zeichnung.spezifikation_anlegen("ZZ-MS-AL-09", self.w, "ZZ-MS-AL-09-7075T6EXTRUDED", self.kunde, "T6")
+		self.assertEqual((s["material"], s["kundeId"], s["zustand"], s["schreibweisen"]), (self.w, self.kunde, "T6", ["ZZ-MS-AL-09-7075T6EXTRUDED"]))
+		self.assertNotIn("ZZ-MS-AL-09-7075T6EXTRUDED", frappe.db.get_value("Material", self.w, "schreibweisen") or "")
+		# gibt es sie schon, kommt nur die Schreibweise dazu
+		s = zeichnung.spezifikation_anlegen("ZZ-MS-AL-09", self.w, "ZZ MS AL 09 7075")
+		self.assertEqual(s["schreibweisen"], ["ZZ-MS-AL-09-7075T6EXTRUDED", "ZZ MS AL 09 7075"])
+
+	def test_bauteil_und_charge(self):
+		from cnc_one.api import bauteil
+		from cnc_one.logic import rohlager
+
+		stammdaten.speichern("spezifikation", {"name": "ZZ-MS-AL-09", "material": self.w})
+		teil = {"material": self.w, "roh": {"anforderungen": {"zeugnis": "3.1", "pruefungen": [], "spezifikation": "ZZ-MS-AL-09"}}}
+		self.assertEqual(bauteil.spezifikation_von(teil, self.w), "ZZ-MS-AL-09")
+		self.assertIsNone(bauteil.spezifikation_von(teil, "EN AW-6082"))  # passt nicht zum Werkstoff
+		abm = frappe.get_all("Rohmaterial Abmessung", filters={"form": "Rund"}, pluck="name", limit=1)[0]
+		c = werkstoff.charge_speichern({"werkstoff": self.w, "abmessung": abm, "laenge": 3000, "stueck": 1, "zeugnis": "3.1", "spezifikationen": ["ZZ-MS-AL-09", "Fremd"]})
+		self.assertEqual(c["spezifikationen"], ["ZZ-MS-AL-09"])
+		anf = teil["roh"]["anforderungen"]
+		self.assertEqual(rohlager.pruefen(c, anf), (True, []))
+		self.assertEqual(rohlager.pruefen({**c, "spezifikationen": []}, anf), (False, ["nach ZZ-MS-AL-09"]))
+		self.assertIn("nach ZZ-MS-AL-09", werkstoff.roh_angaben(teil)[0])
