@@ -708,3 +708,66 @@ class TestTifUndNachgereicht(IntegrationTestCase):
 		frappe.db.set_value("Angebot", angebot, "status", "Gesendet")
 		with self.assertRaises(frappe.ValidationError):
 			mail_api.nachgereicht_uebernehmen(d.name, [neu[0]["url"]])
+
+
+class FakeOrdnerImap:
+	"""Postfach mit Ordnerliste (LIST) und APPEND; merkt sich, wohin Kopien gelegt wurden."""
+
+	def __init__(self, liste, vorhanden):
+		self.liste, self.vorhanden, self.abgelegt = liste, vorhanden, []
+
+	def list(self):
+		return "OK", self.liste
+
+	def append(self, ordner, flags, datum, inhalt):
+		if ordner not in self.vorhanden:
+			return "NO", [b"[TRYCREATE] Mailbox does not exist"]
+		self.abgelegt.append(ordner)
+		return "OK", [b"APPEND completed"]
+
+	def logout(self):
+		pass
+
+
+class TestGesendetOrdner(IntegrationTestCase):
+	LISTE = [
+		b'(\\HasNoChildren) "/" "INBOX"',
+		b'(\\HasNoChildren \\Drafts) "/" "Entw&APw-rfe"',
+		b'(\\HasNoChildren \\Sent) "/" "Gesendete Elemente"',
+		(b'(\\HasNoChildren) "/" {6}', b"Archiv"),
+		b'(\\Noselect \\HasChildren) "/" "[Gmail]"',
+	]
+
+	def setUp(self):
+		frappe.set_user("Administrator")
+
+	def tearDown(self):
+		frappe.db.rollback()
+
+	def test_ordner_lesen_und_gesendet_erkennen(self):
+		liste = mail.ordner_liste(FakeOrdnerImap(self.LISTE, []))
+		self.assertEqual([o["name"] for o in liste], ["INBOX", "Entwürfe", "Gesendete Elemente", "Archiv"])
+		self.assertEqual(mail.gesendet_erkennen(liste), "Gesendete Elemente")
+		# ohne Markierung: üblicher Name, auch als Unterordner
+		self.assertEqual(mail.gesendet_erkennen([{"name": "INBOX.Sent", "flags": set()}, {"name": "INBOX", "flags": set()}]), "INBOX.Sent")
+		self.assertEqual(mail.gesendet_erkennen([{"name": "INBOX", "flags": set()}]), "")
+
+	def test_kopie_landet_im_erkannten_ordner_und_wird_gemerkt(self):
+		from email.message import EmailMessage
+
+		s = frappe.get_single("Mail Einstellungen")
+		s.gesendet_ordner = "Sent"
+		m = EmailMessage()
+		m["Message-ID"] = "<zz-kopie@zz>"
+		m.set_content("zz")
+		imap = FakeOrdnerImap(self.LISTE, [mail.ordnername("Gesendete Elemente")])
+		with patch.object(mail, "imap_verbinden", return_value=imap):
+			self.assertEqual(mail._kopie_ablegen(s, m), ("Gesendete Elemente", ""))
+		self.assertEqual(imap.abgelegt, [mail.ordnername("Gesendete Elemente")])
+		self.assertEqual(frappe.db.get_single_value("Mail Einstellungen", "gesendet_ordner"), "Gesendete Elemente")
+		# gibt es gar keinen Gesendet-Ordner, bleibt der Hinweis
+		imap = FakeOrdnerImap([b'(\\HasNoChildren) "/" "INBOX"'], [])
+		with patch.object(mail, "imap_verbinden", return_value=imap):
+			ordner, hinweis = mail._kopie_ablegen(s, m)
+		self.assertEqual(ordner, "Sent")
+		self.assertIn("Mailbox does not exist", hinweis)

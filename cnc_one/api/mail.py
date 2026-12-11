@@ -613,6 +613,26 @@ def verbindung_testen():
 	return {"ok": True, "passend": passend}
 
 
+@frappe.whitelist(methods=["POST"])
+def ordner_abrufen():
+	"""Ordner des Postfachs (für die Auswahl in den Einstellungen) und der Ordner, den der Server als „Gesendet“ meldet."""
+	frappe.only_for(MAIL_PFLEGE)
+	s = mail.einstellungen()
+	m = mail.imap_verbinden(s)
+	try:
+		liste = mail.ordner_liste(m)
+	finally:
+		try:
+			m.logout()
+		except Exception:
+			pass
+	gesendet = mail.gesendet_erkennen(liste)
+	return {
+		"ordner": [{"name": o["name"], "gesendet": o["name"] == gesendet} for o in sorted(liste, key=lambda o: o["name"].lower())],
+		"gesendet": gesendet,
+	}
+
+
 # ----------------------------------------------------------------- Rechnungspostfach
 RP_PFLEGE = (*MAIL_PFLEGE, "CNC Buchhaltung")
 RP_FELDER = {"benutzer": "benutzer", "verschluesselung": "verschluesselung", "imapServer": "imap_server", "imapPort": "imap_port", "postfachOrdner": "postfach_ordner"}

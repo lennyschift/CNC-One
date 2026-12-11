@@ -507,25 +507,104 @@ def gesendet_ablegen(s, msg):
 	Das Ergebnis steht auch im Versandprotokoll, dazu im Hinweis die Empfänger, die der Server abgelehnt hat."""
 	from cnc_one.logic import versand
 
-	return versand.kopie_merken(msg, s.gesendet_ordner or "Sent", _kopie_ablegen(s, msg))
+	ordner, hinweis = _kopie_ablegen(s, msg)
+	return versand.kopie_merken(msg, ordner, hinweis)
+
+
+def _anhaengen(m, ordner, msg):
+	"""Mail in einen Ordner legen (gelesen). Liefert "" oder die Antwort des Servers."""
+	try:
+		typ, daten = m.append(ordnername(ordner), r"(\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
+	except Exception as e:
+		return str(e)[:200] or type(e).__name__
+	return "" if typ == "OK" else ((daten or [b""])[0] or b"").decode(errors="replace")[:200] or typ
 
 
 def _kopie_ablegen(s, msg):
-	ordner = s.gesendet_ordner or "Sent"
+	"""Kopie in den eingestellten Gesendet-Ordner. Fehlt der Ordner (oder ist keiner eingestellt), nimmt CNC One den
+	Ordner, den der Mailserver als „Gesendet“ markiert, und merkt ihn sich in den Einstellungen. → (Ordner, Hinweis)"""
+	ordner = (s.gesendet_ordner or "").strip()
 	try:
 		m = imap_verbinden(s)
 		try:
-			typ, daten = m.append(ordnername(ordner), r"(\Seen)", imaplib.Time2Internaldate(time.time()), msg.as_bytes())
+			fehler = _anhaengen(m, ordner, msg) if ordner else "kein Ordner eingestellt"
+			if fehler:
+				gefunden = gesendet_erkennen(ordner_liste(m))
+				if gefunden and gefunden != ordner and not _anhaengen(m, gefunden, msg):
+					frappe.db.set_single_value("Mail Einstellungen", "gesendet_ordner", gefunden)
+					return gefunden, ""
 		finally:
 			try:
 				m.logout()
 			except Exception:
 				pass
-		if typ != "OK":
-			return _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner, (daten[0] or b"").decode(errors="replace")[:200])
+		if fehler:
+			return ordner, _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner or "Gesendet", fehler)
 	except Exception as e:
 		frappe.clear_messages()
-		return _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner, str(e)[:200])
+		return ordner, _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner or "Gesendet", str(e)[:200])
+	return ordner, ""
+
+
+# ----------------------------------------------------------------- Ordner des Postfachs
+LIST_ZEILE = re.compile(r'^\((?P<flags>[^)]*)\)\s+(?:NIL|"(?:[^"\\]|\\.)*")\s+(?P<name>.+)$')
+# übliche Namen, falls der Server keine Markierung (RFC 6154) mitschickt
+GESENDET_NAMEN = ("sent", "sent items", "sent messages", "sent mail", "gesendet", "gesendete objekte", "gesendete elemente", "gesendete nachrichten")
+
+
+def ordner_dekodieren(name):
+	"""Ordnername vom Server (modifiziertes UTF-7, RFC 3501) lesbar machen, z. B. "Entw&APw-rfe" → "Entwürfe"."""
+	def ersetzen(t):
+		inhalt = t.group(1)
+		if not inhalt:
+			return "&"
+		b = inhalt.replace(",", "/")
+		try:
+			return base64.b64decode(b + "=" * (-len(b) % 4)).decode("utf-16-be")
+		except Exception:
+			return t.group(0)
+
+	return re.sub(r"&([^-]*)-", ersetzen, name)
+
+
+def ordner_liste(m):
+	"""Alle Ordner des Postfachs: [{name, flags}] mit lesbaren Namen; flags z. B. {"\\sent", "\\hasnochildren"}."""
+	typ, daten = m.list()
+	if typ != "OK":
+		return []
+	out = []
+	teile = list(daten or [])
+	i = 0
+	while i < len(teile):
+		x = teile[i]
+		i += 1
+		if isinstance(x, tuple):  # Name als Literal: (Kopf mit {n}, Name)
+			kopf, name = x[0].decode(errors="replace"), x[1].decode(errors="replace")
+			z = LIST_ZEILE.match(kopf.rsplit("{", 1)[0].strip() + ' "x"')
+			if z:
+				out.append({"name": ordner_dekodieren(name), "flags": {f.lower() for f in z.group("flags").split()}})
+			continue
+		if not x:
+			continue
+		z = LIST_ZEILE.match(x.decode(errors="replace").strip())
+		if not z:
+			continue
+		name = z.group("name").strip()
+		if name.startswith('"') and name.endswith('"'):
+			name = name[1:-1].replace('\\"', '"').replace("\\\\", "\\")
+		out.append({"name": ordner_dekodieren(name), "flags": {f.lower() for f in z.group("flags").split()}})
+	return [o for o in out if "\\noselect" not in o["flags"] and "\\nonexistent" not in o["flags"]]
+
+
+def gesendet_erkennen(liste):
+	"""Gesendet-Ordner: den der Server als \\Sent markiert, sonst einen mit üblichem Namen (auch als Unterordner, INBOX.Sent)."""
+	for o in liste or []:
+		if "\\sent" in o["flags"]:
+			return o["name"]
+	for wunsch in GESENDET_NAMEN:
+		for o in liste or []:
+			if re.split(r"[./]", o["name"])[-1].strip().lower() == wunsch:
+				return o["name"]
 	return ""
 
 

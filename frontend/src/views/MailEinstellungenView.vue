@@ -2,7 +2,7 @@
 // Mail-Anbindung: gemeinsames Postfach, aus dem Anfragen geholt werden (nur Mails mit Stichwort im Betreff).
 // Das Passwort wird nur gespeichert, nie angezeigt.
 import { ref, computed, onMounted } from 'vue';
-import { Mail, PlugZap, RefreshCw, Check, AlertTriangle, KeyRound, X, Plus } from '@lucide/vue';
+import { Mail, PlugZap, RefreshCw, Check, AlertTriangle, KeyRound, X, Plus, FolderSearch } from '@lucide/vue';
 import StammNav from '../components/StammNav.vue';
 import Toggle from '../components/Toggle.vue';
 import RechnungspostfachKarte from '../components/RechnungspostfachKarte.vue';
@@ -81,12 +81,29 @@ async function testen() {
   try {
     const r = await call('cnc_one.api.mail.verbindung_testen');
     test.value = { ok: true, text: `Verbindung steht. Im Postfach passen ${r.passend} Mail${r.passend === 1 ? '' : 's'} zu den Stichwörtern.` };
+    ordnerHolen({ still: true });
   } catch (err) {
     test.value = { ok: false, text: err.message };
   } finally {
     testet.value = false;
   }
 }
+
+// Ordner des Postfachs vom Server: zur Auswahl in beiden Ordner-Feldern, dazu der Ordner, den der Server als „Gesendet“ meldet
+const ordner = ref(null);
+const ordnerLaedt = ref(false);
+async function ordnerHolen({ still = false } = {}) {
+  if (!still && geaendert.value && !(await speichern())) return;
+  ordnerLaedt.value = true;
+  try {
+    ordner.value = await call('cnc_one.api.mail.ordner_abrufen');
+  } catch (err) {
+    if (!still) ui.toast(err.message, 'warn');
+  } finally {
+    ordnerLaedt.value = false;
+  }
+}
+const gesendetFehlt = computed(() => !!ordner.value && !ordner.value.ordner.some((o) => o.name === (e.value?.gesendetOrdner || '').trim()));
 
 async function abrufen() {
   if ((geaendert.value || neuesWort.value.trim()) && !(await speichern())) return;
@@ -148,9 +165,22 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           </div>
           <label class="block"><span class="label mb-1 block">Nur Mails ab</span><DatumFeld v-model="e.abholenAb" /></label>
           <div class="grid grid-cols-2 gap-3">
-            <label class="block"><span class="label mb-1 block">Ordner</span><input v-model="e.postfachOrdner" class="field" /></label>
-            <label class="block"><span class="label mb-1 block">Ordner für Gesendetes</span><input v-model="e.gesendetOrdner" class="field" /><span class="mt-1 block text-[11px] text-mute">Genau so wie im Postfach, z. B. „Gesendete Objekte“ oder „Sent“. Ob die Kopie ankam, steht im <RouterLink to="/versand" class="text-accent hover:underline">Versandprotokoll</RouterLink>.</span></label>
+            <label class="block"><span class="label mb-1 block">Ordner</span><input v-model="e.postfachOrdner" class="field" list="mail-ordner" /></label>
+            <div>
+              <label class="block"><span class="label mb-1 block">Ordner für Gesendetes</span><input v-model="e.gesendetOrdner" class="field" list="mail-ordner" placeholder="leer = automatisch" /></label>
+              <span class="mt-1 block text-[11px] text-mute">Leer oder nicht gefunden: CNC One nimmt den Ordner, den der Mailserver als „Gesendet“ markiert, und trägt ihn hier ein. Ob die Kopie ankam, steht im <RouterLink to="/versand" class="text-accent hover:underline">Versandprotokoll</RouterLink>.</span>
+              <div v-if="ordner && ordner.gesendet && ordner.gesendet !== (e.gesendetOrdner || '').trim()" class="mt-1 flex flex-wrap items-center gap-1.5 rounded-lg bg-accent-soft/60 px-2 py-1 text-[11px] text-accent">
+                Der Server meldet als Gesendet: <strong>{{ ordner.gesendet }}</strong>
+                <button type="button" class="btn !px-2 !py-0.5 text-[11px]" @click="e.gesendetOrdner = ordner.gesendet">Übernehmen</button>
+              </div>
+              <div v-else-if="gesendetFehlt && (e.gesendetOrdner || '').trim()" class="mt-1 flex items-center gap-1 text-[11px] text-warn"><AlertTriangle :size="11" /> Diesen Ordner gibt es im Postfach nicht.</div>
+            </div>
           </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button type="button" class="btn !py-1 text-xs" :disabled="ordnerLaedt" @click="ordnerHolen()"><FolderSearch :size="14" :class="ordnerLaedt ? 'animate-pulse' : ''" /> Ordner aus dem Postfach holen</button>
+            <span v-if="ordner" class="text-[11px] text-mute">{{ ordner.ordner.length }} Ordner gefunden, in beiden Feldern zur Auswahl.</span>
+          </div>
+          <datalist id="mail-ordner"><option v-for="o in ordner?.ordner ?? []" :key="o.name" :value="o.name">{{ o.gesendet ? 'Gesendet (laut Server)' : '' }}</option></datalist>
         </div>
         <p class="mt-2 text-xs text-mute">Groß- und Kleinschreibung ist egal, „Anfrage“ findet auch „Preisanfrage“. Antworten des Kunden im selben Verlauf kommen zur bestehenden Anfrage.</p>
         <div class="mt-4 grid gap-3 border-t border-line pt-4 sm:grid-cols-2">

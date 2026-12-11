@@ -77,7 +77,7 @@ class TestVersand(IntegrationTestCase):
 		frappe.db.rollback()
 
 	def senden(self, msg, empfaenger=("einkauf@zz-kunde.de",), bezug=("Angebot", "ZZ-AN-1"), kopie=""):
-		with patch.object(mail.smtplib, "SMTP_SSL", ZZSmtp), patch.object(mail, "_kopie_ablegen", return_value=kopie):
+		with patch.object(mail.smtplib, "SMTP_SSL", ZZSmtp), patch.object(mail, "_kopie_ablegen", return_value=(self.s.gesendet_ordner, kopie)):
 			mail.smtp_senden(self.s, msg, list(empfaenger), bezug)
 			return mail.gesendet_ablegen(self.s, msg)
 
