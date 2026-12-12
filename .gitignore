@@ -4,3 +4,5 @@ node_modules/
 *.egg-info/
 .DS_Store
 cnc_one/public/dist/
+frontend/public/ocr/
+frontend/public/pdfjs-wasm/

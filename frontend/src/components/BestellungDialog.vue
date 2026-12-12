@@ -20,6 +20,7 @@ import CustomerCombobox from './CustomerCombobox.vue';
 import { call, hochladen } from '../data/api.js';
 import { pdfjs } from '../lib/pdf.js';
 import { textAusSeite } from '../lib/zeichnungText.js';
+import { istScan, ocrStarten } from '../lib/ocr.js';
 import { bestellungLesen, positionenAus, zeilenAus, vorlageAus, ROLLEN } from '../lib/bestellung.js';
 import { bestellungFinden, dateienZuordnen } from '../lib/bestellimport.js';
 import { formatNr } from '../lib/serien.js';
@@ -89,12 +90,28 @@ function wegAusSammlung(i) {
   bestellWahl.value = vermutung();
 }
 const pdfsGesammelt = computed(() => sammlung.value.filter((x) => x.art === 'Zeichnung').length);
-async function seitenVon(f) {
+// Ist die PDF ein Scan ohne Text (z. B. vom Kopierer), wird der Text erkannt (OCR, lib/ocr.js), wenn `ocr` erlaubt ist
+const gescannt = ref(false); // die gelesene Bestellung kam aus der Texterkennung: Werte besonders prüfen
+const lesestand = ref(''); // Fortschritt der Texterkennung
+const ocrSeiten = new WeakMap(); // je Datei nur einmal erkennen (Suche nach der Bestellung, danach Lesen)
+async function seitenVon(f, { ocr = false } = {}) {
+  if (ocr && ocrSeiten.has(f)) return ocrSeiten.get(f);
   const aufgabe = pdfjs.getDocument({ isEvalSupported: false, data: new Uint8Array(await f.arrayBuffer()) });
   try {
     const doc = await aufgabe.promise;
-    const seiten = [];
-    for (let i = 1; i <= Math.min(doc.numPages, 10); i++) seiten.push(await textAusSeite(await doc.getPage(i)));
+    const n = Math.min(doc.numPages, 10);
+    let seiten = [];
+    for (let i = 1; i <= n; i++) seiten.push(await textAusSeite(await doc.getPage(i)));
+    if (!ocr || !istScan(seiten)) return Object.assign(seiten, { scan: istScan(seiten) });
+    const leser = await ocrStarten();
+    try {
+      seiten = [];
+      for (let i = 1; i <= n; i++) {
+        lesestand.value = `Scan ohne Text: Texterkennung Seite ${i} von ${n} …`;
+        seiten.push(await leser.seite(await doc.getPage(i)));
+      }
+    } finally { lesestand.value = ''; leser.beenden(); }
+    ocrSeiten.set(f, Object.assign(seiten, { scan: true, ocr: true }));
     return seiten;
   } finally { aufgabe.destroy(); }
 }
@@ -106,8 +123,21 @@ async function einlesen() {
     schritt.value = 'lesen';
     const pdfs = sammlung.value.map((x, j) => ({ x, j })).filter(({ x }) => x.art === 'Zeichnung');
     const lesungen = [];
+    const scans = []; // PDFs ohne Text: erst lesen (OCR), wenn unter den übrigen keine Bestellung ist
     for (const { x } of pdfs) {
-      try { lesungen.push({ name: x.file.name, r: bestellungLesen(await seitenVon(x.file)) }); } catch { lesungen.push({ name: x.file.name, r: null }); }
+      try {
+        const seiten = await seitenVon(x.file);
+        if (seiten.scan) scans.push(lesungen.length);
+        lesungen.push({ name: x.file.name, r: bestellungLesen(seiten) });
+      } catch { lesungen.push({ name: x.file.name, r: null }); }
+    }
+    if (bestellungFinden(lesungen) < 0) {
+      // nach dem Namen zuerst, was nach Bestellung klingt
+      scans.sort((a, b) => Number(/bestell|order|\bpo\b|einkauf/i.test(pdfs[b].x.file.name)) - Number(/bestell|order|\bpo\b|einkauf/i.test(pdfs[a].x.file.name)));
+      for (const k of scans) {
+        try { lesungen[k] = { name: pdfs[k].x.file.name, r: bestellungLesen(await seitenVon(pdfs[k].x.file, { ocr: true })) }; } catch { /* bleibt ungelesen */ }
+        if (bestellungFinden(lesungen) >= 0) break;
+      }
     }
     const k = bestellungFinden(lesungen);
     if (k < 0) { schritt.value = 'datei'; fehler.value = 'Unter den PDFs ist keine Bestellung mit Positionstabelle zu erkennen. Bitte oben markieren, welche Datei die Bestellung ist.'; return; }
@@ -131,7 +161,8 @@ async function dateiGewaehlt(f) {
   fehler.value = '';
   schritt.value = 'lesen';
   try {
-    const seiten = await seitenVon(f);
+    const seiten = await seitenVon(f, { ocr: true });
+    gescannt.value = !!seiten.ocr;
     zeilen.value = zeilenAus(seiten);
     text.value = zeilen.value.map((z) => z.zellen.map((c) => c.text).join(' ')).join('\n');
     // Kunde aus dem Text (wenn nicht schon bekannt) und seine angelernten Spalten
@@ -374,7 +405,7 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
             <label class="grid cursor-pointer place-items-center rounded-2xl border-2 border-dashed px-6 py-16 text-center transition" :class="ziehen ? 'border-accent bg-accent-soft' : 'border-line hover:border-accent/50'"
               @dragover.prevent="ziehen = true" @dragleave="ziehen = false" @drop.prevent.stop="fallen">
               <FileUp :size="34" class="text-accent" :stroke-width="1.5" />
-              <span class="mt-3 text-sm font-medium">{{ schritt === 'lesen' ? 'Bestellung wird gelesen …' : 'Bestell-PDF, Zeichnungen und 3D-Modelle hierher ziehen oder klicken' }}</span>
+              <span class="mt-3 text-sm font-medium">{{ schritt === 'lesen' ? (lesestand || 'Bestellung wird gelesen …') : 'Bestell-PDF, Zeichnungen und 3D-Modelle hierher ziehen oder klicken' }}</span>
               <span class="mt-1 text-xs text-mute">Auch nacheinander und als ZIP. Gelesen wird erst mit „Einlesen“: Bestellnummer, Positionen, Mengen, Preise und Liefertermine werden erkannt und mit Angeboten und früheren Aufträgen abgeglichen; Zeichnungen und Modelle kommen an die Bauteile.</span>
               <input type="file" multiple accept="application/pdf,.pdf,.step,.stp,.zip" class="hidden" @change="dazu([...$event.target.files]); $event.target.value = ''" />
             </label>
@@ -409,6 +440,8 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
               <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="kopf.bestellnr" :kunde-id="kunde" @change="neuAbgleichen" /></label>
               <label class="block"><span class="label mb-1 block">Bestelldatum</span><DatumFeld v-model="kopf.datum" /></label>
             </div>
+            <p v-if="gescannt" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-sm text-warn"><ScanText :size="15" class="mt-0.5 shrink-0" />
+              <span>Die PDF ist ein Scan ohne Text, gelesen per Texterkennung. Bitte Nummern, Mengen und Preise mit dem PDF links vergleichen.</span></p>
             <p v-if="vorhanden.length" class="flex items-center gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-sm text-warn"><AlertTriangle :size="15" /> Zu dieser Bestellnummer gibt es schon
               <RouterLink v-for="a in vorhanden" :key="a" :to="`/auftraege/${a}`" class="font-semibold underline" @click="emit('schliessen')">{{ a }}</RouterLink>.</p>
 

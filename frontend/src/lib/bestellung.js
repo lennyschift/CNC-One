@@ -121,17 +121,63 @@ function kopfMitUmbruch(zeilen, i, anzahl) {
   return zellen.sort((a, b) => a.x - b.x);
 }
 
+// Überschrift, die in einzelne Wörter zerfallen ist („Preis“ „pro“ „Einheit“, oft bei Scans): ein Bindewort ohne eigene
+// Rolle verbindet die beiden Nachbarn, wenn sie dicht daneben stehen
+const BINDEWORT = /^(pro|per|je|in|\/|of|der|des)$/i;
+function kopfZellen(zellen, vorlage) {
+  const z = (zellen ?? []).map((c) => ({ ...c }));
+  for (let i = 1; i < z.length - 1; i++) {
+    const [a, m, b] = [z[i - 1], z[i], z[i + 1]];
+    if (!BINDEWORT.test(m.text.trim()) || m.x - a.x2 > 0.015 || b.x - m.x2 > 0.015) continue;
+    const text = `${a.text} ${m.text} ${b.text}`;
+    if (!rolleFuer(text, vorlage)) continue;
+    z.splice(i - 1, 3, { ...a, text, x2: b.x2, teile: [a.text, m.text, b.text] });
+    i -= 1;
+  }
+  return z.map((c) => ({ ...c, ...(rolleFuer(c.text, vorlage) ?? { rolle: '', rolle2: '', quelle: '' }) }));
+}
+
+// Zweistufiger Kopf (SAP-Bestellung): oben „Pos. | Material | Bezeichnung | Nettowert“, darunter „Bestellmenge | Einheit |
+// Preis pro Einheit | EUR“. Die obere Zeile gilt für die erste Zeile der Position, die untere für die Mengenzeile, die
+// einige Zeilen tiefer steht (nach Text, Zeichnung …). Eine Spalte unten ohne Rolle („EUR“) erbt die Rolle der Zahl-Spalte
+// darüber („Nettowert“ → Betrag).
+function kopfZweistufig(zeilen, i, vorlage) {
+  const [o, u] = [zeilen[i], zeilen[i + 1]];
+  if (!o || !u || o.seite !== u.seite || u.y - o.y > 0.025) return null;
+  if ([o, u].some((z) => z.zellen.some((c) => /\d/.test(c.text)))) return null;
+  const oben = kopfZellen(o.zellen, vorlage);
+  const unten = kopfZellen(u.zellen, vorlage);
+  const ro = new Set(oben.map((s) => s.rolle).filter(Boolean));
+  const ru = new Set(unten.map((s) => s.rolle).filter(Boolean));
+  if (ro.size < 2 || ru.size < 2 || ro.has('menge') || !ru.has('menge')) return null;
+  for (const s of unten) {
+    if (s.rolle) continue;
+    const d = oben.find((x) => ['betrag', 'preis'].includes(x.rolle) && Math.min(x.x2, s.x2) - Math.max(x.x, s.x) > 0);
+    if (d && !ru.has(d.rolle)) { s.rolle = d.rolle; s.quelle = 'erbt'; }
+  }
+  return { oben, unten };
+}
+
 export function kopfzeileFinden(zeilen, vorlage = {}) {
   let beste = null;
   const pruefen = (zellen, i) => {
-    const spalten = zellen.map((c) => ({ ...c, ...(rolleFuer(c.text, vorlage) ?? { rolle: '', rolle2: '', quelle: '' }) }));
+    const spalten = kopfZellen(zellen, vorlage);
     const rollen = new Set(spalten.flatMap((s) => [s.rolle, s.rolle2]).filter(Boolean));
     if (!rollen.has('menge') || rollen.size < 2) return;
     const wert = spalten.reduce((n, s) => n + (s.quelle === 'vorlage' ? 10 : s.quelle ? 1 : 0), 0);
     if (!beste || wert > beste.wert) beste = { index: i, wert, spalten };
   };
+  const punkte = (sp) => sp.reduce((n, s) => n + (s.quelle === 'vorlage' ? 10 : s.quelle && s.quelle !== 'erbt' ? 1 : 0), 0);
   zeilen.forEach((z, i) => {
     pruefen(z.zellen, i);
+    const zwei = kopfZweistufig(zeilen, i, vorlage);
+    if (zwei) {
+      const wert = punkte(zwei.oben) + punkte(zwei.unten);
+      if (!beste || wert > beste.wert) {
+        const teile = [...zeilen[i].zellen, ...zeilen[i + 1].zellen].map((c) => c.text);
+        beste = { index: i + 1, wert, spalten: zwei.oben, spalten2: zwei.unten, teile };
+      }
+    }
     for (const anzahl of [2, 3]) {
       const mit = kopfMitUmbruch(zeilen, i, anzahl);
       if (!mit) break;
@@ -222,15 +268,17 @@ export function seriennummernAus(texte, teilenummer = '') {
   return { nummern: sortiert, von, bis, anzahl: sortiert.length, stellen: Math.max(stellen, 1), praefix, luecken: bis - von + 1 !== sortiert.length };
 }
 
-// Gleicher Text auf mehreren Seiten (Fußzeile mit Bank, Anschrift): gehört zu keiner Position
+// Gleicher Text auf mehreren Seiten an derselben Stelle (Fußzeile mit Bank, Anschrift): gehört zu keiner Position.
+// Gleicher Text an anderer Stelle (derselbe Werkstoff, derselbe Liefertermin in zwei Positionen) bleibt.
 function wiederholte(zeilen) {
-  const seiten = new Map();
+  const orte = new Map();
   for (const z of zeilen) {
     const t = zeilenText(z).trim();
-    if (!seiten.has(t)) seiten.set(t, new Set());
-    seiten.get(t).add(z.seite);
+    if (!orte.has(t)) orte.set(t, []);
+    orte.get(t).push(z);
   }
-  return new Set([...seiten].filter(([, x]) => x.size > 1).map(([t]) => t));
+  const gleichAufSeiten = (x) => x.some((a) => x.some((b) => b.seite !== a.seite && Math.abs(b.y - a.y) < 0.02));
+  return new Set([...orte].filter(([, x]) => gleichAufSeiten(x)).map(([t]) => t));
 }
 
 // Positionen der Bestellung. Liefert { kopf, positionen: [{ bestellposition, teilenummer, bezeichnung, menge, preis,
@@ -239,7 +287,8 @@ export function positionenAus(zeilen, vorlage = {}) {
   const kopf = kopfzeileFinden(zeilen, vorlage);
   if (!kopf) return { spalten: [], positionen: [] };
   const spalten = kopf.spalten;
-  const kopfTexte = new Set([...spalten.map((s) => s.text), ...(kopf.teile ?? [])].map(kopfText));
+  const zwei = kopf.spalten2?.length ? kopf.spalten2 : null; // zweistufiger Kopf: Spalten der Mengenzeile
+  const kopfTexte = new Set([...spalten.map((s) => s.text), ...(zwei ?? []).map((s) => s.text), ...(kopf.teile ?? [])].map(kopfText));
   const istKopf = (z) => z.zellen.filter((c) => kopfTexte.has(kopfText(c.text))).length >= 2;
   const rand = wiederholte(zeilen);
   // Folgeseiten: was über der wiederholten Kopfzeile steht (Bestellnummer, „Seite 2 von 2“), gehört nicht dazu
@@ -262,6 +311,38 @@ export function positionenAus(zeilen, vorlage = {}) {
       const r = spalten[i]?.rolle;
       if (r) werte[r] = werte[r] ? `${werte[r]} ${c.text}` : c.text;
     }
+    if (zwei) {
+      const b = bloecke.at(-1);
+      // neue Position: Positionsnummer in der ersten Spalte und weitere Angaben in der Zeile
+      if (/^\d+$/.test((werte.bestellposition ?? '').trim()) && Object.keys(werte).length >= 2) {
+        bloecke.push({ werte, texte: [text], roh: Object.fromEntries(Object.entries(roh).map(([k, v]) => [k, [v]])), seite: z.seite, y: z.y });
+        continue;
+      }
+      if (!b || b.zu) continue;
+      // großer Abstand (Fußzeile der Seite) oder neue Seite: bis zur nächsten Position gehört nichts mehr dazu
+      if (z.seite === b.seite && z.y - b.y > 0.06) { b.zu = true; continue; }
+      if (z.seite !== b.seite) { b.zu = true; continue; }
+      b.y = z.y;
+      b.texte.push(text);
+      const w2 = {};
+      const roh2 = {}; // Spalten der Mengenzeile stehen in `roh` hinter denen der ersten Zeile
+      for (const c of z.zellen) {
+        const k = spalteVon(c, zwei);
+        const r = zwei[k]?.rolle;
+        if (r) w2[r] = w2[r] ? `${w2[r]} ${c.text}` : c.text;
+        roh2[spalten.length + k] = roh2[spalten.length + k] ? `${roh2[spalten.length + k]} ${c.text}` : c.text;
+      }
+      const m2 = zahlAus(w2.menge);
+      if (!b.mengeDa && m2 != null && m2 > 0 && /^[\d.,\s]+$/.test(String(w2.menge).trim()) && (zahlAus(w2.preis) != null || zahlAus(w2.betrag) != null)) {
+        for (const r of ['menge', 'einheit', 'preis', 'preiseinheit', 'betrag']) if (w2[r]) b.werte[r] = w2[r];
+        for (const [k, v] of Object.entries(roh2)) (b.roh[k] ??= []).push(v);
+        b.mengeDa = true;
+        continue;
+      }
+      for (const [k, v] of Object.entries(roh)) (b.roh[k] ??= []).push(v);
+      for (const [r, w] of Object.entries(werte)) if (['teilenummer', 'bezeichnung', 'liefertermin', 'zeichnungsdatum'].includes(r) && !b.werte[r]) b.werte[r] = w;
+      continue;
+    }
     const menge = zahlAus(werte.menge);
     const start = menge != null && menge > 0 && /\d/.test(werte.menge ?? '') && (zahlAus(werte.preis) != null || zahlAus(werte.betrag) != null || /^\d+$/.test((werte.bestellposition ?? '').trim()));
     if (start) bloecke.push({ werte, texte: [text], roh: Object.fromEntries(Object.entries(roh).map(([k, v]) => [k, [v]])) });
@@ -279,8 +360,9 @@ export function positionenAus(zeilen, vorlage = {}) {
       for (const [r, w] of Object.entries(werte)) if (['teilenummer', 'bezeichnung', 'liefertermin', 'zeichnungsdatum', 'einheit'].includes(r) && !b.werte[r] && !spalten.some((s) => s.rolle === r && s.rolle2)) b.werte[r] = w;
     }
   }
-  const alle = spalten.map((s) => ({ text: s.text, rolle: s.rolle, rolle2: s.rolle2 ?? '' }));
-  return { spalten: alle, positionen: bloecke.map((b) => positionAus(b, alle)) };
+  const alle = [...spalten, ...(zwei ?? [])].map((s) => ({ text: s.text, rolle: s.quelle === 'erbt' ? '' : s.rolle, rolle2: s.rolle2 ?? '' }));
+  const gelesen = zwei ? bloecke.filter((b) => b.mengeDa) : bloecke;
+  return { spalten: alle, positionen: gelesen.map((b) => positionAus(b, alle)) };
 }
 
 function positionAus({ werte, texte, roh }, spalten = []) {

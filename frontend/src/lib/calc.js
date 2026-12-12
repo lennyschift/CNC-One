@@ -201,3 +201,53 @@ export function kostenTabelle(p, ergebnis = berechne(p)) {
   const kleinste = Math.min(...spalten.map((s) => s.menge));
   return { spalten, zeilen, selbstkosten, stueckpreis, einzeln, gesamt, haupt: spalten.findIndex((s) => s.menge === kleinste) };
 }
+
+// ------------------------------------------------------------------ Zielpreis: rückwärts kalkulieren
+// Der Preis steht fest (Kunde nennt einen Zielpreis, Bestellung, fester Stückpreis). Gerechnet wird wie beim festen
+// Stückpreis: Material, Pauschale und Fremdvergabe (je Stück und einmalig, auf die Menge verteilt) gehen vom Zielpreis ab,
+// der Rest bleibt für die eigene Fertigung (Rüsten und je Stück). Mess-, Sonder- und Expresskosten kommen als eigene
+// Zeilen ins Angebot und zählen hier nicht.
+
+// Zielpreis je Stück für eine Spalte (Staffel `i`, ohne Staffeln -1): eigener Zielpreis der Staffel, sonst der des
+// Bauteils, beim festen Stückpreis sonst dieser Preis
+export function zielpreisVon(p, i = -1) {
+  const s = i >= 0 ? p.staffel?.stufen?.[i] : null;
+  const eigen = num(s?.ziel) || num(p.zielpreis);
+  if (eigen > 0) return r2(eigen);
+  if (festerPreis(p)) return r2(num(s?.preis) || num(p.festpreis));
+  return 0;
+}
+
+// Stundensatz für die Umrechnung in Minuten: eingegeben (zielSatz), sonst der Satz des internen Arbeitsgangs mit der
+// längsten Stückzeit, sonst der Satz der alten Kalkulation, sonst `vorgabe` (z. B. erste Maschine der Stammdaten)
+export function zielSatzVon(p, vorgabe = 0) {
+  if (num(p.zielSatz) > 0) return num(p.zielSatz);
+  const ag = [...internAg(p)].filter((a) => num(a.satz) > 0).sort((a, b) => num(b.stueckMin) - num(a.stueckMin))[0];
+  return num(ag?.satz) || num(p.satzStueck) || num(vorgabe);
+}
+
+// Rückwärtsrechnung für eine Menge. Liefert je Stück: ziel, material, fremd, bleibt (für die Fertigung), ruest/stueck/
+// fertigung (kalkulierte eigene Fertigung), ergebnis (bleibt − fertigung, null ohne Zeiten), gesamt, prozent (vom
+// Zielpreis), minuten (Fertigungszeit je Stück, die der Preis hergibt, Rüsten eingeschlossen) und minutenNachRuest
+// (dasselbe, nachdem die kalkulierten Rüstkosten auf die Menge verteilt abgezogen sind).
+export function rueckwaerts(p, menge, ziel, satz = 0) {
+  const m = Math.max(1, Math.floor(num(menge)) || 1);
+  const z = r2(ziel);
+  const material = r2(materialProStueck(p) + num(p.pauschalMaterial) / m);
+  const fremd = r2(fremdAg(p).reduce((s, a) => s + num(a.fremdProStk) + num(a.fremdEinmal) / m, 0));
+  const bleibt = r2(z - material - fremd);
+  const ruest = ruestKosten(p);
+  const stueck = stueckKosten(p);
+  const fertigung = r2(stueck + ruest / m);
+  const hatZeiten = ruest > 0 || stueck > 0;
+  const ergebnis = hatZeiten ? r2(bleibt - fertigung) : null;
+  const sz = num(satz);
+  return {
+    menge: m, ziel: z, material, fremd, bleibt, ruest, stueck, fertigung, hatZeiten, ergebnis,
+    gesamt: ergebnis == null ? null : r2(ergebnis * m),
+    prozent: ergebnis == null || !z ? null : Math.round((ergebnis / z) * 1000) / 10,
+    satz: sz,
+    minuten: sz > 0 ? Math.round((bleibt / sz) * 60 * 10) / 10 : null,
+    minutenNachRuest: sz > 0 && ruest > 0 ? Math.round(((bleibt - ruest / m) / sz) * 60 * 10) / 10 : null,
+  };
+}

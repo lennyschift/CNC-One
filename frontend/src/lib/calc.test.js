@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { berechne, stueckpreisBei, kostenTabelle } from './calc.js';
+import { berechne, stueckpreisBei, kostenTabelle, zielpreisVon, zielSatzVon, rueckwaerts } from './calc.js';
 
 const teil = (extra = {}) => ({
   name: 'Testteil',
@@ -182,5 +182,57 @@ describe('Kalkulationstabelle', () => {
     expect(t.gesamt[0]).toBe(berechne(p).gesamt);
     const q = teil({ inStueckpreis: { ruest: true } });
     expect(kostenTabelle(q).stueckpreis[0]).toBe(berechne(q).zeilen[0].einzel);
+  });
+});
+
+describe('Zielpreis: rückwärts kalkulieren', () => {
+  const basis = (extra = {}) => ({
+    menge: 10, materialPreisArt: 'stueck', materialStueckFest: 8, pauschalMaterial: 20, messkosten: 50,
+    preisart: 'kalkuliert', festpreis: 0, staffel: { aktiv: false, stufen: [] },
+    arbeitsgaenge: [
+      { id: 'a', typ: 'intern', satz: 90, ruestMin: 60, stueckMin: 10 },
+      { id: 'b', typ: 'fremd', name: 'Eloxieren', fremdProStk: 3, fremdEinmal: 40 },
+    ],
+    ...extra,
+  });
+
+  it('Zielpreis: eigener, je Staffel, sonst der feste Stückpreis', () => {
+    expect(zielpreisVon(basis())).toBe(0);
+    expect(zielpreisVon(basis({ zielpreis: 50 }))).toBe(50);
+    expect(zielpreisVon(basis({ preisart: 'fest', festpreis: 42 }))).toBe(42);
+    const st = basis({ zielpreis: 50, staffel: { aktiv: true, stufen: [{ menge: 5, ziel: 60 }, { menge: 50 }] } });
+    expect(zielpreisVon(st, 0)).toBe(60);
+    expect(zielpreisVon(st, 1)).toBe(50);
+    expect(zielpreisVon(basis({ preisart: 'fest', festpreis: 42, staffel: { aktiv: true, stufen: [{ menge: 5, preis: 45 }] } }), 0)).toBe(45);
+  });
+
+  it('Material und Fremdvergabe gehen ab, der Rest bleibt für die Fertigung', () => {
+    const r = rueckwaerts(basis(), 10, 50, 90);
+    // Material 8 + 20/10 = 10; Fremd 3 + 40/10 = 7; bleibt 33
+    expect(r).toMatchObject({ material: 10, fremd: 7, bleibt: 33 });
+    // kalkulierte Fertigung: 10 min × 90 €/h = 15 je Stk, Rüsten 90 € / 10 = 9 → 24
+    expect(r).toMatchObject({ stueck: 15, ruest: 90, fertigung: 24, ergebnis: 9, gesamt: 90, prozent: 18 });
+    // 33 € bei 90 €/h = 22 min je Stück; nach Rüsten (9 € je Stück) 16 min
+    expect(r.minuten).toBe(22);
+    expect(r.minutenNachRuest).toBe(16);
+  });
+
+  it('Messkosten zählen nicht (eigene Zeile), Verlust wird negativ', () => {
+    const r = rueckwaerts(basis(), 10, 30, 90);
+    expect(r.bleibt).toBe(13);
+    expect(r.ergebnis).toBe(-11);
+    expect(r.prozent).toBe(-36.7);
+  });
+
+  it('ohne Zeiten kein Ergebnis, nur was übrig bleibt', () => {
+    const r = rueckwaerts(basis({ arbeitsgaenge: [] }), 4, 50, 120);
+    expect(r).toMatchObject({ material: 13, fremd: 0, bleibt: 37, hatZeiten: false, ergebnis: null, gesamt: null, minutenNachRuest: null });
+    expect(r.minuten).toBe(18.5);
+  });
+
+  it('Stundensatz: eingegeben, sonst der Arbeitsgang mit der längsten Stückzeit, sonst Vorgabe', () => {
+    expect(zielSatzVon(basis({ zielSatz: 75 }))).toBe(75);
+    expect(zielSatzVon(basis({ arbeitsgaenge: [{ typ: 'intern', satz: 60, stueckMin: 2 }, { typ: 'intern', satz: 110, stueckMin: 8 }] }))).toBe(110);
+    expect(zielSatzVon(basis({ arbeitsgaenge: [] }), 95)).toBe(95);
   });
 });

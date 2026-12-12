@@ -169,3 +169,60 @@ describe('Seriennummern aus der Bestellung', () => {
     expect(istSerienZeile('Zeichnung 4711/02 Rev A')).toBe(false);
   });
 });
+
+// SAP-Bestellung mit zweistufigem Kopf (eigene Testwerte, Lage wie aus der Texterkennung eines Scans):
+// oben Pos./Material/Bezeichnung/Nettowert, darunter Bestellmenge/Einheit/Preis pro Einheit/EUR; die Mengenzeile
+// steht einige Zeilen unter der Positionsnummer, die Positionen gehen über zwei Seiten.
+const kopfOben = [[0.127, 'Pos.', 0.033], [0.189, 'Material', 0.063], [0.382, 'Bezeichnung', 0.101], [0.735, 'Nettowert', 0.08]];
+const kopfUnten = [[0.156, 'Bestellmenge', 0.108], [0.321, 'Einheit', 0.055], [0.475, 'Preis', 0.038], [0.52, 'pro', 0.026], [0.553, 'Einheit', 0.055], [0.755, 'EUR', 0.033]];
+const fuss = [0.86, [[0.126, 'ZZ Bestellkunde GmbH Handelsregister HRB 123456', 0.3], [0.45, 'USt-IdNr. DE999999999', 0.15]]];
+const position = (y, nr, material, text, menge, preis, termin) => [
+  [y, [[0.127, nr, 0.05], [0.188, material, 0.06], [0.38, text, 0.12]]],
+  [y + 0.015, [[0.382, 'AlZnMgCu 1.5', 0.1]]],
+  [y + 0.03, [[0.382, `ZZ${material}`, 0.08], [0.467, 'IDX:', 0.034], [0.51, 'B', 0.01]]],
+  [y + 0.045, [[0.23, String(menge), 0.008], [0.319, 'Stück', 0.045], [0.498, preis, 0.054], [0.732, preis, 0.054]]],
+  [y + 0.06, [[0.188, 'Liefertermin', 0.097], [0.299, termin, 0.091]]],
+];
+const sapZweistufig = [
+  seite([
+    [0.1, [[0.6, 'Bestellnummer/Datum', 0.15]]], [0.115, [[0.6, '4500099999 11.12.2026', 0.15]]],
+    [0.625, kopfOben], [0.638, kopfUnten],
+    ...position(0.68, '00010', '900001', 'Gehäuse ZZ', 2, '170,00', '26.02.2027'),
+    fuss,
+  ]),
+  seite([
+    [0.227, kopfOben], [0.241, kopfUnten],
+    ...position(0.284, '00020', '900002', 'Deckel ZZ', 5, '135,00', '26.02.2027'),
+    ...position(0.4, '00030', '900003', 'Gehäuse ZZ Sender', 1, '168,00', '15.01.2027'),
+    [0.55, [[0.127, 'Gesamtnettowert ohne Mwst EUR', 0.25], [0.732, '1.183,00', 0.06]]],
+    fuss,
+  ]),
+];
+
+describe('Zweistufiger Kopf (SAP-Bestellung)', () => {
+  it('liest Positionsnummer oben und Menge/Preis aus der Mengenzeile darunter', () => {
+    const r = bestellungLesen(sapZweistufig);
+    expect(r.positionen.map((p) => [p.bestellposition, p.teilenummer, p.menge, p.einheit, p.preis, p.betrag, p.termin])).toEqual([
+      ['00010', '900001', 2, 'Stück', 170, 170, '2027-02-26'],
+      ['00020', '900002', 5, 'Stück', 135, 135, '2027-02-26'],
+      ['00030', '900003', 1, 'Stück', 168, 168, '2027-01-15'],
+    ]);
+    expect(r.positionen[0]).toMatchObject({ bezeichnung: 'Gehäuse ZZ', zeichnungsnr: 'ZZ900001', index: 'B' });
+  });
+
+  it('„Preis pro Einheit“ ist eine Spalte, „EUR“ unter „Nettowert“ ist der Betrag', () => {
+    const r = bestellungLesen(sapZweistufig);
+    expect(r.spalten.map((s) => [s.text, s.rolle])).toEqual([
+      ['Pos.', 'bestellposition'], ['Material', 'teilenummer'], ['Bezeichnung', 'bezeichnung'], ['Nettowert', 'betrag'],
+      ['Bestellmenge', 'menge'], ['Einheit', 'einheit'], ['Preis pro Einheit', 'preis'], ['EUR', ''],
+    ]);
+  });
+
+  it('gleicher Text in Positionen auf verschiedenen Seiten bleibt, die Fußzeile nicht', () => {
+    const r = bestellungLesen(sapZweistufig);
+    expect(r.positionen[0].text).toContain('AlZnMgCu 1.5');
+    expect(r.positionen[1].text).toContain('AlZnMgCu 1.5');
+    expect(r.positionen[0].text).toContain('Liefertermin 26.02.2027');
+    expect(r.positionen.some((p) => p.text.includes('HRB'))).toBe(false);
+  });
+});

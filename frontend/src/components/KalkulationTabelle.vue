@@ -5,14 +5,14 @@
 // Aufschlag, Stückpreis und Gesamt je Staffel. Ohne Staffeln gibt es eine Spalte für die Stückzahl.
 import { computed, reactive } from 'vue';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Plus, X, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadCloud, FileText, Send, Euro, Hash, Layers, Workflow, Receipt, Calculator, Sigma, Scale } from '@lucide/vue';
+import { Plus, X, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadCloud, FileText, Send, Euro, Hash, Layers, Workflow, Receipt, Calculator, Sigma, Scale, Target, Clock } from '@lucide/vue';
 import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import RohmaterialKarte from './RohmaterialKarte.vue';
 import FremdAngebote from './FremdAngebote.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import { eur, zahl } from '../lib/format.js';
-import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten } from '../lib/calc.js';
+import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, rueckwaerts } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
 import { vorgaenge } from '../lib/vergleich.js';
 
@@ -93,6 +93,28 @@ function stueckPreisAn() {
   if (props.teil.materialPreisArt !== 'stueck' && !(Number(props.teil.materialStueckFest) > 0)) props.teil.materialStueckFest = materialAusKg(props.teil);
   props.teil.materialPreisArt = 'stueck';
 }
+// Zielpreis: rückwärts kalkulieren (calc.js rueckwaerts). Beim festen Stückpreis ist dieser der Zielpreis, sonst ein
+// eigenes Feld je Spalte. Der Stundensatz rechnet „was bleibt“ in Minuten Fertigung je Stück um.
+const satzVorgabe = computed(() => Number(maschinen.value.find((m) => Number(m.satz) > 0)?.satz) || 0);
+const zielSatz = computed(() => zielSatzVon(props.teil, satzVorgabe.value));
+const ziele = computed(() => t.value.spalten.map((s) => {
+  const z = zielpreisVon(props.teil, s.i);
+  return z > 0 ? rueckwaerts(props.teil, s.menge, z, zielSatz.value) : null;
+}));
+// Feld zeigt den verwendeten Satz; 0 eingeben = wieder der Satz der Maschine
+const satzFeld = computed({ get: () => zielSatz.value, set: (v) => { props.teil.zielSatz = Number(v) > 0 && Number(v) !== zielSatzVon({ ...props.teil, zielSatz: 0 }, satzVorgabe.value) ? Number(v) : 0; } });
+const zielAktiv = computed(() => ziele.value.some(Boolean));
+const mitZeiten = computed(() => ziele.value.some((z) => z?.hatZeiten));
+const mitRuest = computed(() => ziele.value.some((z) => z?.minutenNachRuest != null));
+const minText = (v) => (v == null ? '–' : `${zahl(v, 1)} min`);
+const ergebnisFarbe = (z) => (z?.ergebnis == null ? '' : z.ergebnis >= 0 ? 'text-ok' : 'text-warn');
+const vorzeichen = (v) => `${v > 0 ? '+' : ''}${eur(v)}`;
+function zielUebernehmen() {
+  const tl = props.teil;
+  if (staffel.value) tl.staffel.stufen.forEach((s, i) => { s.preis = zielpreisVon(tl, i); });
+  tl.festpreis = zielpreisVon(tl, staffel.value ? 0 : -1);
+  tl.preisart = 'fest';
+}
 const materialGesamt = (menge) => materialProStueck(props.teil) * menge + (Number(props.teil.pauschalMaterial) || 0);
 function bedarfText(menge) {
   const r = props.teil.roh ?? {};
@@ -137,9 +159,9 @@ function bedarfText(menge) {
           </div>
         </div>
 
-        <div :class="fest ? 'gedimmt' : ''">
+        <div>
           <!-- Material -->
-          <div class="abschnitt"><Layers :size="13" /> Material<span v-if="fest" class="ml-2 font-normal normal-case tracking-normal">· zählt beim festen Stückpreis nicht</span></div>
+          <div class="abschnitt"><Layers :size="13" /> Material<span v-if="fest" class="ml-2 font-normal normal-case tracking-normal">· ändert den festen Stückpreis nicht</span></div>
           <div class="zeile">
             <div class="pl-1"><RohmaterialKarte zeile :teil="teil" :materialien="materialien" :nur-ansicht="nurAnsicht" :kunde-id="kundeId" /></div>
             <div>
@@ -392,9 +414,80 @@ function bedarfText(menge) {
           <div v-for="(v, k) in t.gesamt" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ eur(v) }}</div>
           <div />
         </div>
+
+        <!-- Zielpreis: rückwärts kalkulieren -->
+        <template v-if="!nurAnsicht || zielAktiv">
+          <div class="abschnitt"><Target :size="13" /> Zielpreis<span class="ml-2 font-normal normal-case tracking-normal text-mute">· {{ fest ? 'der feste Stückpreis' : 'was der Kunde zahlt' }}: was bleibt nach Material und Fremdvergabe für die Fertigung?</span></div>
+          <div v-if="!fest" class="zeile">
+            <div class="pl-1 text-sm">Zielpreis je Stück</div>
+            <div /><div />
+            <div v-for="(s, k) in t.spalten" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">
+              <NumField v-if="staffel" v-model="stufen[s.i].ziel" unit="€" class="klein w-full" :title="teil.zielpreis ? 'leer = ' + eur(teil.zielpreis) : 'Zielpreis dieser Staffel'" />
+              <NumField v-else v-model="teil.zielpreis" unit="€" class="klein w-full" />
+            </div>
+            <div />
+          </div>
+          <template v-if="zielAktiv">
+            <div class="zeile leise">
+              <div class="pl-1 text-xs text-mute">− Material je Stück (mit Pauschale)</div>
+              <div /><div />
+              <div v-for="(z, k) in ziele" :key="k" class="wert text-mute" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ z ? wert(-z.material) : '' }}</div>
+              <div />
+            </div>
+            <div class="zeile leise">
+              <div class="pl-1 text-xs text-mute">− Fremdvergabe je Stück (mit einmaligen Kosten)</div>
+              <div /><div />
+              <div v-for="(z, k) in ziele" :key="k" class="wert text-mute" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ z ? wert(-z.fremd) : '' }}</div>
+              <div />
+            </div>
+            <div class="zeile summe">
+              <div class="pl-1 font-semibold">= bleibt für die Fertigung je Stück</div>
+              <div /><div />
+              <div v-for="(z, k) in ziele" :key="k" class="wert font-semibold" :class="[k === t.haupt && staffel ? 'haupt' : '', z && z.bleibt < 0 ? 'text-warn' : '']">{{ z ? eur(z.bleibt) : '' }}</div>
+              <div />
+            </div>
+            <div class="zeile">
+              <div class="pl-1">
+                <div class="flex items-center gap-1.5 text-sm"><Clock :size="14" class="shrink-0 text-mute" /> Fertigungszeit je Stück</div>
+                <div class="mt-1 flex items-center gap-1.5 text-xs text-mute">bei <NumField v-model="satzFeld" unit="€/h" class="mikro w-28" title="Stundensatz für die Umrechnung; 0 = Satz der Maschine" /><span v-if="teil.zielSatz > 0">eigener Satz</span><span v-else>Satz der Maschine</span></div>
+              </div>
+              <div /><div />
+              <div v-for="(z, k) in ziele" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">
+                <div v-if="z" class="flex flex-col items-end leading-tight">
+                  <span class="font-medium">{{ minText(z.minuten) }}</span>
+                  <span v-if="z.minutenNachRuest != null" class="text-[11px] text-mute">{{ minText(z.minutenNachRuest) }} nach Rüsten</span>
+                </div>
+              </div>
+              <div />
+            </div>
+            <template v-if="mitZeiten">
+              <div class="zeile leise">
+                <div class="pl-1 text-xs text-mute">− kalkulierte Fertigung je Stück (Rüsten verteilt)</div>
+                <div /><div />
+                <div v-for="(z, k) in ziele" :key="k" class="wert text-mute" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ z?.hatZeiten ? wert(-z.fertigung) : '' }}</div>
+                <div />
+              </div>
+              <div class="zeile preis">
+                <div class="pl-1 font-semibold">Ergebnis je Stück</div>
+                <div /><div />
+                <div v-for="(z, k) in ziele" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">
+                  <div v-if="z?.ergebnis != null" class="flex flex-col items-end leading-tight" :class="ergebnisFarbe(z)">
+                    <span class="text-base font-semibold">{{ vorzeichen(z.ergebnis) }}</span>
+                    <span class="text-[11px]">{{ z.prozent > 0 ? '+' : '' }}{{ zahl(z.prozent, 1) }} % · gesamt {{ vorzeichen(z.gesamt) }}</span>
+                  </div>
+                </div>
+                <div />
+              </div>
+            </template>
+            <div class="flex flex-wrap items-center gap-2 px-1 py-2 text-xs text-mute">
+              <span>{{ mitZeiten ? '' : 'Trage Zeiten ein (Arbeitsgänge oder Fertigung), dann siehst du Gewinn oder Verlust. ' }}Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu und zählen hier nicht.{{ mitRuest ? ' „Nach Rüsten“: die kalkulierten Rüstkosten auf die Menge verteilt abgezogen.' : '' }}</span>
+              <button v-if="!fest && !nurAnsicht" type="button" class="mini ml-auto" @click="zielUebernehmen"><Target :size="12" /> Zielpreis als festen Stückpreis übernehmen</button>
+            </div>
+          </template>
+        </template>
       </div>
     </div>
-    <p v-if="fest" class="mx-5 mb-4 mt-2 rounded-xl bg-accent-soft/60 px-3.5 py-2.5 text-xs text-accent">Fester Stückpreis: Material, Zeiten und Fremdvergabe zählen nicht, sie stehen nur zum Vergleich da. Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu.{{ staffel ? ' Preis je Staffel direkt; 0 € = der feste Stückpreis oben.' : '' }}</p>
+    <p v-if="fest" class="mx-5 mb-4 mt-2 rounded-xl bg-accent-soft/60 px-3.5 py-2.5 text-xs text-accent">Fester Stückpreis: Material, Zeiten und Fremdvergabe ändern den Preis nicht. Unter „Zielpreis“ siehst du, was vom festen Preis für die Fertigung bleibt. Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu.{{ staffel ? ' Preis je Staffel direkt; 0 € = der feste Stückpreis oben.' : '' }}</p>
     <p v-else-if="staffel" class="mx-5 mb-4 mt-2 text-xs text-mute">Bei Staffeln stecken die Rüstkosten immer im Stückpreis. Die kleinste Staffel zählt für die Summe des Angebots.</p>
   </section>
 </template>
@@ -433,7 +526,6 @@ function bedarfText(menge) {
 .preis > .wert.haupt { background: transparent; }
 .gesamt { font-size: 0.9rem; }
 .gesamt > .wert { font-weight: 600; }
-.gedimmt { opacity: 0.55; }
 :deep(.klein .field) { padding-top: 0.3rem; padding-bottom: 0.3rem; padding-left: 0.55rem; font-size: 0.8125rem; }
 :deep(.mikro .field) { padding: 0.15rem 2.3rem 0.15rem 0.4rem; font-size: 0.75rem; }
 :deep(.mikro .field + span) { right: 0.45rem; font-size: 0.65rem; }
