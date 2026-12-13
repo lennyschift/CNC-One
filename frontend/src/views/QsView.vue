@@ -3,8 +3,10 @@
 // Prüfberichte (welche Fertigungsbauteile einen brauchen; Ballons und Messwerte folgen) und die Gliederung (Arten).
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Ruler, ClipboardCheck, ListTree, ScanLine, Plus, FileSpreadsheet, Search, X, Pencil, Copy, Trash2, ChevronDown, ChevronRight, AlertTriangle, Check } from '@lucide/vue';
+import { Ruler, ClipboardCheck, ListTree, ScanLine, Plus, FileSpreadsheet, Search, X, Pencil, Copy, Trash2, ChevronDown, ChevronRight, AlertTriangle, Check, Play } from '@lucide/vue';
 import { useQs } from '../stores/qs.js';
+import { useUi } from '../stores/ui.js';
+import { call } from '../data/api.js';
 import { datumText, kwText } from '../lib/kw.js';
 import { tageBis } from '../lib/frist.js';
 import PruefmittelDialog from '../components/qs/PruefmittelDialog.vue';
@@ -15,6 +17,7 @@ import StatusBadge from '../components/StatusBadge.vue';
 const route = useRoute();
 const router = useRouter();
 const qs = useQs();
+const ui = useUi();
 const REITER = [
   { id: 'pruefmittel', label: 'Prüfmittel', icon: Ruler },
   { id: 'berichte', label: 'Prüfberichte', icon: ClipboardCheck },
@@ -85,6 +88,15 @@ async function artVerschieben(a, schritt) {
 
 // ---- Prüfberichte
 const UMFANG = { 'Jedes Stück': 'jedes Stück messen', 'Erstes Stück je Los': '1 Stück je Los/Charge', Stichprobe: 'Stichprobe' };
+const planLink = (x) => ({ path: `/pruefplan/${encodeURIComponent(x.bauteilId)}`, query: { rev: x.revision || '' } });
+const startet = ref('');
+async function laufStarten(x) {
+  startet.value = x.id;
+  try {
+    const l = await call('cnc_one.api.pruefplan.lauf_anlegen', { fb: x.id, art: 'Endprüfung' });
+    router.push(`/prueflauf/${l.id}`);
+  } catch (e) { ui.toast(e?.message || 'Der Prüflauf ließ sich nicht anlegen.', 'warn'); } finally { startet.value = ''; }
+}
 async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.berichte = qs.berichte.filter((y) => y.id !== x.id); }
 </script>
 
@@ -162,7 +174,7 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
     <template v-else-if="reiter === 'berichte'">
       <div class="card mb-4 border-dashed p-4 text-sm">
         <p class="font-medium">Prüfberichte: Balloons in der Zeichnung setzen und Messwerte je Teil erfassen</p>
-        <p class="mt-1 text-xs text-mute">Hier stehen die Fertigungsbauteile, die einen Prüfbericht brauchen. Ob, legst du je Kunde fest (Stammdaten → Kunde → Qualität); bei „bei Bedarf“ schaltest du es in der Fertigung je Bauteil ein. Der Prüfplan (Balloons und Merkmale) hängt am Bauteil und seiner Revision, der Prüflauf (Messwerte je Seriennummer) am Fertigungsbauteil.</p>
+        <p class="mt-1 text-xs text-mute">Hier stehen die Fertigungsbauteile, die einen Prüfbericht brauchen. Ob, legst du je Kunde fest (Stammdaten → Kunde → Qualität); bei „bei Bedarf“ schaltest du es in der Fertigung je Bauteil ein. So geht’s: 1. „Prüfplan anlegen“ öffnet die Zeichnung, dort Balloons setzen und Merkmale prüfen, dann freigeben. 2. „Messen“ legt den Prüflauf an. Der Prüfplan (Balloons und Merkmale) hängt am Bauteil und seiner Revision, der Prüflauf (Messwerte je Seriennummer) am Fertigungsbauteil.</p>
       </div>
       <div v-if="!qs.berichte.length" class="card grid place-items-center px-6 py-14 text-center text-sm text-mute"><ClipboardCheck :size="34" :stroke-width="1.4" class="mb-3" />Zurzeit braucht kein Fertigungsbauteil einen Prüfbericht.</div>
       <div class="space-y-2">
@@ -187,9 +199,21 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
           </div>
           <StatusBadge :status="x.status" />
           <RouterLink v-if="x.lauf" :to="`/prueflauf/${x.lauf.id}`" class="rounded-full px-2.5 py-1 text-xs font-medium" :class="x.lauf.status === 'Offen' ? 'bg-warn/15 text-warn' : x.lauf.ergebnis === 'n.i.O.' ? 'bg-accent-soft text-accent' : 'bg-ok/15 text-ok'">{{ x.lauf.id }} · {{ x.lauf.status === 'Offen' ? 'in Arbeit' : x.lauf.ergebnis }}</RouterLink>
-          <RouterLink v-else :to="`/fertigung/${x.id}`" class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn">Prüfbericht offen</RouterLink>
-          <RouterLink v-if="x.bauteilId" :to="{ path: `/pruefplan/${x.bauteilId}`, query: x.revision ? { rev: x.revision } : {} }" class="rounded-full border border-line px-2.5 py-1 text-xs hover:bg-surface2">Prüfplan</RouterLink>
-          <button v-if="x.pruefberichtNoetig" class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Doch kein Prüfbericht nötig" @click="berichtWeg(x)"><X :size="14" /></button>
+          <!-- Weg zum Prüfbericht: Prüfplan (Balloons) anlegen → freigeben → Prüflauf (Messwerte) -->
+          <RouterLink v-if="!x.bauteilId" :to="`/fertigung/${x.id}`" class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn" title="Ohne Bauteil gibt es keinen Prüfplan">Kein Bauteil zugeordnet</RouterLink>
+          <template v-else>
+            <RouterLink :to="planLink(x)" class="btn !py-1 text-xs" :class="!x.plan ? 'btn-primary' : ''" :title="x.plan ? `${x.plan.id} · ${x.plan.merkmale} Merkmale` : 'Zeichnung öffnen, Balloons setzen, Merkmale erfassen'">
+              <ScanLine :size="14" />
+              <template v-if="!x.plan">Prüfplan anlegen · Balloons setzen</template>
+              <template v-else-if="x.plan.status !== 'Freigegeben'">Prüfplan bearbeiten (Entwurf, {{ x.plan.merkmale }} Merkmale)</template>
+              <template v-else>Prüfplan · {{ x.plan.merkmale }} Merkmale <Check :size="13" class="text-ok" /></template>
+            </RouterLink>
+            <button v-if="!x.lauf" class="btn !py-1 text-xs" :class="x.plan?.status === 'Freigegeben' ? 'btn-primary' : ''" :disabled="x.plan?.status !== 'Freigegeben' || startet === x.id"
+              :title="x.plan?.status === 'Freigegeben' ? 'Prüflauf anlegen und Messwerte erfassen' : 'Erst den Prüfplan anlegen und freigeben'" @click="laufStarten(x)">
+              <Play :size="14" /> Messen
+            </button>
+          </template>
+          <button v-if="x.pruefberichtNoetig && !x.kundeJedes" class="grid h-7 w-7 place-items-center rounded-md text-mute hover:bg-surface2 hover:text-ink" title="Doch kein Prüfbericht nötig" @click="berichtWeg(x)"><X :size="14" /></button>
         </div>
       </div>
     </template>

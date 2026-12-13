@@ -1,7 +1,7 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { MapPin, UserRound, Hash, Eye, FilePlus2, Send, Check, Loader, AlertTriangle, Inbox, Lock, ClipboardList, LogOut, Layers, ShoppingCart, FileText, Paperclip } from '@lucide/vue';
+import { MapPin, UserRound, Hash, Eye, FilePlus2, Send, Check, Loader, AlertTriangle, Inbox, Lock, ClipboardList, LogOut, Layers, ShoppingCart, FileText, Paperclip, FileSpreadsheet } from '@lucide/vue';
 import { useBelege } from '../stores/belege.js';
 import AnfrageDialog from '../components/AnfrageDialog.vue';
 import MaterialAnfrageDialog from '../components/MaterialAnfrageDialog.vue';
@@ -24,6 +24,7 @@ import Toggle from '../components/Toggle.vue';
 import { repo } from '../data/repo.js';
 import { eur } from '../lib/format.js';
 import { useAngebot } from '../stores/angebot.js';
+import WorkbenchExportDialog from '../components/WorkbenchExportDialog.vue';
 import { onMounted } from 'vue';
 
 const a = useAngebot();
@@ -42,6 +43,9 @@ const ziel = computed(() => ({ angebotId: a.angebotId }));
 const bezug = computed(() => ({ angebotId: a.angebotId ?? '' }));
 const anzahlAnfragen = computed(() => anfragenStore.fuerAngebot(ziel.value).length);
 const anfrageOffen = ref(false);
+// Workbench als Excel-Tabelle (Auswahl im Dialog)
+const exportOffen = ref(false);
+const exportInfo = computed(() => ({ angebotId: a.angebotId ?? '', kundeName: kunde.value?.name ?? '', anfrageNr: a.kopf.anfrageNr ?? '', projekt: a.kopf.projekt ?? '' }));
 const anfrageAg = ref('');
 const anzahlFremd = computed(() => fremdPositionen(a.teile).length);
 // Eine Anfrage gehört zu einem gespeicherten Angebot: der Entwurf wird vorher gespeichert.
@@ -187,8 +191,10 @@ async function ansichtVerlassen() {
           <div v-if="!a.nurAnsicht" class="mt-2 flex gap-2">
             <button v-if="a.kopf.bestellung" class="btn btn-primary flex-1 justify-center" @click="auftragOeffnen"><ClipboardList :size="16" /> Auftrag anlegen</button>
             <button v-else class="btn btn-primary flex-1 justify-center" @click="ansehen"><Eye :size="16" /> Angebot ansehen</button>
+            <button class="btn !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" title="Als Excel-Tabelle exportieren (Preise, Zeiten, Kosten …)" :disabled="!a.teile.length" @click="exportOffen = true"><FileSpreadsheet :size="16" /></button>
             <button class="btn !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" title="Neues, leeres Angebot beginnen" @click="neuesAngebot"><FilePlus2 :size="16" /></button>
           </div>
+          <button v-if="a.nurAnsicht && a.teile.length" class="btn mt-2 w-full justify-center !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" @click="exportOffen = true"><FileSpreadsheet :size="15" /> Als Excel exportieren</button>
           <div v-if="!a.nurAnsicht" class="mt-3 flex items-center justify-center gap-1.5 text-xs opacity-70">
             <Loader v-if="a.speicherStand === 'speichert' || a.speicherStand === 'offen'" :size="12" class="animate-spin" />
             <AlertTriangle v-else-if="a.speicherStand === 'fehler'" :size="12" />
@@ -217,5 +223,6 @@ async function ansichtVerlassen() {
     <BestellungImportDialog v-if="bestellungOffen" @schliessen="bestellungOffen = false" />
     <AuftragDialog v-if="auftragOffen && angebotRecord" :angebot="angebotRecord" @schliessen="auftragOffen = false" @angelegt="auftragAngelegt" />
     <MaterialAnfrageDialog v-if="materialOffen" :teile="a.teile" :angebot-id="a.angebotId" @schliessen="materialOffen = false" />
+    <WorkbenchExportDialog v-if="exportOffen" :teile="a.teile" :ergebnisse="a.ergebnisse" :info="exportInfo" @schliessen="exportOffen = false" />
   </div>
 </template>

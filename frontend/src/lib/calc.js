@@ -226,11 +226,28 @@ export function zielSatzVon(p, vorgabe = 0) {
   return num(ag?.satz) || num(p.satzStueck) || num(vorgabe);
 }
 
-// Rückwärtsrechnung für eine Menge. Liefert je Stück: ziel, material, fremd, bleibt (für die Fertigung), ruest/stueck/
-// fertigung (kalkulierte eigene Fertigung), ergebnis (bleibt − fertigung, null ohne Zeiten), gesamt, prozent (vom
-// Zielpreis), minuten (Fertigungszeit je Stück, die der Preis hergibt, Rüsten eingeschlossen) und minutenNachRuest
-// (dasselbe, nachdem die kalkulierten Rüstkosten auf die Menge verteilt abgezogen sind).
-export function rueckwaerts(p, menge, ziel, satz = 0) {
+// Fertigungszeit der Kalkulation in Minuten: { ruest (einmalig), stueck (je Stück) }. Interne Arbeitsgänge mit Betrag
+// statt Zeit werden über ihren Satz umgerechnet (ohne Satz zählen sie nicht). Ohne Arbeitsplan die alten Zeitfelder.
+export function fertigungsMinuten(p) {
+  const min = (zeit, direkt, euro, satz) => (direkt ? (num(satz) > 0 ? (num(euro) / num(satz)) * 60 : 0) : num(zeit));
+  if (!hatPlan(p)) return { ruest: num(p.ruestMin), stueck: num(p.stueckMin) };
+  return internAg(p).reduce((s, a) => ({
+    ruest: s.ruest + min(a.ruestMin, a.ruestDirekt, a.ruestEuro, a.satz),
+    stueck: s.stueck + min(a.stueckMin, a.stueckDirekt, a.stueckEuro, a.satz),
+  }), { ruest: 0, stueck: 0 });
+}
+
+// Eigene Fertigungszeit je Stück für eine Spalte (überschreibt die Kalkulation): Staffel `zielMin`, sonst die des Bauteils
+export const zielMinVon = (p, i = -1) => num((i >= 0 ? p.staffel?.stufen?.[i] : null)?.zielMin) || num(p.zielMin);
+
+const min1 = (v) => Math.round(num(v) * 10) / 10;
+
+// Rückwärtsrechnung für eine Menge. Die Fertigungszeit kommt aus der Kalkulation (Rüsten auf die Menge verteilt), außer
+// `minuten` ist angegeben. Liefert je Stück: ziel, material, fremd, bleibt (für die Fertigung), kalkMinuten, minuten,
+// eigeneZeit, satz (Satz der Kalkulation = kalkulierte Fertigung / Zeit, ohne Zeiten `satz`), fertigung (Kosten der
+// Fertigungszeit), ergebnis (bleibt − fertigung, null ohne Zeiten), gesamt, prozent (vom Zielpreis) und erzielterSatz
+// (was „bleibt“ je Stunde Fertigung hergibt).
+export function rueckwaerts(p, menge, ziel, { minuten = 0, satz = 0 } = {}) {
   const m = Math.max(1, Math.floor(num(menge)) || 1);
   const z = r2(ziel);
   const material = r2(materialProStueck(p) + num(p.pauschalMaterial) / m);
@@ -238,16 +255,23 @@ export function rueckwaerts(p, menge, ziel, satz = 0) {
   const bleibt = r2(z - material - fremd);
   const ruest = ruestKosten(p);
   const stueck = stueckKosten(p);
-  const fertigung = r2(stueck + ruest / m);
-  const hatZeiten = ruest > 0 || stueck > 0;
+  const kalkFertigung = r2(stueck + ruest / m);
+  const fm = fertigungsMinuten(p);
+  const minRoh = fm.stueck + fm.ruest / m;
+  const kalkMinuten = min1(minRoh);
+  // Satz aus den ungerundeten Kosten, damit 10 min bei 100 €/h auch 100 €/h ergeben (nicht 100,02)
+  const kostenRoh = hatPlan(p) ? internAg(p).reduce((s, a) => s + agStueck(a) + agRuest(a) / m, 0) : einfachStueck(p) + einfachRuest(p) / m;
+  const kalkSatz = minRoh > 0 ? r2((kostenRoh / minRoh) * 60) : num(satz);
+  const eigeneZeit = num(minuten) > 0;
+  const zeit = eigeneZeit ? min1(minuten) : kalkMinuten;
+  const fertigung = eigeneZeit ? r2((zeit / 60) * kalkSatz) : kalkFertigung;
+  const hatZeiten = fertigung > 0 || zeit > 0;
   const ergebnis = hatZeiten ? r2(bleibt - fertigung) : null;
-  const sz = num(satz);
   return {
-    menge: m, ziel: z, material, fremd, bleibt, ruest, stueck, fertigung, hatZeiten, ergebnis,
+    menge: m, ziel: z, material, fremd, bleibt, ruest, stueck, kalkFertigung, kalkMinuten, minuten: zeit, eigeneZeit,
+    satz: kalkSatz, fertigung, hatZeiten, ergebnis,
     gesamt: ergebnis == null ? null : r2(ergebnis * m),
     prozent: ergebnis == null || !z ? null : Math.round((ergebnis / z) * 1000) / 10,
-    satz: sz,
-    minuten: sz > 0 ? Math.round((bleibt / sz) * 60 * 10) / 10 : null,
-    minutenNachRuest: sz > 0 && ruest > 0 ? Math.round(((bleibt - ruest / m) / sz) * 60 * 10) / 10 : null,
+    erzielterSatz: zeit > 0 ? r2((bleibt / zeit) * 60) : null,
   };
 }

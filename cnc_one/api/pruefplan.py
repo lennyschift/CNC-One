@@ -191,6 +191,33 @@ def plan_fuer(bauteil, revision=""):
 
 
 @frappe.whitelist(methods=["POST"])
+def zeichnung_hinterlegen(bauteil, revision="", url=""):
+	"""Zeichnung (PDF) für Bauteil + Revision nachreichen, wenn ein Prüfplan angelegt werden soll und noch keine da ist.
+	Die Datei wurde vorher am Bauteil hochgeladen. Aktuelle Revision: Feld am Bauteil, sonst die Zeile der Revision."""
+	nur_cnc()
+	from cnc_one.api import bauteil as bauteil_api
+
+	b = frappe.get_doc("Bauteil", bauteil)
+	b.check_permission("read")
+	url = str(url or "")
+	if not url.lower().endswith(".pdf"):
+		frappe.throw(_("Bitte eine Zeichnung als PDF wählen."))
+	if not frappe.db.exists("File", {"file_url": url, "attached_to_doctype": "Bauteil", "attached_to_name": bauteil}):
+		frappe.throw(_("Die Datei gehört nicht zu diesem Bauteil."))
+	revision = (revision or "").strip()
+	zeile = next((z for z in reversed(b.get("revisionen") or []) if bauteil_api._rev(z.revision) == bauteil_api._rev(revision)), None)
+	if bauteil_api._rev(revision) == bauteil_api._rev(b.revision):
+		b.zeichnung = url
+	elif zeile is None:
+		zeile = b.append("revisionen", {"revision": revision, "datum": now_datetime()})
+	if zeile is not None:
+		zeile.zeichnung = url
+	b.flags.ignore_permissions = True
+	b.save()
+	return plan_fuer(bauteil, revision)
+
+
+@frappe.whitelist(methods=["POST"])
 def plan_anlegen(bauteil, revision="", uebernehmen_von=None):
 	"""Neuer Prüfplan für Bauteil + Revision auf der Zeichnung dieser Revision; optional mit den Merkmalen eines anderen Plans."""
 	nur_cnc()

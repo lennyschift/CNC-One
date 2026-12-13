@@ -229,3 +229,19 @@ class TestPruefplanApi(IntegrationTestCase):
 		neu = api.plan_anlegen(fb.bauteil, "ZZB", uebernehmen_von=p["id"])["plan"]
 		self.assertEqual((neu["status"], len(neu["merkmale"]), neu["revision"]), ("Entwurf", 1, "ZZB"))
 		self.assertIn("übernommen", neu["notiz"])
+
+	def test_zeichnung_nachreichen(self):
+		"""Ohne Zeichnung kein Prüfplan: die Zeichnung lässt sich auf der Prüfplan-Seite nachreichen (auch für eine Revision)."""
+		from cnc_one.api import pruefplan as api
+
+		fb = self._fb()
+		frappe.db.set_value("Bauteil", fb.bauteil, "zeichnung", "")
+		self.assertFalse(api.plan_fuer(fb.bauteil, "")["zeichnung"])
+		f = frappe.get_doc({"doctype": "File", "file_name": "zz-nachgereicht.pdf", "attached_to_doctype": "Bauteil", "attached_to_name": fb.bauteil, "is_private": 1, "content": _demo_pdf()}).insert(ignore_permissions=True)
+		r = api.zeichnung_hinterlegen(fb.bauteil, "", f.file_url)
+		self.assertTrue(r["zeichnung"])
+		self.assertTrue(api.plan_anlegen(fb.bauteil, "")["plan"]["id"])
+		r = api.zeichnung_hinterlegen(fb.bauteil, "ZZ7", f.file_url)
+		self.assertTrue(r["zeichnung"])
+		self.assertEqual(frappe.db.get_value("Bauteil Revision", {"parent": fb.bauteil, "revision": "ZZ7"}, "zeichnung"), f.file_url)
+		self.assertRaises(frappe.ValidationError, api.zeichnung_hinterlegen, fb.bauteil, "", "/private/files/fremd.pdf")

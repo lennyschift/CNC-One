@@ -47,7 +47,8 @@ export function neuesTeil(name = 'Neues Bauteil') {
     preisart: 'kalkuliert', // oder 'fest': Stückpreis ohne Kalkulation (festpreis, bei Staffeln je Stufe `preis`)
     festpreis: 0,
     zielpreis: 0, // Zielpreis je Stück zum Rückwärtskalkulieren (nur Vergleich, bei Staffeln je Stufe `ziel`)
-    zielSatz: 0, // Stundensatz für die Umrechnung in Minuten (0 = Satz der Maschine)
+    zielSatz: 0, // Stundensatz, falls die Kalkulation keine Zeiten hat (0 = Satz der Maschine)
+    zielMin: 0, // eigene Fertigungszeit je Stück für den Zielpreis (0 = aus der Kalkulation; bei Staffeln je Stufe `zielMin`)
     staffel: { aktiv: false, stufen: [{ menge: 5, extra: 0 }, { menge: 25, extra: 0 }, { menge: 100, extra: 0 }] },
     seriennummern: false,
     arbeitsgaenge: [],

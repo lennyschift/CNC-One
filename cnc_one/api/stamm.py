@@ -19,6 +19,8 @@ EINSTELLUNGEN = {
 	"theme": ("dark", "light"),
 	"workbenchAngebot": None,
 	"workbenchAuswahl": None,
+	"workbenchExport": None,  # was beim Excel-Export der Workbench ausgewählt ist (Kürzel mit Komma)
+	"zielpreisZu": None,  # "1" = Abschnitt Zielpreis in der Workbench zugeklappt
 }
 
 

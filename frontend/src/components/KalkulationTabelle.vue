@@ -3,16 +3,17 @@
 // Rüsten und je Stück, Fremdvergaben, einmalige Kosten), rechts je Staffel eine Spalte mit dem Anteil am Stückpreis.
 // Rüsten und je Stück lassen sich je Arbeitsgang als Zeit × Satz oder direkt als Betrag eingeben. Unten Selbstkosten,
 // Aufschlag, Stückpreis und Gesamt je Staffel. Ohne Staffeln gibt es eine Spalte für die Stückzahl.
-import { computed, reactive } from 'vue';
+import { computed, reactive, ref } from 'vue';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Plus, X, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadCloud, FileText, Send, Euro, Hash, Layers, Workflow, Receipt, Calculator, Sigma, Scale, Target, Clock } from '@lucide/vue';
+import { Plus, X, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadCloud, FileText, Send, Euro, Hash, Layers, Workflow, Receipt, Calculator, Sigma, Scale, Target, Clock, ChevronRight } from '@lucide/vue';
+import { einstellung, einstellungSpeichern } from '../data/einstellungen.js';
 import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import RohmaterialKarte from './RohmaterialKarte.vue';
 import FremdAngebote from './FremdAngebote.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import { eur, zahl } from '../lib/format.js';
-import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, rueckwaerts } from '../lib/calc.js';
+import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
 import { vorgaenge } from '../lib/vergleich.js';
 
@@ -94,19 +95,37 @@ function stueckPreisAn() {
   props.teil.materialPreisArt = 'stueck';
 }
 // Zielpreis: rückwärts kalkulieren (calc.js rueckwaerts). Beim festen Stückpreis ist dieser der Zielpreis, sonst ein
-// eigenes Feld je Spalte. Der Stundensatz rechnet „was bleibt“ in Minuten Fertigung je Stück um.
+// eigenes Feld je Spalte. Die Fertigungszeit kommt aus der Kalkulation (Rüsten verteilt) und ist je Spalte änderbar;
+// daraus die Fertigungskosten (Satz der Kalkulation) und der Stundensatz, den der Zielpreis hergibt.
 const satzVorgabe = computed(() => Number(maschinen.value.find((m) => Number(m.satz) > 0)?.satz) || 0);
-const zielSatz = computed(() => zielSatzVon(props.teil, satzVorgabe.value));
 const ziele = computed(() => t.value.spalten.map((s) => {
   const z = zielpreisVon(props.teil, s.i);
-  return z > 0 ? rueckwaerts(props.teil, s.menge, z, zielSatz.value) : null;
+  return z > 0 ? rueckwaerts(props.teil, s.menge, z, { minuten: zielMinVon(props.teil, s.i), satz: zielSatzVon(props.teil, satzVorgabe.value) }) : null;
 }));
-// Feld zeigt den verwendeten Satz; 0 eingeben = wieder der Satz der Maschine
-const satzFeld = computed({ get: () => zielSatz.value, set: (v) => { props.teil.zielSatz = Number(v) > 0 && Number(v) !== zielSatzVon({ ...props.teil, zielSatz: 0 }, satzVorgabe.value) ? Number(v) : 0; } });
+// Feld zeigt die verwendete Zeit; die Zeit der Kalkulation (oder 0) eingeben = wieder aus der Kalkulation
+function zeitSetzen(k, v) {
+  const s = t.value.spalten[k];
+  const z = ziele.value[k];
+  const wert = Number(v) > 0 && Math.abs(Number(v) - (z?.kalkMinuten ?? 0)) >= 0.05 ? Number(v) : 0;
+  if (staffel.value) stufen.value[s.i].zielMin = wert;
+  else props.teil.zielMin = wert;
+}
+function zeitZurueck(k) {
+  const s = t.value.spalten[k];
+  if (staffel.value) stufen.value[s.i].zielMin = 0;
+  props.teil.zielMin = 0;
+}
 const zielAktiv = computed(() => ziele.value.some(Boolean));
+// Abschnitt ein-/ausklappen (je Benutzer gemerkt); zugeklappt steht das Ergebnis der Hauptspalte im Kopf
+const zielZu = ref(einstellung('zielpreisZu') === '1');
+function zielUmschalten() {
+  zielZu.value = !zielZu.value;
+  einstellungSpeichern('zielpreisZu', zielZu.value ? '1' : '');
+}
+const zielKurz = computed(() => ziele.value[t.value.haupt] ?? ziele.value.find(Boolean) ?? null);
 const mitZeiten = computed(() => ziele.value.some((z) => z?.hatZeiten));
-const mitRuest = computed(() => ziele.value.some((z) => z?.minutenNachRuest != null));
 const minText = (v) => (v == null ? '–' : `${zahl(v, 1)} min`);
+const satzText = (v) => (v == null ? '–' : `${zahl(v, 2)} €/h`);
 const ergebnisFarbe = (z) => (z?.ergebnis == null ? '' : z.ergebnis >= 0 ? 'text-ok' : 'text-warn');
 const vorzeichen = (v) => `${v > 0 ? '+' : ''}${eur(v)}`;
 function zielUebernehmen() {
@@ -417,7 +436,14 @@ function bedarfText(menge) {
 
         <!-- Zielpreis: rückwärts kalkulieren -->
         <template v-if="!nurAnsicht || zielAktiv">
-          <div class="abschnitt"><Target :size="13" /> Zielpreis<span class="ml-2 font-normal normal-case tracking-normal text-mute">· {{ fest ? 'der feste Stückpreis' : 'was der Kunde zahlt' }}: was bleibt nach Material und Fremdvergabe für die Fertigung?</span></div>
+          <button type="button" class="abschnitt w-full cursor-pointer text-left hover:opacity-80" :aria-expanded="!zielZu" :title="zielZu ? 'Zielpreis aufklappen' : 'Zielpreis zuklappen'" @click="zielUmschalten">
+            <ChevronRight :size="14" class="shrink-0 transition-transform" :class="zielZu ? '' : 'rotate-90'" /><Target :size="13" /> Zielpreis
+            <span v-if="!zielZu" class="ml-2 font-normal normal-case tracking-normal text-mute">· {{ fest ? 'der feste Stückpreis' : 'was der Kunde zahlt' }}: was bleibt nach Material und Fremdvergabe für die Fertigung?</span>
+            <span v-else-if="zielKurz" class="ml-auto pr-1 font-medium normal-case tracking-normal" :class="ergebnisFarbe(zielKurz)">
+              {{ zielKurz.ergebnis != null ? vorzeichen(zielKurz.ergebnis) + ' je Stück' : eur(zielKurz.bleibt) + ' bleiben' }}<template v-if="zielKurz.erzielterSatz != null"> · {{ satzText(zielKurz.erzielterSatz) }}</template>
+            </span>
+          </button>
+          <template v-if="!zielZu">
           <div v-if="!fest" class="zeile">
             <div class="pl-1 text-sm">Zielpreis je Stück</div>
             <div /><div />
@@ -449,22 +475,31 @@ function bedarfText(menge) {
             <div class="zeile">
               <div class="pl-1">
                 <div class="flex items-center gap-1.5 text-sm"><Clock :size="14" class="shrink-0 text-mute" /> Fertigungszeit je Stück</div>
-                <div class="mt-1 flex items-center gap-1.5 text-xs text-mute">bei <NumField v-model="satzFeld" unit="€/h" class="mikro w-28" title="Stundensatz für die Umrechnung; 0 = Satz der Maschine" /><span v-if="teil.zielSatz > 0">eigener Satz</span><span v-else>Satz der Maschine</span></div>
+                <div class="mt-0.5 text-xs text-mute">aus der Kalkulation, Rüsten auf die Menge verteilt · hier änderbar</div>
               </div>
               <div /><div />
               <div v-for="(z, k) in ziele" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">
                 <div v-if="z" class="flex flex-col items-end leading-tight">
-                  <span class="font-medium">{{ minText(z.minuten) }}</span>
-                  <span v-if="z.minutenNachRuest != null" class="text-[11px] text-mute">{{ minText(z.minutenNachRuest) }} nach Rüsten</span>
+                  <NumField v-if="!nurAnsicht" :model-value="z.minuten" unit="min" :decimals="1" class="klein w-full" :title="'Kalkulation: ' + minText(z.kalkMinuten)" @update:model-value="(v) => zeitSetzen(k, v)" />
+                  <span v-else class="font-medium">{{ minText(z.minuten) }}</span>
+                  <span v-if="z.eigeneZeit" class="mt-0.5 text-[11px] text-accent">geändert · Kalkulation {{ minText(z.kalkMinuten) }}<button v-if="!nurAnsicht" type="button" class="ml-1 underline" @click="zeitZurueck(k)">zurück</button></span>
                 </div>
               </div>
               <div />
             </div>
             <template v-if="mitZeiten">
-              <div class="zeile leise">
-                <div class="pl-1 text-xs text-mute">− kalkulierte Fertigung je Stück (Rüsten verteilt)</div>
+              <div class="zeile">
+                <div class="pl-1">
+                  <div class="text-sm">− Fertigungskosten je Stück</div>
+                  <div class="mt-0.5 text-xs text-mute">Fertigungszeit × Satz der Kalkulation</div>
+                </div>
                 <div /><div />
-                <div v-for="(z, k) in ziele" :key="k" class="wert text-mute" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ z?.hatZeiten ? wert(-z.fertigung) : '' }}</div>
+                <div v-for="(z, k) in ziele" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">
+                  <div v-if="z?.hatZeiten" class="flex flex-col items-end leading-tight">
+                    <span>{{ wert(-z.fertigung) }}</span>
+                    <span class="text-[11px] text-mute">bei {{ satzText(z.satz) }}</span>
+                  </div>
+                </div>
                 <div />
               </div>
               <div class="zeile preis">
@@ -478,11 +513,26 @@ function bedarfText(menge) {
                 </div>
                 <div />
               </div>
+              <div class="zeile summe">
+                <div class="pl-1">
+                  <div class="font-semibold">Stundensatz für den Zielpreis</div>
+                  <div class="mt-0.5 text-xs text-mute">den du bei dieser Fertigungszeit brauchst, um genau auf den Zielpreis zu kommen (bleibt für die Fertigung ÷ Zeit)</div>
+                </div>
+                <div /><div />
+                <div v-for="(z, k) in ziele" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">
+                  <div v-if="z?.erzielterSatz != null" class="flex flex-col items-end leading-tight">
+                    <span class="font-semibold" :class="z.erzielterSatz >= z.satz ? 'text-ok' : 'text-warn'">{{ satzText(z.erzielterSatz) }}</span>
+                    <span class="text-[11px] text-mute">Kalkulation {{ satzText(z.satz) }}</span>
+                  </div>
+                </div>
+                <div />
+              </div>
             </template>
             <div class="flex flex-wrap items-center gap-2 px-1 py-2 text-xs text-mute">
-              <span>{{ mitZeiten ? '' : 'Trage Zeiten ein (Arbeitsgänge oder Fertigung), dann siehst du Gewinn oder Verlust. ' }}Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu und zählen hier nicht.{{ mitRuest ? ' „Nach Rüsten“: die kalkulierten Rüstkosten auf die Menge verteilt abgezogen.' : '' }}</span>
+              <span>{{ mitZeiten ? '' : 'Trage Zeiten ein (Arbeitsgänge oder Fertigung) oder eine Fertigungszeit, dann siehst du Gewinn oder Verlust. ' }}Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu und zählen hier nicht.</span>
               <button v-if="!fest && !nurAnsicht" type="button" class="mini ml-auto" @click="zielUebernehmen"><Target :size="12" /> Zielpreis als festen Stückpreis übernehmen</button>
             </div>
+          </template>
           </template>
         </template>
       </div>

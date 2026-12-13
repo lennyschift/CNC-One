@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { berechne, stueckpreisBei, kostenTabelle, zielpreisVon, zielSatzVon, rueckwaerts } from './calc.js';
+import { berechne, stueckpreisBei, kostenTabelle, zielpreisVon, zielSatzVon, zielMinVon, fertigungsMinuten, rueckwaerts } from './calc.js';
 
 const teil = (extra = {}) => ({
   name: 'Testteil',
@@ -207,27 +207,38 @@ describe('Zielpreis: rückwärts kalkulieren', () => {
   });
 
   it('Material und Fremdvergabe gehen ab, der Rest bleibt für die Fertigung', () => {
-    const r = rueckwaerts(basis(), 10, 50, 90);
+    const r = rueckwaerts(basis(), 10, 50);
     // Material 8 + 20/10 = 10; Fremd 3 + 40/10 = 7; bleibt 33
     expect(r).toMatchObject({ material: 10, fremd: 7, bleibt: 33 });
     // kalkulierte Fertigung: 10 min × 90 €/h = 15 je Stk, Rüsten 90 € / 10 = 9 → 24
     expect(r).toMatchObject({ stueck: 15, ruest: 90, fertigung: 24, ergebnis: 9, gesamt: 90, prozent: 18 });
-    // 33 € bei 90 €/h = 22 min je Stück; nach Rüsten (9 € je Stück) 16 min
-    expect(r.minuten).toBe(22);
-    expect(r.minutenNachRuest).toBe(16);
+    // Zeit aus der Kalkulation: 10 min + 60 min / 10 = 16 min; 33 € in 16 min = 123,75 €/h
+    expect(r).toMatchObject({ kalkMinuten: 16, minuten: 16, eigeneZeit: false, satz: 90, erzielterSatz: 123.75 });
+  });
+
+  it('eigene Fertigungszeit: Kosten zum Satz der Kalkulation', () => {
+    const r = rueckwaerts(basis(), 10, 50, { minuten: 20 });
+    expect(r).toMatchObject({ kalkMinuten: 16, minuten: 20, eigeneZeit: true, fertigung: 30, ergebnis: 3, erzielterSatz: 99 });
+    expect(zielMinVon(basis({ zielMin: 20 }))).toBe(20);
+    expect(zielMinVon(basis({ zielMin: 20, staffel: { aktiv: true, stufen: [{ menge: 5, zielMin: 25 }, { menge: 50 }] } }), 0)).toBe(25);
+  });
+
+  it('Betrag statt Zeit wird über den Satz in Minuten umgerechnet', () => {
+    expect(fertigungsMinuten(basis({ arbeitsgaenge: [{ typ: 'intern', satz: 60, ruestDirekt: true, ruestEuro: 30, stueckMin: 4 }] }))).toEqual({ ruest: 30, stueck: 4 });
   });
 
   it('Messkosten zählen nicht (eigene Zeile), Verlust wird negativ', () => {
-    const r = rueckwaerts(basis(), 10, 30, 90);
+    const r = rueckwaerts(basis(), 10, 30);
     expect(r.bleibt).toBe(13);
     expect(r.ergebnis).toBe(-11);
     expect(r.prozent).toBe(-36.7);
   });
 
-  it('ohne Zeiten kein Ergebnis, nur was übrig bleibt', () => {
-    const r = rueckwaerts(basis({ arbeitsgaenge: [] }), 4, 50, 120);
-    expect(r).toMatchObject({ material: 13, fremd: 0, bleibt: 37, hatZeiten: false, ergebnis: null, gesamt: null, minutenNachRuest: null });
-    expect(r.minuten).toBe(18.5);
+  it('ohne Zeiten kein Ergebnis, mit eigener Zeit zum vorgegebenen Satz', () => {
+    const r = rueckwaerts(basis({ arbeitsgaenge: [] }), 4, 50, { satz: 120 });
+    expect(r).toMatchObject({ material: 13, fremd: 0, bleibt: 37, hatZeiten: false, ergebnis: null, gesamt: null, erzielterSatz: null });
+    const e = rueckwaerts(basis({ arbeitsgaenge: [] }), 4, 50, { minuten: 20, satz: 120 });
+    expect(e).toMatchObject({ fertigung: 40, ergebnis: -3, erzielterSatz: 111 });
   });
 
   it('Stundensatz: eingegeben, sonst der Arbeitsgang mit der längsten Stückzeit, sonst Vorgabe', () => {

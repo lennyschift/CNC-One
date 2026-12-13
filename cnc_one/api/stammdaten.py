@@ -118,7 +118,12 @@ def kunde_setzen(doc, d):
 	if "materialZeugnis" in d:
 		doc.material_zeugnis = d.get("materialZeugnis") if d.get("materialZeugnis") in ("2.2", "3.1", "3.2") else ""
 	if "pruefbericht" in d:
+		vorher = doc.get("pruefbericht") or ""
 		doc.pruefbericht = d.get("pruefbericht") if d.get("pruefbericht") in ("Bei Bedarf", "Jedes Fertigungsbauteil") else ""
+		if doc.pruefbericht == "Jedes Fertigungsbauteil" and vorher != doc.pruefbericht and doc.name and not doc.is_new():
+			from cnc_one.api.qs import pruefbericht_nachziehen
+
+			pruefbericht_nachziehen(doc.name)
 	if "pruefumfang" in d:
 		doc.pruefumfang = d.get("pruefumfang") if d.get("pruefumfang") in ("Jedes Stück", "Erstes Stück je Los", "Stichprobe") else ""
 	if "pruefberichtHinweis" in d:

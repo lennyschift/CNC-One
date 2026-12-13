@@ -327,7 +327,7 @@ def pruefberichte():
 
 	kunden = {}
 	out = []
-	from cnc_one.api.pruefplan import charge_text, material_angaben
+	from cnc_one.api.pruefplan import _plan_finden, charge_text, material_angaben
 
 	# gekennzeichnete Fertigungsbauteile und alle, für die schon ein Prüflauf angelegt wurde
 	mit_lauf = frappe.get_all("Prueflauf", pluck="fertigungsbauteil", distinct=True, limit=1000)
@@ -337,10 +337,11 @@ def pruefberichte():
 		order_by="creation desc", limit=500,
 	):
 		if d.kunde not in kunden:
-			kunden[d.kunde] = frappe.db.get_value("Kunde", d.kunde, ["pruefumfang", "pruefbericht_hinweis"], as_dict=True) or {}
+			kunden[d.kunde] = frappe.db.get_value("Kunde", d.kunde, ["pruefbericht", "pruefumfang", "pruefbericht_hinweis"], as_dict=True) or {}
 		k = kunden[d.kunde]
 		lauf = frappe.get_all("Prueflauf", filters={"fertigungsbauteil": d.name, "status": ["!=", "Ersetzt"]}, fields=["name", "status", "ergebnis"], order_by="creation desc", limit=1)
 		mat = material_angaben(d.name)
+		plan = _plan_finden(d.bauteil, d.revision) if d.bauteil else None
 		out.append({
 			"id": d.name, "auftragId": d.auftrag, "kundeName": d.kunde_name or "", "name": d.bezeichnung or "", "teilenummer": d.teilenummer or "",
 			"material": d.material or "", "vorschaubild": _bild_fb(d), "menge": d.menge or 0, "status": d.status, "termin": _iso(d.fertig_bis or d.termin),
@@ -348,9 +349,19 @@ def pruefberichte():
 			"lauf": {"id": lauf[0].name, "status": lauf[0].status, "ergebnis": lauf[0].ergebnis or "offen"} if lauf else None,
 			"bauteilId": d.bauteil or "", "revision": d.revision or "", "werkstoff": mat["werkstoff"], "rohteil": mat["rohteil"],
 			"chargen": [{**c, "text": charge_text(c)} for c in mat["chargen"]], "bestellnr": mat["bestellnr"], "einkaeufer": mat["einkaeufer"],
-			"pruefberichtNoetig": bool(d.get("pruefbericht")),
+			"pruefberichtNoetig": bool(d.get("pruefbericht")), "kundeJedes": k.get("pruefbericht") == "Jedes Fertigungsbauteil",
+			"plan": {"id": plan, "status": frappe.db.get_value("Pruefplan", plan, "status"), "merkmale": frappe.db.count("Pruefmerkmal", {"parent": plan})} if plan else None,
 		})
 	return out
+
+
+def pruefbericht_nachziehen(kunde):
+	"""Kunde steht (neu) auf „Jedes Fertigungsbauteil“: seine noch nicht fertigen Fertigungsbauteile bekommen das Kennzeichen
+	auch, nicht nur die künftig angelegten. Liefert die Anzahl."""
+	namen = frappe.get_all("Fertigungsbauteil", filters={"kunde": kunde, "pruefbericht": 0, "status": ["in", ["Offen", "In Fertigung"]]}, pluck="name")
+	for n in namen:
+		frappe.db.set_value("Fertigungsbauteil", n, "pruefbericht", 1, update_modified=False)
+	return len(namen)
 
 
 @frappe.whitelist(methods=["POST"])

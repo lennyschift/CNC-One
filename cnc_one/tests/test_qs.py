@@ -136,3 +136,21 @@ class TestQsApi(IntegrationTestCase):
 		self.assertEqual((liste[0]["pruefumfang"], liste[0]["menge"]), ("Erstes Stück je Los", 4))
 		qs_api.pruefbericht_setzen(fb.name, 0)
 		self.assertFalse([x for x in qs_api.pruefberichte() if x["id"] == fb.name])
+
+	def test_jedes_fertigungsbauteil_auch_fuer_vorhandene(self):
+		"""Kunde wird erst später auf „Jedes Fertigungsbauteil“ gestellt: offene Fertigungsbauteile erscheinen trotzdem."""
+		from cnc_one.api import bestellung, fertigung, stammdaten
+
+		k = frappe.get_doc({"doctype": "Kunde", "kundenname": "ZZ QS Kunde später"}).insert()
+		r = bestellung.auftrag_anlegen(k.name, [{"teilenummer": "ZZ-QS-2", "bezeichnung": "Bolzen", "menge": 2, "bestellpreis": 10}])
+		fertigung.starten(r["id"])
+		fb = frappe.get_doc("Fertigungsbauteil", {"auftrag": r["id"]})
+		self.assertEqual(fb.pruefbericht, 0)
+		d = stammdaten.kunde_voll_ui(k)
+		d["pruefbericht"] = "Jedes Fertigungsbauteil"
+		stammdaten.kunde_setzen(k, d)
+		k.save()
+		self.assertEqual(frappe.db.get_value("Fertigungsbauteil", fb.name, "pruefbericht"), 1)
+		x = [x for x in qs_api.pruefberichte() if x["id"] == fb.name][0]
+		self.assertTrue(x["kundeJedes"])
+		self.assertIn("plan", x)

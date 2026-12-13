@@ -5,10 +5,10 @@
 // den Plan zurück auf Entwurf.
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useRoute, RouterLink } from 'vue-router';
-import { ArrowLeft, ScanText, CircleDot, Undo2, ListOrdered, FileDown, ShieldCheck, Trash2, Loader, Check, X, AlertTriangle, Copy, RefreshCw } from '@lucide/vue';
+import { ArrowLeft, ScanText, CircleDot, Undo2, ListOrdered, FileDown, ShieldCheck, Trash2, Loader, Check, X, AlertTriangle, Copy, RefreshCw, FileUp } from '@lucide/vue';
 import PlanZeichnung from '../components/pruefplan/PlanZeichnung.vue';
 import MerkmalFormular from '../components/pruefplan/MerkmalFormular.vue';
-import { call } from '../data/api.js';
+import { call, hochladen } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
 import { useQs } from '../stores/qs.js';
 import { extractTextInRect, detectDominantRotationDeg } from '../lib/pruefplan/textExtraction';
@@ -64,6 +64,21 @@ async function laden() {
   } finally {
     laedt.value = false;
   }
+}
+
+// Noch keine Zeichnung zu dieser Revision: PDF hier hochladen, ans Bauteil hängen, dann geht es mit dem Prüfplan weiter
+const laedtHoch = ref(false);
+async function zeichnungHochladen(e) {
+  const datei = e.target.files?.[0];
+  e.target.value = '';
+  if (!datei) return;
+  if (!/\.pdf$/i.test(datei.name)) { ui.toast('Bitte eine Zeichnung als PDF wählen.', 'warn'); return; }
+  laedtHoch.value = true;
+  try {
+    const f = await hochladen(datei, { doctype: 'Bauteil', docname: bauteil.value });
+    leer.value = await call('cnc_one.api.pruefplan.zeichnung_hinterlegen', { bauteil: bauteil.value, revision: revision.value, url: f.file_url });
+    ui.toast('Zeichnung am Bauteil hinterlegt.');
+  } catch (err) { ui.toast(err.message, 'warn'); } finally { laedtHoch.value = false; }
 }
 
 async function anlegen(von = null) {
@@ -236,7 +251,14 @@ watch(auswahl, (k) => { if (k) setTimeout(() => listeEl.value?.querySelector(`[d
     <!-- Noch kein Plan -->
     <div v-else-if="leer" class="card mx-auto w-full max-w-xl p-6">
       <h2 class="text-base font-semibold">Noch kein Prüfplan für diese Revision</h2>
-      <p v-if="!leer.zeichnung" class="mt-2 flex items-center gap-2 text-sm text-warn"><AlertTriangle :size="15" /> Zu dieser Revision gibt es keine Zeichnung. Bitte zuerst die Zeichnung (PDF) am Bauteil hinterlegen.</p>
+      <template v-if="!leer.zeichnung">
+        <p class="mt-2 flex items-center gap-2 text-sm text-warn"><AlertTriangle :size="15" /> Zu {{ revision ? `Revision ${revision}` : 'diesem Bauteil' }} gibt es noch keine Zeichnung.</p>
+        <p class="mt-1 text-sm text-mute">Lade die Zeichnung (PDF) hier hoch. Sie wird am Bauteil hinterlegt, danach legst du den Prüfplan an und setzt die Balloons.</p>
+        <label class="btn btn-primary mt-4 cursor-pointer" :class="laedtHoch ? 'pointer-events-none opacity-60' : ''">
+          <Loader v-if="laedtHoch" :size="15" class="animate-spin" /><FileUp v-else :size="15" /> Zeichnung (PDF) hochladen
+          <input type="file" accept=".pdf,application/pdf" class="hidden" @change="zeichnungHochladen" />
+        </label>
+      </template>
       <template v-else>
         <p class="mt-1 text-sm text-mute">Der Prüfplan hält die Balloons und Merkmale fest. Bei Wiederholteilen ist er dann schon da, es wird nur noch gemessen.</p>
         <button class="btn btn-primary mt-4" @click="anlegen()">Neuen Prüfplan anlegen</button>
