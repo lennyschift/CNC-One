@@ -40,6 +40,21 @@ const revisionHinweis = computed(() => {
   return { text: `Neue Revision ${r}: wird beim Speichern am Bauteil abgelegt und ist dann die aktuelle${z.revision ? `, Revision ${z.revision} bleibt mit ihren Dateien erhalten` : ''}.` };
 });
 
+// Gesendetes/bestelltes Angebot ohne Teilenummer (früher nicht erkannt): Teilenummer nachträglich eintragen
+const nachtragNr = ref('');
+const traegtNach = ref(false);
+const nachtragen = computed(() => !!angebot.nurAnsicht && !!angebot.angebotId && !String(props.teil.teilenummer ?? '').trim());
+async function nummerNachtragen() {
+  const nr = nachtragNr.value.trim();
+  if (!nr || traegtNach.value) return;
+  traegtNach.value = true;
+  try {
+    const b = await angebot.teilenummerNachtragen(props.teil.id, nr);
+    ui.toast(`Teilenummer ${nr} eingetragen${b ? ` (Bauteil ${b})` : ''}, auch in Aufträgen und Fertigung`, 'ok');
+    nachtragNr.value = '';
+  } catch (e) { ui.toast(e?.message || 'Die Teilenummer ließ sich nicht eintragen.', 'warn'); } finally { traegtNach.value = false; }
+}
+
 const materialien = ref([]);
 onMounted(async () => { materialien.value = await repo.materialien.liste(); });
 
@@ -99,6 +114,12 @@ const groesse = (b) => (b > 1e6 ? `${zahl(b / 1e6, 1)} MB` : `${zahl(b / 1e3, 0)
 
 <template>
   <div class="space-y-4">
+    <div v-if="nachtragen" class="card flex flex-wrap items-center gap-3 border-warn/40 bg-warn/10 p-3 text-sm">
+      <Hash :size="16" class="text-warn" />
+      <span class="min-w-[14rem] flex-1"><strong>Ohne Teilenummer.</strong> Hier nachtragen: das Bauteil wird angelegt (oder gefunden) und in Angebot, Aufträgen und Fertigung eingetragen.</span>
+      <input v-model="nachtragNr" class="field !w-48" placeholder="Teilenummer" @keydown.enter="nummerNachtragen" />
+      <button class="btn btn-primary" :disabled="!nachtragNr.trim() || traegtNach" @click="nummerNachtragen">Eintragen</button>
+    </div>
     <!-- Kopf -->
     <fieldset :disabled="!!angebot.nurAnsicht" class="m-0 min-w-0 border-0 p-0">
     <section class="card p-5">

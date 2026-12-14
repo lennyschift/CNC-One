@@ -78,6 +78,19 @@ export const useStamm = defineStore('stamm', () => {
   async function vorlageSpeichern(v) {
     return sicher(() => call('cnc_one.api.stamm.vorlage_speichern', { vorlage: kopie(v) }));
   }
+  // Aktuelle Arbeitsgänge (Workbench, Arbeitsplan, Fertigung) als Vorlage: gleicher Name (und Kunde) überschreibt die
+  // vorhandene Vorlage. Bezug zu einer Lieferantenanfrage gehört zum Teil, nicht zur Vorlage.
+  async function vorlageAusPlan(name, kundeId, arbeitsgaenge) {
+    const n = String(name ?? '').trim();
+    if (!n || !arbeitsgaenge?.length) return null;
+    const alt = vorlagen.value.find((v) => v.name.trim().toLowerCase() === n.toLowerCase() && (v.kundeId || '') === (kundeId || ''));
+    const ags = arbeitsgaenge.map((a) => { const k = { ...kopie(a), id: uid() }; delete k.anfrageId; return k; });
+    const v = await sicher(() => call('cnc_one.api.stamm.vorlage_speichern', { vorlage: { id: alt?.id || '', name: n, kundeId: kundeId || '', arbeitsgaenge: ags } }));
+    if (!v) return null;
+    const i = vorlagen.value.findIndex((x) => x.id === v.id);
+    if (i >= 0) vorlagen.value[i] = v; else vorlagen.value.push(v);
+    return { ...v, ueberschrieben: !!alt };
+  }
   async function vorlageLoeschen(id) {
     if (await sicher(() => call('cnc_one.api.stamm.vorlage_loeschen', { id }))) vorlagen.value = vorlagen.value.filter((v) => v.id !== id);
   }
@@ -96,5 +109,5 @@ export const useStamm = defineStore('stamm', () => {
     if (await sicher(() => call('cnc_one.api.stamm.art_loeschen', { id }))) arten.value = arten.value.filter((a) => a.id !== id);
   }
 
-  return { arten, vorlagen, plaene, serienart, istSerienart, teilKey, hatPlan, planFuer, planSpeichern, planEintragen, vorlagenFuer, vorlageKopie, vorlageNeu, vorlageSpeichern, vorlageLoeschen, artHinzu, artSpeichern, artLoeschen };
+  return { arten, vorlagen, plaene, serienart, istSerienart, teilKey, hatPlan, planFuer, planSpeichern, planEintragen, vorlagenFuer, vorlageKopie, vorlageNeu, vorlageSpeichern, vorlageAusPlan, vorlageLoeschen, artHinzu, artSpeichern, artLoeschen };
 });

@@ -6,6 +6,7 @@ import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { Hash, Plus, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadCloud, FileText, Send, Euro, Clock } from '@lucide/vue';
 import NumField from './NumField.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
+import VorlageSpeichern from './VorlageSpeichern.vue';
 import { eur } from '../lib/format.js';
 
 const props = defineProps({
@@ -41,6 +42,7 @@ const { stamm, anfragen, ui, maschinen, lieferanten, vorlagen, gespeichert, schl
         <button v-if="gespeichert && !arbeitsgaenge.length" class="btn" @click="ausBauteilLaden()"><DownloadCloud :size="15" /> Vom Bauteil laden</button>
         <button class="btn" :disabled="!schluesselOk" :class="!schluesselOk ? 'pointer-events-none opacity-40' : ''" :title="schluesselOk ? '' : 'Dafür braucht das Bauteil einen Kunden und eine Teilenummer'" @click="bauteilSpeichern"><Save :size="15" /> Am Bauteil speichern</button>
       </div>
+      <VorlageSpeichern v-if="!ohneBauteil" :class="ohneSpeichern ? 'ml-auto' : ''" :arbeitsgaenge="arbeitsgaenge" :kunde-id="kundeId" :vorschlag="(teil || teilInfo)?.name || teilenummer" />
     </div>
     <p v-if="!ohneBauteil && !ohneSpeichern && !schluesselOk" class="mb-3 text-xs text-mute">Zum Speichern am Bauteil braucht es einen gewählten Kunden und eine Teilenummer.</p>
     <p v-else-if="!ohneBauteil && !ohneSpeichern && gespeichert" class="mb-3 text-xs text-ok">Dieses Bauteil hat einen gespeicherten Arbeitsplan. Änderungen hier gelten erst nach „Am Bauteil speichern“.</p>

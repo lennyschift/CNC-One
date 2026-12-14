@@ -12,6 +12,7 @@ import Toggle from './Toggle.vue';
 import RohmaterialKarte from './RohmaterialKarte.vue';
 import FremdAngebote from './FremdAngebote.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
+import VorlageSpeichern from './VorlageSpeichern.vue';
 import { eur, zahl } from '../lib/format.js';
 import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
@@ -229,6 +230,7 @@ function bedarfText(menge) {
               </select>
               <button v-if="gespeichert && !teil.arbeitsgaenge.length" type="button" class="mini" @click="ausBauteilLaden()"><DownloadCloud :size="12" /> Vom Bauteil</button>
               <button type="button" class="mini" :disabled="!schluesselOk" :class="!schluesselOk ? 'pointer-events-none opacity-40' : ''" :title="schluesselOk ? 'Arbeitsplan am Bauteil speichern (für spätere Angebote und Aufträge)' : 'Dafür braucht das Bauteil einen Kunden und eine Teilenummer'" @click="bauteilSpeichern"><Save :size="12" /> Am Bauteil speichern</button>
+              <VorlageSpeichern klein :arbeitsgaenge="teil.arbeitsgaenge" :kunde-id="kundeId" :vorschlag="teil.name || teil.teilenummer || ''" />
             </span>
           </div>
 

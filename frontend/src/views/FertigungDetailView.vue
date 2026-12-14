@@ -23,6 +23,7 @@ import { STATUS, produziert, fortschritt, ueberproduktion, nochNichtGesendet, fe
 import { zahl } from '../lib/format.js';
 import { bereichText, erledigt, offen as serieOffen } from '../lib/serien.js';
 import DatumFeld from '../components/DatumFeld.vue';
+import VorlageSpeichern from '../components/VorlageSpeichern.vue';
 import { datumMitKw } from '../lib/kw.js';
 import { useQs } from '../stores/qs.js';
 
@@ -211,6 +212,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
           <select class="field !w-auto" @change="vorlageWahl"><option value="">Vorlage anwenden …</option><option v-for="v in vorlagen" :key="v.id" :value="v.id">{{ v.name }}{{ v.kundeId ? ' (Kunde)' : '' }}</option></select>
           <select class="field !w-auto" aria-label="Arbeitsgang hinzufügen" @change="neuerArbeitsgang"><option value="">+ Arbeitsgang hinzufügen …</option><option v-for="a in stamm.arten" :key="a.id" :value="a.name">{{ a.name }}{{ a.typ === 'fremd' ? ' (extern)' : '' }}</option></select>
           <button class="btn" :disabled="!fb.arbeitsgaenge.length" :class="!fb.arbeitsgaenge.length ? 'pointer-events-none opacity-40' : ''" title="Arbeitsplan für künftige Angebote und Aufträge am Bauteil speichern" @click="f.planAmBauteilSpeichern(fb.id)"><Save :size="15" /> Am Bauteil speichern</button>
+          <VorlageSpeichern :arbeitsgaenge="fb.arbeitsgaenge" :kunde-id="fb.kundeId || ''" :vorschlag="fb.name || fb.teilenummer || ''" />
         </div>
 
         <div v-if="!fb.arbeitsgaenge.length" class="card grid place-items-center px-6 py-12 text-center">

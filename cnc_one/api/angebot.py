@@ -208,6 +208,22 @@ def entwurf_speichern(angebot):
 	return angebot_ui(doc)
 
 
+@frappe.whitelist(methods=["POST"])
+def teilenummer_nachtragen(angebot, key, teilenummer):
+	"""Teilenummer einer Position nachtragen, auch wenn das Angebot schon gesendet ist oder einen Auftrag hat (früher wurde
+	sie nicht erkannt). Bauteil suchen/anlegen und in Angebot, Aufträgen und Fertigung eintragen, wo es fehlt."""
+	nur_cnc()
+	ang = frappe.get_doc("Angebot", angebot)
+	ang.check_permission("read")
+	z = next((x for x in ang.positionen if x.position_key == key), None)
+	if not z:
+		frappe.throw(_("Die Angebotsposition {0} gibt es nicht.").format(key))
+	if z.bauteil and (z.teilenummer or "").strip():
+		frappe.throw(_("Die Position hat schon eine Teilenummer ({0}).").format(z.teilenummer))
+	bauteil_api.teil_nachtragen(ang.kunde, teilenummer, angebot=ang.name, angebot_key=key, name=z.bezeichnung or "", zeichnungsnr=z.zeichnungsnr or "", material=z.material or "")
+	return angebot_ui(frappe.get_doc("Angebot", angebot))
+
+
 def _geladen(name):
 	doc = frappe.get_doc("Angebot", name)
 	doc.check_permission("write")

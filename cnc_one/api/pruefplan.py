@@ -218,6 +218,32 @@ def zeichnung_hinterlegen(bauteil, revision="", url=""):
 
 
 @frappe.whitelist(methods=["POST"])
+def bauteil_zuordnen(fb, teilenummer=""):
+	"""Fertigungsbauteil ohne Bauteil (z. B. Auftrag ohne Workbench): Bauteil des Kunden zur Teilenummer suchen oder anlegen
+	und eintragen – am Fertigungsbauteil, an seinen Teilmengen und an der Auftragsposition. Erst dann gibt es einen Prüfplan."""
+	nur_cnc()
+	from cnc_one.api import bauteil as bauteil_api
+
+	f = frappe.get_doc("Fertigungsbauteil", fb)
+	f.check_permission("read")
+	if f.bauteil:
+		return {"bauteil": f.bauteil, "revision": f.revision or ""}
+	nr = str(teilenummer or f.teilenummer or "").strip()[:140]
+	if not nr:
+		frappe.throw(_("Bitte die Teilenummer angeben."))
+	if not f.kunde:
+		frappe.throw(_("Das Fertigungsbauteil hat keinen Kunden."))
+	pos = frappe.db.get_value("Auftragsposition", {"parent": f.auftrag, "parenttype": "Auftrag", "position_key": f.auftragsposition_key}, ["angebot", "angebot_position_key"], as_dict=True) if f.auftrag and f.auftragsposition_key else None
+	b = bauteil_api.teil_nachtragen(
+		f.kunde, nr, angebot=pos and pos.angebot, angebot_key=pos and pos.angebot_position_key, auftrag=f.auftrag, position_key=f.auftragsposition_key,
+		name=f.bezeichnung or "", zeichnungsnr=f.get("zeichnungsnr") or "", material=f.material or "",
+	)
+	if not frappe.db.get_value("Fertigungsbauteil", f.name, "bauteil"):  # ohne Auftragsposition
+		frappe.db.set_value("Fertigungsbauteil", f.name, {"bauteil": b.name, **({} if (f.teilenummer or "").strip() else {"teilenummer": nr})})
+	return {"bauteil": b.name, "revision": f.revision or ""}
+
+
+@frappe.whitelist(methods=["POST"])
 def plan_anlegen(bauteil, revision="", uebernehmen_von=None):
 	"""Neuer Prüfplan für Bauteil + Revision auf der Zeichnung dieser Revision; optional mit den Merkmalen eines anderen Plans."""
 	nur_cnc()

@@ -168,6 +168,39 @@ def sicherstellen(kunde, teilenummer, name="", zeichnungsnr="", material=""):
 	return doc
 
 
+def teil_nachtragen(kunde, teilenummer, angebot=None, angebot_key=None, auftrag=None, position_key=None, name="", zeichnungsnr="", material=""):
+	"""Teilenummer nachträglich (früher wurde sie nicht erkannt): Bauteil des Kunden suchen oder anlegen und überall
+	eintragen, wo es noch fehlt – Angebotsposition (mit Kalkulation), daraus entstandene Auftragspositionen und deren
+	Fertigungsbauteile. Liefert das Bauteil."""
+	nr = str(teilenummer or "").strip()[:140]
+	if not nr:
+		frappe.throw(_("Bitte die Teilenummer angeben."))
+	if not kunde:
+		frappe.throw(_("Ohne Kunde gibt es kein Bauteil."))
+	b = sicherstellen(kunde, nr, name, zeichnungsnr, material)
+	positionen = []
+	if angebot and angebot_key:
+		for z in frappe.get_all("Angebotsposition", filters={"parent": angebot, "parenttype": "Angebot", "position_key": angebot_key}, fields=["name", "bauteil", "teilenummer", "kalkulation"]):
+			werte = {} if z.bauteil else {"bauteil": b.name}
+			if not (z.teilenummer or "").strip():
+				werte["teilenummer"] = nr
+				kalk = json.loads(z.kalkulation or "{}")
+				if not str(kalk.get("teilenummer") or "").strip():
+					werte["kalkulation"] = json.dumps({**kalk, "teilenummer": nr, "nummerQuelle": "Hand"}, ensure_ascii=False)
+			if werte:
+				frappe.db.set_value("Angebotsposition", z.name, werte, update_modified=False)
+		positionen += frappe.get_all("Auftragsposition", filters={"angebot": angebot, "angebot_position_key": angebot_key, "parenttype": "Auftrag"}, fields=["name", "parent", "position_key", "bauteil", "teilenummer"])
+	if auftrag and position_key:
+		positionen += frappe.get_all("Auftragsposition", filters={"parent": auftrag, "parenttype": "Auftrag", "position_key": position_key}, fields=["name", "parent", "position_key", "bauteil", "teilenummer"])
+	for p in {p.name: p for p in positionen}.values():
+		if not p.bauteil:
+			frappe.db.set_value("Auftragsposition", p.name, {"bauteil": b.name, **({} if (p.teilenummer or "").strip() else {"teilenummer": nr})})
+		for f in frappe.get_all("Fertigungsbauteil", filters={"auftrag": p.parent, "auftragsposition_key": p.position_key}, fields=["name", "bauteil", "teilenummer"]):
+			if not f.bauteil:
+				frappe.db.set_value("Fertigungsbauteil", f.name, {"bauteil": b.name, **({} if (f.teilenummer or "").strip() else {"teilenummer": nr})})
+	return b
+
+
 def _material(name):
 	return name if name and frappe.db.exists("Material", name) else None
 

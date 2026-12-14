@@ -39,6 +39,30 @@ class TestAuftrag(IntegrationTestCase):
 		self.assertEqual(p["angebotKey"], "t1")
 		self.assertAlmostEqual(r["netto"], erwartet["summe"], places=2)
 
+	def test_auftrag_nur_mit_teilenummer(self):
+		"""Ohne Teilenummer kein Auftrag; im Dialog nachgetragen, kommt sie ins Angebot und ans (neue) Bauteil."""
+		a = self.gesendet([teil("t1", teilenummer="")])
+		self.assertFalse(frappe.db.get_value("Angebotsposition", {"parent": a["id"], "position_key": "t1"}, "bauteil"))
+		self.assertRaises(frappe.ValidationError, auftrag.aus_angebot, a["id"], "", [{"angebotKey": "t1", "menge": 10}])
+		r = auftrag.aus_angebot(a["id"], "", [{"angebotKey": "t1", "menge": 10, "teilenummer": "ZZ-NACH-1"}])
+		b = r["positionen"][0]["bauteilId"] if "bauteilId" in r["positionen"][0] else frappe.db.get_value("Auftragsposition", {"parent": r["id"]}, "bauteil")
+		self.assertEqual(frappe.db.get_value("Bauteil", b, ["kunde", "teilenummer"]), (self.kunde, "ZZ-NACH-1"))
+		self.assertEqual(frappe.db.get_value("Angebotsposition", {"parent": a["id"], "position_key": "t1"}, ["bauteil", "teilenummer"]), (b, "ZZ-NACH-1"))
+
+	def test_teilenummer_nachtragen(self):
+		"""Teilenummer im gesendeten Angebot nachtragen: Bauteil auch an vorhandenen Auftragspositionen ohne Bauteil."""
+		a = self.gesendet([teil("t1", teilenummer="")])
+		r = auftrag.aus_angebot(a["id"], "", [{"angebotKey": "t1", "menge": 10, "teilenummer": "ZZ-NACH-2"}])
+		pos = frappe.db.get_value("Auftragsposition", {"parent": r["id"]}, "name")
+		frappe.db.set_value("Auftragsposition", pos, "bauteil", None)  # wie alte Aufträge ohne Bauteil
+		frappe.db.set_value("Angebotsposition", {"parent": a["id"], "position_key": "t1"}, {"bauteil": None, "teilenummer": ""})
+		neu = angebot.teilenummer_nachtragen(a["id"], "t1", "zz-nach-2")
+		b = neu["positionen"][0]["bauteilId"]
+		self.assertEqual(frappe.db.get_value("Bauteil", b, "teilenummer"), "ZZ-NACH-2")  # vorhandenes Bauteil gefunden
+		self.assertEqual(frappe.db.get_value("Auftragsposition", pos, "bauteil"), b)
+		self.assertEqual(frappe.db.get_value("Angebotsposition", {"parent": a["id"], "position_key": "t1"}, "teilenummer"), "zz-nach-2")
+		self.assertRaises(frappe.ValidationError, angebot.teilenummer_nachtragen, a["id"], "t1", "X")
+
 	def test_staffel_menge_und_abgewaehlte_kosten(self):
 		t = teil("t1", staffel={"aktiv": True, "stufen": [{"menge": 5, "extra": 0}, {"menge": 25, "extra": 1}]})
 		a = self.gesendet([t])

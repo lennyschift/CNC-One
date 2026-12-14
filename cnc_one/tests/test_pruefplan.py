@@ -245,3 +245,22 @@ class TestPruefplanApi(IntegrationTestCase):
 		self.assertTrue(r["zeichnung"])
 		self.assertEqual(frappe.db.get_value("Bauteil Revision", {"parent": fb.bauteil, "revision": "ZZ7"}, "zeichnung"), f.file_url)
 		self.assertRaises(frappe.ValidationError, api.zeichnung_hinterlegen, fb.bauteil, "", "/private/files/fremd.pdf")
+
+	def test_bauteil_nachtraeglich_zuordnen(self):
+		"""Fertigungsbauteil ohne Bauteil: QS ordnet es über die Teilenummer zu (auch an der Auftragsposition)."""
+		from cnc_one.api import pruefplan as api
+
+		fb = self._fb()
+		alt = fb.bauteil
+		frappe.db.set_value("Fertigungsbauteil", fb.name, {"bauteil": None, "teilenummer": ""})
+		pos = frappe.db.get_value("Auftragsposition", {"parent": fb.auftrag, "position_key": fb.auftragsposition_key}, "name")
+		frappe.db.set_value("Auftragsposition", pos, "bauteil", None)
+		self.assertRaises(frappe.ValidationError, api.bauteil_zuordnen, fb.name, "")
+		r = api.bauteil_zuordnen(fb.name, "zz-pp-1")
+		self.assertEqual(r["bauteil"], alt)  # vorhandenes Bauteil des Kunden, Groß/Klein egal
+		self.assertEqual(frappe.db.get_value("Fertigungsbauteil", fb.name, ["bauteil", "teilenummer"]), (alt, "zz-pp-1"))
+		self.assertEqual(frappe.db.get_value("Auftragsposition", pos, "bauteil"), alt)
+		frappe.db.set_value("Fertigungsbauteil", fb.name, "bauteil", None)
+		neu = api.bauteil_zuordnen(fb.name, "ZZ-PP-NEU")["bauteil"]
+		self.assertNotEqual(neu, alt)
+		self.assertEqual(frappe.db.get_value("Bauteil", neu, "teilenummer"), "ZZ-PP-NEU")

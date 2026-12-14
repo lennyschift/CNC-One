@@ -170,6 +170,17 @@ export const useAngebot = defineStore('angebot', () => {
     unterdrueckt = false;
   }
 
+  // Teilenummer nachtragen, auch im gesendeten/bestellten Angebot (Nur-Ansicht): der Server legt das Bauteil an und trägt
+  // es in Angebot, Aufträgen und Fertigung ein, wo es fehlt.
+  async function teilenummerNachtragen(key, nummer) {
+    const rec = await call('cnc_one.api.angebot.teilenummer_nachtragen', { angebot: angebotId.value, key, teilenummer: nummer });
+    const t = teile.value.find((x) => x.id === key);
+    if (t) { t.teilenummer = String(nummer).trim(); t.nummerQuelle = 'Hand'; }
+    const p = rec.positionen.find((x) => x.key === key);
+    if (p?.bauteilId) zuordnung.value = { ...zuordnung.value, [key]: { bauteilId: p.bauteilId, herkunft: p.herkunft, seriennummern: !!p.seriennummern, revision: p.bauteilRevision ?? '', revisionen: p.bauteilRevisionen ?? [], revisionDateien: p.bauteilRevisionDateien ?? [], frueher: p.bauteilFrueher ?? null } };
+    return p?.bauteilId ?? '';
+  }
+
   function zuordnungAus(positionen) {
     const m = {};
     for (const p of positionen) {
@@ -1008,5 +1019,5 @@ export const useAngebot = defineStore('angebot', () => {
     } catch (e) { ui.toast(e.message, 'warn'); }
   }
 
-  return { revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, spezifikationSetzen, spezifikationAnlegen, spezifikationSchreibweiseMerken, spezifikationenLaden, beispieleEinfuegen };
+  return { teilenummerNachtragen, revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, spezifikationSetzen, spezifikationAnlegen, spezifikationSchreibweiseMerken, spezifikationenLaden, beispieleEinfuegen };
 });

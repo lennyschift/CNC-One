@@ -235,6 +235,14 @@ def position_aus_angebot(doc, ang, ap, p, merker):
 	"""Position aus einer Angebotsposition. Preisform „Bestellung“: Stückpreis laut Bestellung, keine eigenen Kostenzeilen
 	(der Kunde hat die Kosten auf den Stückpreis umgelegt)."""
 	teil = als_json(ap.kalkulation)
+	if not ap.bauteil:
+		# Auftrag nur für echte Bauteile: fehlt die Teilenummer, wird sie hier nachgetragen (Dialog) oder der Auftrag abgelehnt
+		nr = str(p.get("teilenummer") or ap.teilenummer or teil.get("teilenummer") or "").strip()
+		if not nr:
+			frappe.throw(_("„{0}“ hat keine Teilenummer. Ein Auftrag geht nur für Bauteile mit Teilenummer, bitte nachtragen.").format(ap.bezeichnung or teil.get("name") or ap.position_key))
+		b = bauteil_api.teil_nachtragen(ang.kunde, nr, angebot=ang.name, angebot_key=ap.position_key, name=ap.bezeichnung or "", zeichnungsnr=ap.zeichnungsnr or "", material=ap.material or "")
+		ap.bauteil, ap.teilenummer = b.name, ap.teilenummer or nr
+		teil = {**teil, "teilenummer": teil.get("teilenummer") or nr}
 	p = _serien_laut_bestellung(ap.bauteil, teil, p, merker)
 	r = position_fuer_auftrag(teil, berechne(teil), p.get("optionId"), p.get("menge"), p.get("kostenAus") or [])
 	bestellung = _bestellangaben(p)

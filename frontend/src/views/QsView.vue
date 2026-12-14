@@ -97,6 +97,19 @@ async function laufStarten(x) {
     router.push(`/prueflauf/${l.id}`);
   } catch (e) { ui.toast(e?.message || 'Der Prüflauf ließ sich nicht anlegen.', 'warn'); } finally { startet.value = ''; }
 }
+// Fertigungsbauteil ohne Bauteil: Bauteil zur Teilenummer suchen/anlegen, dann direkt in den Prüfplan
+const nrEingabe = ref({});
+const ordnet = ref('');
+async function bauteilZuordnen(x) {
+  const nr = (x.teilenummer || nrEingabe.value[x.id] || '').trim();
+  if (!nr) { ui.toast('Bitte die Teilenummer eingeben.', 'warn'); return; }
+  ordnet.value = x.id;
+  try {
+    const r = await call('cnc_one.api.pruefplan.bauteil_zuordnen', { fb: x.id, teilenummer: nr });
+    x.bauteilId = r.bauteil; x.revision = r.revision || ''; x.teilenummer = x.teilenummer || nr;
+    router.push(planLink(x));
+  } catch (e) { ui.toast(e?.message || 'Das Bauteil ließ sich nicht zuordnen.', 'warn'); } finally { ordnet.value = ''; }
+}
 async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.berichte = qs.berichte.filter((y) => y.id !== x.id); }
 </script>
 
@@ -200,7 +213,13 @@ async function berichtWeg(x) { if (await qs.pruefberichtSetzen(x.id, 0)) qs.beri
           <StatusBadge :status="x.status" />
           <RouterLink v-if="x.lauf" :to="`/prueflauf/${x.lauf.id}`" class="rounded-full px-2.5 py-1 text-xs font-medium" :class="x.lauf.status === 'Offen' ? 'bg-warn/15 text-warn' : x.lauf.ergebnis === 'n.i.O.' ? 'bg-accent-soft text-accent' : 'bg-ok/15 text-ok'">{{ x.lauf.id }} · {{ x.lauf.status === 'Offen' ? 'in Arbeit' : x.lauf.ergebnis }}</RouterLink>
           <!-- Weg zum Prüfbericht: Prüfplan (Balloons) anlegen → freigeben → Prüflauf (Messwerte) -->
-          <RouterLink v-if="!x.bauteilId" :to="`/fertigung/${x.id}`" class="rounded-full bg-warn/15 px-2.5 py-1 text-xs font-medium text-warn" title="Ohne Bauteil gibt es keinen Prüfplan">Kein Bauteil zugeordnet</RouterLink>
+          <div v-if="!x.bauteilId" class="flex items-center gap-2">
+            <input v-if="!x.teilenummer" v-model="nrEingabe[x.id]" class="field !w-40 !py-1 text-xs" placeholder="Teilenummer" @keydown.enter="bauteilZuordnen(x)" />
+            <button class="btn btn-primary !py-1 text-xs" :disabled="ordnet === x.id || (!x.teilenummer && !(nrEingabe[x.id] || '').trim())"
+              :title="`Noch kein Bauteil: sucht das Bauteil des Kunden zur Teilenummer${x.teilenummer ? ' ' + x.teilenummer : ''} oder legt es an, trägt es ein und öffnet den Prüfplan`" @click="bauteilZuordnen(x)">
+              <ScanLine :size="14" /> Bauteil zuordnen · Prüfplan anlegen
+            </button>
+          </div>
           <template v-else>
             <RouterLink :to="planLink(x)" class="btn !py-1 text-xs" :class="!x.plan ? 'btn-primary' : ''" :title="x.plan ? `${x.plan.id} · ${x.plan.merkmale} Merkmale` : 'Zeichnung öffnen, Balloons setzen, Merkmale erfassen'">
               <ScanLine :size="14" />

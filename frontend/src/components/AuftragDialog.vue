@@ -40,7 +40,7 @@ const zustand = reactive(props.angebot.positionen.map((p) => {
   // Arbeitsplan: am Bauteil gespeichert hat Vorrang, sonst der aus dem Angebot, sonst leer
   const plan = stamm.planFuer(kundeId, p.teil.teilenummer) ?? JSON.parse(JSON.stringify(p.teil.arbeitsgaenge ?? []));
   const best = bestellungVon(p);
-  return { key: p.key, aktiv: (bestellt.value[p.key] ?? 0) === 0, optId: opt[0].id, menge: best?.menge || opt[0].menge, termin: best?.termin || p.teil.liefertermin || '', kundenSerialnr: '', serienStart: '', kostenAus: {}, plan, planSpeichern: true, planOffen: false };
+  return { key: p.key, aktiv: (bestellt.value[p.key] ?? 0) === 0, optId: opt[0].id, menge: best?.menge || opt[0].menge, termin: best?.termin || p.teil.liefertermin || '', kundenSerialnr: '', serienStart: '', teilenummer: '', kostenAus: {}, plan, planSpeichern: true, planOffen: false };
 }));
 
 // Seriennummern: Stammdaten des Bauteils (Kennzeichen und letzte vergebene Nummer) frisch holen
@@ -78,7 +78,9 @@ const sicht = computed(() => props.angebot.positionen.map((p, i) => {
 
 const gesamt = computed(() => sicht.value.filter((s) => s.z.aktiv).reduce((x, s) => x + s.summe, 0));
 const anzahl = computed(() => sicht.value.filter((s) => s.z.aktiv).length);
-const ohneNummer = computed(() => sicht.value.filter((s) => s.z.aktiv && !String(s.p.teil.teilenummer ?? '').trim()));
+// Auftrag nur für echte Bauteile: ohne Teilenummer hier nachtragen (sie geht auch ins Angebot und ans Bauteil)
+const nummerVon = (s) => String(s.p.teil.teilenummer ?? '').trim() || String(s.z.teilenummer ?? '').trim();
+const ohneNummer = computed(() => sicht.value.filter((s) => s.z.aktiv && !nummerVon(s)));
 const serieFehlt = computed(() => sicht.value.some((s) => s.z.aktiv && s.serie && (!s.serie.bereich || !s.serie.passt)));
 
 function waehle(s, o) { s.z.optId = o.id; s.z.menge = o.menge; }
@@ -154,6 +156,7 @@ async function anlegen() {
   // Der Server rechnet Preise und Summen selbst; hier geht nur die Auswahl hin.
   const positionen = aktive.map((s) => ({
     angebotKey: s.p.key,
+    ...(String(s.p.teil.teilenummer ?? '').trim() ? {} : { teilenummer: nummerVon(s) }),
     optionId: s.z.optId,
     menge: s.z.menge,
     termin: s.z.termin,
@@ -171,7 +174,7 @@ async function anlegen() {
   if (!neu) return;
   entwuerfeAnstossen(neu.id);
   for (const s of aktive) {
-    if (s.z.planSpeichern && s.z.plan.length) stamm.planEintragen(kundeId, s.p.teil.teilenummer, planAus(s.z.plan, uid));
+    if (s.z.planSpeichern && s.z.plan.length) stamm.planEintragen(kundeId, nummerVon(s), planAus(s.z.plan, uid));
   }
   // mit Bestellung: gleich mit dem Auftrag abgleichen und koppeln
   if (bestellPdf.value) { neuerAuftrag.value = neu; return; }
@@ -203,7 +206,7 @@ async function anlegen() {
             </div>
             <p v-if="bestellPdf && !liest" class="text-xs text-mute">Nach „Auftrag anlegen“ öffnet sich der Abgleich: links die Bestellung, rechts die erkannten Werte gegen den Auftrag.</p>
 
-            <p v-if="ohneNummer.length" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /> {{ ohneNummer.length === 1 ? 'Eine Position hat' : `${ohneNummer.length} Positionen haben` }} keine Teilenummer: {{ ohneNummer.map((s) => s.p.teil.name).join(', ') }}. Dafür entsteht kein Bauteil, und Bestellungen oder Liefertermin-Listen des Kunden lassen sich nicht zuordnen. Bitte vorher im Angebot nachtragen.</p>
+            <p v-if="ohneNummer.length" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /> {{ ohneNummer.length === 1 ? 'Eine Position hat' : `${ohneNummer.length} Positionen haben` }} keine Teilenummer: {{ ohneNummer.map((s) => s.p.teil.name).join(', ') }}. Ein Auftrag geht nur für Bauteile mit Teilenummer: bitte unten an der Position eintragen (sie kommt auch ins Angebot und ans Bauteil).</p>
 
             <div v-for="s in sicht" :key="s.p.key" class="rounded-2xl border p-4 transition" :class="s.z.aktiv ? 'border-line bg-surface' : 'border-line/60 bg-surface2 opacity-70'">
               <div class="flex items-start gap-4">
@@ -212,7 +215,7 @@ async function anlegen() {
                   <div class="flex items-start justify-between gap-3">
                     <div>
                       <div class="font-medium"><span v-if="s.best?.position" class="mr-1.5 text-mute" title="Position in der Bestellung des Kunden">Pos. {{ s.best.position }}</span>{{ s.p.teil.name }}</div>
-                      <div class="text-xs text-mute">{{ s.p.teil.teilenummer }}<span v-if="!s.p.teil.teilenummer" class="text-warn">ohne Teilenummer</span><template v-if="bestellt[s.p.key]"> · bereits bestellt: {{ bestellt[s.p.key] }} Stk</template></div>
+                      <div class="text-xs text-mute">{{ s.p.teil.teilenummer }}<input v-if="!s.p.teil.teilenummer" v-model="s.z.teilenummer" class="field !inline-block !w-44 !py-0.5 text-xs" :class="s.z.aktiv && !s.z.teilenummer.trim() ? '!border-warn !bg-warn/10' : ''" placeholder="Teilenummer eintragen" /><template v-if="bestellt[s.p.key]"> · bereits bestellt: {{ bestellt[s.p.key] }} Stk</template></div>
                       <div v-if="zuordnung[s.p.key]" class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-ok"><CheckCircle2 :size="13" /> In der Bestellung: Pos. {{ zuordnung[s.p.key].bestellposition || '–' }} · {{ zuordnung[s.p.key].menge }} {{ zuordnung[s.p.key].einheit || 'Stk' }} × {{ eur(zuordnung[s.p.key].preis) }}<template v-if="zuordnung[s.p.key].betrag"> = {{ eur(zuordnung[s.p.key].betrag) }}</template></div>
                       <div v-else-if="gelesen" class="mt-1 text-xs text-warn">Nicht in der Bestellung gefunden</div>
                       <div v-if="zuordnung[s.p.key]?.serien" class="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs" :class="s.serie ? 'text-mute' : 'text-warn'"><Hash :size="12" class="text-accent" /> Seriennummern laut Bestellung {{ formatNr(zuordnung[s.p.key].serien.von, zuordnung[s.p.key].serien.stellen) }} bis {{ formatNr(zuordnung[s.p.key].serien.bis, zuordnung[s.p.key].serien.stellen) }}<template v-if="!s.serie"> · am Bauteil noch nicht eingeschaltet, wird mit dem Auftrag eingeschaltet</template><template v-if="zuordnung[s.p.key].serien.anzahl !== s.z.menge"> · {{ zuordnung[s.p.key].serien.anzahl }} Nummern für {{ s.z.menge }} Stk</template></div>
@@ -279,7 +282,7 @@ async function anlegen() {
             <div><div class="text-xs text-mute">{{ anzahl }} Position{{ anzahl === 1 ? '' : 'en' }}</div><div class="text-xl font-semibold tnum">{{ eur(gesamt) }} <span class="text-xs font-normal text-mute">netto</span></div></div>
             <div class="flex gap-2">
               <button class="btn" @click="emit('schliessen')">Abbrechen</button>
-              <button class="btn btn-primary" :disabled="!anzahl || speichert || serieFehlt" :class="!anzahl || speichert || serieFehlt ? 'pointer-events-none opacity-40' : ''" @click="anlegen"><ShoppingCart :size="16" /> Auftrag anlegen</button>
+              <button class="btn btn-primary" :disabled="!anzahl || speichert || serieFehlt || ohneNummer.length > 0" :class="!anzahl || speichert || serieFehlt || ohneNummer.length ? 'pointer-events-none opacity-40' : ''" :title="ohneNummer.length ? 'Erst die fehlenden Teilenummern eintragen' : ''" @click="anlegen"><ShoppingCart :size="16" /> Auftrag anlegen</button>
             </div>
           </footer>
         </div>
