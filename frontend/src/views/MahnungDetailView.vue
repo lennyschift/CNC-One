@@ -1,10 +1,10 @@
 <script setup>
 import { computed } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowLeft, Printer, Send, Undo2 } from '@lucide/vue';
+import { ArrowLeft, Printer, Send, Undo2, Download } from '@lucide/vue';
 import { useUi } from '../stores/ui.js';
 import BelegPdf from '../components/BelegPdf.vue';
-import { belegPdfUrl, pdfDrucken } from '../lib/belegpdf.js';
+import { belegPdfUrl, pdfDrucken, pdfHerunterladen } from '../lib/belegpdf.js';
 import StatusBadge from '../components/StatusBadge.vue';
 import { useRechnung } from '../stores/rechnung.js';
 import { benutzer } from '../data/repo.js';
@@ -19,6 +19,9 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '');
 const ui = useUi();
 const geladen = Date.now();
 const pdfUrl = computed(() => (m.value ? belegPdfUrl('Mahnung', m.value.id, `${m.value.status}-${geladen}`) : ''));
+async function herunterladen(name) {
+  try { await pdfHerunterladen(pdfUrl.value, name); } catch (e) { ui.toast(e.message, 'warn'); }
+}
 async function drucken() {
   try { await pdfDrucken(pdfUrl.value); } catch (e) { ui.toast(e.message, 'warn'); }
 }
@@ -37,6 +40,7 @@ async function drucken() {
         <div class="mt-4 space-y-2">
           <button v-if="m.status === 'Angelegt' && darf" class="btn btn-primary w-full justify-center" @click="store.mahnungVersendet(m.id)"><Send :size="16" /> Als versendet markieren</button>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
+          <button class="btn w-full justify-center" @click="herunterladen(`${m.stufe} ${m.id}.pdf`)"><Download :size="16" /> PDF herunterladen</button>
           <button v-if="['Angelegt', 'Versendet'].includes(m.status) && darf" class="btn w-full justify-center !text-mute" @click="store.mahnungZurueckziehen(m.id)"><Undo2 :size="16" /> Zurückziehen</button>
         </div>
         <p v-if="m.status === 'Erledigt'" class="mt-3 text-xs text-mute">Die Rechnung ist inzwischen bezahlt.</p>

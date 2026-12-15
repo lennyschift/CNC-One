@@ -2,12 +2,12 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { watchDebounced } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
-import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert, PenLine, FileType, Send, MailCheck } from '@lucide/vue';
+import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert, PenLine, FileType, Send, MailCheck, Download } from '@lucide/vue';
 import BelegPdf from '../components/BelegPdf.vue';
 import BelegEditor from '../components/BelegEditor.vue';
 import AngebotMailDialog from '../components/AngebotMailDialog.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
-import { belegPdfUrl, pdfDrucken } from '../lib/belegpdf.js';
+import { belegPdfUrl, pdfDrucken, pdfHerunterladen } from '../lib/belegpdf.js';
 import { useUi } from '../stores/ui.js';
 import StatusBadge from '../components/StatusBadge.vue';
 import BestellnrFeld from '../components/BestellnrFeld.vue';
@@ -101,6 +101,9 @@ const ui = useUi();
 const geladen = ref(Date.now()); // neu laden, wenn z. B. die Bauteilbilder umgeschaltet werden
 const pdfUrl = computed(() => (r.value ? belegPdfUrl('Rechnung', r.value.id, `${r.value.status}-${r.value.nummer ?? ''}-${r.value.eRechnung?.status ?? ''}-${geladen.value}-${textGeaendert.value}`) : ''));
 const bearbeitbar = computed(() => r.value?.status === 'Entwurf');
+async function herunterladen(name) {
+  try { await pdfHerunterladen(pdfUrl.value, name); } catch (e) { ui.toast(e.message, 'warn'); }
+}
 async function drucken() {
   await editor.value?.alleSpeichern();
   try { await pdfDrucken(pdfUrl.value); } catch (e) { ui.toast(e.message, 'warn'); }
@@ -157,6 +160,7 @@ function zeigePdf() {
             <p v-else class="flex items-start gap-1.5 text-xs text-warn"><TriangleAlert :size="14" class="mt-0.5 shrink-0" /> Noch nicht per Mail verschickt.</p>
           </template>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
+          <button class="btn w-full justify-center" @click="herunterladen(`${r.nummer ? `Rechnung ${r.nummer}` : 'Rechnung Entwurf'}.pdf`)"><Download :size="16" /> PDF herunterladen</button>
         </div>
       </section>
 

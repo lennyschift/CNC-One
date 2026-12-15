@@ -1,12 +1,12 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Pencil, Send, Printer, ShoppingCart, XCircle, Trash2, ArrowLeft, Mail, Inbox, ClipboardList, Calculator, FilePen, History, ArrowRight, BellRing } from '@lucide/vue';
+import { Pencil, Send, Printer, ShoppingCart, XCircle, Trash2, ArrowLeft, Mail, Inbox, ClipboardList, Calculator, FilePen, History, ArrowRight, BellRing, Download } from '@lucide/vue';
 import AngebotMailDialog from '../components/AngebotMailDialog.vue';
 import { useUi } from '../stores/ui.js';
 import BelegPdf from '../components/BelegPdf.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
-import { belegPdfUrl, pdfDrucken } from '../lib/belegpdf.js';
+import { belegPdfUrl, pdfDrucken, pdfHerunterladen } from '../lib/belegpdf.js';
 import AuftragDialog from '../components/AuftragDialog.vue';
 import AngebotAnfragen from '../components/AngebotAnfragen.vue';
 import WorkflowSteps from '../components/WorkflowSteps.vue';
@@ -45,6 +45,9 @@ const auftraegeDazu = computed(() => b.auftraege.filter((x) => x.angebotId === a
 // Angezeigt und gedruckt wird das PDF, wie es verschickt wird (beim Entwurf frisch erzeugt, nach dem Senden das verschickte)
 const geladen = ref(Date.now()); // neu laden, wenn z. B. die Bauteilbilder umgeschaltet werden
 const pdfUrl = computed(() => (angebot.value ? belegPdfUrl('Angebot', angebot.value.id, `${angebot.value.status}-${geladen.value}`) : ''));
+async function herunterladen(name) {
+  try { await pdfHerunterladen(pdfUrl.value, name); } catch (e) { ui.toast(e.message, 'warn'); }
+}
 async function drucken() {
   try { await pdfDrucken(pdfUrl.value); } catch (e) { ui.toast(e.message, 'warn'); }
 }
@@ -135,6 +138,7 @@ function angelegt(auftrag) {
           </template>
           <button v-if="angebot.status !== 'Entwurf'" class="btn w-full justify-center" title="Kalkulation, Zeichnung und 3D-Modell in der Workbench ansehen (ohne Änderungen)" @click="bearbeiten"><Calculator :size="16" /> In Workbench ansehen</button>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
+          <button class="btn w-full justify-center" @click="herunterladen(`Angebot ${angebot.id}.pdf`)"><Download :size="16" /> PDF herunterladen</button>
           <button v-if="angebot.status === 'Gesendet' && !beauftragt" class="btn w-full justify-center !text-mute" @click="b.angebotAblehnen(angebot.id)"><XCircle :size="16" /> Als abgelehnt markieren</button>
           <button v-if="angebot.status === 'Entwurf'" class="btn w-full justify-center !text-mute" @click="loeschen"><Trash2 :size="16" /> Entwurf löschen</button>
         </div>

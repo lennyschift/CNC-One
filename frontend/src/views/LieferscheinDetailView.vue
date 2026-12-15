@@ -1,12 +1,12 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowLeft, Printer, PackageCheck, XCircle, PenLine, FileType } from '@lucide/vue';
+import { ArrowLeft, Printer, PackageCheck, XCircle, PenLine, FileType, Download } from '@lucide/vue';
 import { useUi } from '../stores/ui.js';
 import BelegPdf from '../components/BelegPdf.vue';
 import BelegEditor from '../components/BelegEditor.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
-import { belegPdfUrl, pdfDrucken } from '../lib/belegpdf.js';
+import { belegPdfUrl, pdfDrucken, pdfHerunterladen } from '../lib/belegpdf.js';
 import StatusBadge from '../components/StatusBadge.vue';
 import { useLieferung } from '../stores/lieferung.js';
 import { useRechnung } from '../stores/rechnung.js';
@@ -34,6 +34,9 @@ const editor = ref(null);
 function zeigePdf() {
   editor.value?.alleSpeichern();
   ansicht.value = 'pdf';
+}
+async function herunterladen(name) {
+  try { await pdfHerunterladen(pdfUrl.value, name); } catch (e) { ui.toast(e.message, 'warn'); }
 }
 async function drucken() {
   await editor.value?.alleSpeichern();
@@ -68,6 +71,7 @@ async function geliefert() {
         <div class="mt-5 space-y-2">
           <button v-if="ls.status === 'Bereit'" class="btn btn-primary w-full justify-center" @click="geliefert"><PackageCheck :size="16" /> Als geliefert markieren</button>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
+          <button class="btn w-full justify-center" @click="herunterladen(`Lieferschein ${ls.id}.pdf`)"><Download :size="16" /> PDF herunterladen</button>
           <button v-if="ls.status !== 'Storniert'" class="btn w-full justify-center" :class="stornoFrage ? '!border-accent !bg-accent-soft !text-accent' : '!text-mute'" @click="stornieren"><XCircle :size="16" /> {{ stornoFrage ? 'Wirklich stornieren?' : 'Stornieren' }}</button>
         </div>
         <p v-if="ls.status === 'Bereit'" class="mt-3 text-xs text-mute">Hinweise zu den Positionen und allgemeine Angaben schreibst du direkt im Blatt, auch fett, größer oder farbig. Mit „geliefert“ wird der Lieferschein festgeschrieben.</p>

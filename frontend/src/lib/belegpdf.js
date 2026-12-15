@@ -5,7 +5,6 @@ import { textAus } from '../data/api.js';
 export const belegPdfUrl = (doctype, id, stand = '') =>
   `/api/method/cnc_one.api.belegdruck.ansehen?doctype=${encodeURIComponent(doctype)}&id=${encodeURIComponent(id)}&v=${encodeURIComponent(stand)}`;
 
-let rahmen = null;
 let adresse = null;
 
 // Lädt das PDF (ArrayBuffer). Bei einem Fehler steht die Meldung des Servers im Fehler (z. B. „Bitte zuerst einen Kunden wählen.“).
@@ -23,23 +22,35 @@ export async function pdfLaden(url) {
   throw new Error(text || `Der Server hat das PDF nicht erzeugt (Fehler ${r.status}).`);
 }
 
-// Druckt das PDF über einen unsichtbaren Rahmen: der Druckdialog des Browsers zeigt genau das PDF, nicht die App
+// Öffnet das PDF in einem neuen Tab im PDF-Betrachter des Browsers: dort Drucken, Herunterladen oder Weiterleiten.
+// (Früher: Drucken über einen unsichtbaren Rahmen – Chrome lieferte dabei oft leere, weiße Seiten, auch bei „Als PDF speichern“.)
+// Der Tab wird sofort beim Klick geöffnet, sonst blockiert der Browser ihn als Popup; das PDF kommt nach dem Laden hinein.
 export async function pdfDrucken(url) {
-  const blob = new Blob([await pdfLaden(url)], { type: 'application/pdf' });
-  if (adresse) URL.revokeObjectURL(adresse);
-  adresse = URL.createObjectURL(blob);
-  if (!rahmen) {
-    rahmen = document.createElement('iframe');
-    rahmen.setAttribute('aria-hidden', 'true');
-    rahmen.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
-    document.body.appendChild(rahmen);
+  const fenster = window.open('', '_blank');
+  if (fenster) {
+    try { fenster.document.title = 'PDF wird geladen …'; fenster.document.body.textContent = 'PDF wird geladen …'; } catch { /* egal */ }
   }
-  await new Promise((fertig) => {
-    rahmen.onload = () => fertig();
-    rahmen.src = adresse;
-  });
-  // der PDF-Betrachter im Rahmen braucht einen Moment, bis er drucken kann
-  await new Promise((weiter) => setTimeout(weiter, 300));
-  rahmen.contentWindow.focus();
-  rahmen.contentWindow.print();
+  let daten;
+  try {
+    daten = await pdfLaden(url);
+  } catch (e) {
+    fenster?.close();
+    throw e;
+  }
+  if (adresse) setTimeout((alt) => URL.revokeObjectURL(alt), 600_000, adresse);
+  adresse = URL.createObjectURL(new Blob([daten], { type: 'application/pdf' }));
+  if (fenster) fenster.location.href = adresse;
+  else throw new Error('Der Browser hat den neuen Tab blockiert. Bitte Popups für CNC One erlauben oder „PDF herunterladen“ nutzen.');
+}
+
+// Speichert das PDF unter einem sprechenden Namen im Download-Ordner (zum Weiterschicken oder Zeigen)
+export async function pdfHerunterladen(url, name = 'Beleg.pdf') {
+  const daten = await pdfLaden(url);
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([daten], { type: 'application/pdf' }));
+  link.download = name.replace(/[\\/:*?"<>|]+/g, '-');
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
 }
