@@ -391,7 +391,7 @@ export function flaecheGenau(netz, flaechenIndex, bezugsachsen = []) {
   const idx = [...ecken];
   const p = idx.map((i) => punkt(netz.position, i));
   const n = idx.map((i) => einheit(punkt(netz.normal, i)));
-  return kegelErkennen(p, n, a, bezugsachsen) ?? rundungErkennen(p, n, a) ?? a;
+  return kegelErkennen(p, n, a, bezugsachsen) ?? rundungErkennen(p, n, a) ?? rohrRundung(p, n, a) ?? a;
 }
 
 // 3x3-Gleichungssystem (Cramer), null wenn singulär
@@ -490,25 +490,8 @@ function kugelAusgleich(p) {
 // 2. genau mit den Punkten: Kugel bzw. Kreisquerschnitt um diese Mittellinie ausgleichen und die Abweichung prüfen.
 // Liefert radius und aussen (außen gewölbt) oder innen (Hohlkehle).
 export function rundungErkennen(p, n, basis = {}) {
-  if (p.length < 6) return null;
-  const schritt = Math.max(1, Math.ceil(p.length / 600));
-  const werte = [];
-  for (let i = 0; i < p.length; i += schritt) {
-    for (let j = i + schritt; j < p.length; j += schritt) {
-      const dn = sub(n[j], n[i]);
-      const ln = laenge(dn);
-      if (ln < 0.1) continue;
-      const dp = sub(p[j], p[i]);
-      const lp = laenge(dp);
-      if (lp < 1e-9) continue;
-      const cos = dot(dp, dn) / (lp * ln);
-      if (Math.abs(cos) < 0.98) continue;
-      werte.push(cos > 0 ? lp / ln : -lp / ln);
-    }
-  }
-  if (werte.length < 2) return null;
-  werte.sort((a, b) => Math.abs(a) - Math.abs(b));
-  const t = werte[Math.floor(werte.length * 0.05)];
+  const t = radiusGrob(p, n);
+  if (t === null) return null;
   const aussen = t > 0;
   const groesse = Math.max(...[0, 1, 2].map((k) => Math.max(...p.map((q) => q[k])) - Math.min(...p.map((q) => q[k]))));
   const genug = (radien, r) => {
@@ -539,6 +522,98 @@ export function rundungErkennen(p, n, basis = {}) {
   if (!qk || qk.r > 0.6 * groesse + Math.abs(t)) return null;
   if (!genug(quer2d.map(([a, b]) => Math.hypot(a - qk.x, b - qk.y)), qk.r)) return null;
   return { ...basis, art: 'Rundung', radius: qk.r, aussen, achse: w, punkt: c };
+}
+
+// Grober Radius aus den Normalen: Wo sich Lage und Normale in dieselbe Richtung ändern (quer über die Rundung), ist
+// Abstand / Normalenänderung = r. Positiv = außen gewölbt. null, wenn sich die Normalen kaum ändern.
+function radiusGrob(p, n) {
+  if (p.length < 6) return null;
+  const schritt = Math.max(1, Math.ceil(p.length / 600));
+  const werte = [];
+  for (let i = 0; i < p.length; i += schritt) {
+    for (let j = i + schritt; j < p.length; j += schritt) {
+      const dn = sub(n[j], n[i]);
+      const ln = laenge(dn);
+      if (ln < 0.1) continue;
+      const dp = sub(p[j], p[i]);
+      const lp = laenge(dp);
+      if (lp < 1e-9) continue;
+      const cos = dot(dp, dn) / (lp * ln);
+      if (Math.abs(cos) < 0.98) continue;
+      werte.push(cos > 0 ? lp / ln : -lp / ln);
+    }
+  }
+  if (werte.length < 2) return null;
+  werte.sort((a, b) => Math.abs(a) - Math.abs(b));
+  return werte[Math.floor(werte.length * 0.05)];
+}
+
+// Rundung mit festem Radius entlang einer beliebigen Kante (Kante als Kurve, nicht nur Kreis oder Gerade), z. B. an einer
+// gefrästen Außenkontur. Jeder Querschnitt ist ein Kreisbogen mit Radius r. Die Normalen sind ungenau, deshalb nur grob:
+// Mitte ≈ Punkt − r·Normale; Punkte mit nahen Mitten liegen auf einem Querschnitt. Je Querschnitt wird der Kreis genau
+// aus den Punkten ausgeglichen (in der Ebene quer zur Kante); alle Querschnitte müssen denselben Radius ergeben.
+export function rohrRundung(p, n, basis = {}) {
+  const t = radiusGrob(p, n);
+  if (t === null || p.length < 8) return null;
+  const r0 = Math.abs(t);
+  // höchstens 1500 Punkte betrachten
+  const schritt = Math.max(1, Math.ceil(p.length / 1500));
+  const P = []; const C = [];
+  for (let i = 0; i < p.length; i += schritt) { P.push(p[i]); C.push(sub(p[i], mul(n[i], t))); }
+  const anker = Math.min(48, P.length);
+  const radien = [];
+  let versucht = 0;
+  for (let k = 0; k < anker; k++) {
+    const i = Math.floor((k * (P.length - 1)) / Math.max(anker - 1, 1));
+    const nah = [];
+    for (let j = 0; j < P.length; j++) if (laenge(sub(C[j], C[i])) < 0.6 * r0) nah.push(j);
+    if (nah.length < 4) continue;
+    versucht++;
+    // Richtung der Kante: aus den Mitten (liegen entlang der Kante), wenn sie deutlich streuen; sonst ist es ein einzelner
+    // Querschnitt, dessen Punkte in einer Ebene quer zur Kante liegen
+    const hauptachsen = (liste) => {
+      const m = mul(liste.reduce((s, x) => add(s, x), [0, 0, 0]), 1 / liste.length);
+      const cov = [[0, 0, 0], [0, 0, 0], [0, 0, 0]];
+      for (const x of liste) { const d = sub(x, m); for (let r = 0; r < 3; r++) for (let c = 0; c < 3; c++) cov[r][c] += d[r] * d[c]; }
+      return { m, cov };
+    };
+    const { cov: cc } = hauptachsen(nah.map((j) => C[j]));
+    const spur = cc[0][0] + cc[1][1] + cc[2][2];
+    const klein = kleinsterEigenvektor(cc);
+    // größte Streurichtung: Potenzverfahren auf cc
+    let gross = einheit([cc[0][0] + 1e-12, cc[1][0], cc[2][0]]);
+    for (let s = 0; s < 60; s++) gross = einheit([dot(cc[0], gross), dot(cc[1], gross), dot(cc[2], gross)]);
+    const l1 = dot(gross, [dot(cc[0], gross), dot(cc[1], gross), dot(cc[2], gross)]);
+    const l3 = dot(klein, [dot(cc[0], klein), dot(cc[1], klein), dot(cc[2], klein)]);
+    const l2 = Math.max(spur - l1 - l3, 0);
+    let richtung;
+    let auswahl = nah;
+    if (Math.sqrt(l1 / nah.length) > 0.12 * r0 && l1 > 6 * l2) {
+      richtung = gross;
+      auswahl = nah.filter((j) => Math.abs(dot(sub(C[j], C[i]), richtung)) < 0.25 * r0);
+    } else {
+      richtung = kleinsterEigenvektor(hauptachsen(nah.map((j) => P[j])).cov);
+    }
+    if (auswahl.length < 4) continue;
+    const [u, v] = quer(richtung);
+    const pts = auswahl.map((j) => [dot(P[j], u), dot(P[j], v)]);
+    const kr = kreisAusgleich(pts);
+    if (!kr || !Number.isFinite(kr.r)) continue;
+    // der Bogen muss lang genug sein, sonst ist der Kreis unbestimmt
+    const w = pts.map(([x, y]) => Math.atan2(y - kr.y, x - kr.x)).sort((a, b) => a - b);
+    let luecke = 2 * Math.PI - (w[w.length - 1] - w[0]);
+    for (let q = 1; q < w.length; q++) luecke = Math.max(luecke, w[q] - w[q - 1]);
+    if (2 * Math.PI - luecke < 0.25) continue;
+    const abw = Math.max(...pts.map(([x, y]) => Math.abs(Math.hypot(x - kr.x, y - kr.y) - kr.r)));
+    if (abw > Math.max(0.01 * kr.r, 2e-3)) continue;
+    radien.push(kr.r);
+  }
+  if (radien.length < 5 || radien.length < 0.6 * versucht) return null;
+  radien.sort((a, b) => a - b);
+  const r = radien[Math.floor(radien.length / 2)];
+  if (radien.filter((x) => Math.abs(x - r) <= 0.02 * r + 1e-4).length < 0.8 * radien.length) return null;
+  if (r < 0.6 * r0 || r > 1.6 * r0) return null;
+  return { ...basis, art: 'Rundung', radius: r, aussen: t > 0, entlangKante: true };
 }
 
 // ---- Drehflächen um eine bekannte Achse (Rundung, Fase, Durchmesser am Drehteil)
@@ -637,4 +712,113 @@ export function normalenAusDrehachsen(netze, achsen = drehachsen(netze)) {
     });
   }
   return anzahl;
+}
+
+// ---- Geteilte Flächen zusammenfassen
+// Viele CAD-Programme speichern einen ganzen Zylinder (auch Rundung, Fase, Kegel am Drehteil) als zwei Halbschalen oder mit
+// einer Naht. In Fusion ist das eine Fläche; hier sonst zwei: Strich längs über den Durchmesser, beim Anklicken nur die
+// halbe Fläche und eine Halbschale gilt als „Rundung“. Benachbarte Flächen auf derselben Zylinder- oder Drehfläche werden
+// deshalb zu einer CAD-Fläche (die Dreiecke liegen danach je Fläche hintereinander, netz.flaechen neu).
+// Liefert die Zahl der eingesparten Flächen.
+export function geteilteFlaechenZusammenfassen(netze, achsen = drehachsen(netze)) {
+  let gespart = 0;
+  for (const n of netze) {
+    const anzahlF = n.flaechen?.length ?? 0;
+    if (anzahlF < 2) continue;
+    const paare = nachbarFlaechen(n);
+    if (!paare.length) continue;
+    const art = new Array(anzahlF).fill(undefined);
+    const beschreibung = (fi) => {
+      if (art[fi] === undefined) art[fi] = flaechenForm(n, fi, achsen);
+      return art[fi];
+    };
+    const eltern = Array.from({ length: anzahlF }, (_, i) => i);
+    const wurzel = (i) => { while (eltern[i] !== i) { eltern[i] = eltern[eltern[i]]; i = eltern[i]; } return i; };
+    for (const [a, b] of paare) {
+      if (wurzel(a) === wurzel(b)) continue;
+      if (gleicheForm(beschreibung(a), beschreibung(b))) { eltern[Math.max(wurzel(a), wurzel(b))] = Math.min(wurzel(a), wurzel(b)); gespart++; }
+    }
+    if (!eltern.some((x, i) => wurzel(i) !== i)) continue;
+    // Dreiecke je Gruppe hintereinander legen (Reihenfolge der ersten Fläche bleibt)
+    const glieder = new Map();
+    for (let fi = 0; fi < anzahlF; fi++) { const w = wurzel(fi); if (!glieder.has(w)) glieder.set(w, []); glieder.get(w).push(fi); }
+    const neuIndex = new Uint32Array(n.index.length);
+    const neuFlaechen = [];
+    const belegt = new Uint8Array(n.index.length / 3);
+    let pos = 0;
+    for (const liste of glieder.values()) {
+      const start = pos;
+      for (const fi of liste) {
+        const [a, b] = n.flaechen[fi];
+        for (let t = a; t <= b; t++) { neuIndex.set(n.index.subarray(3 * t, 3 * t + 3), 3 * pos); belegt[t] = 1; pos++; }
+      }
+      if (pos > start) neuFlaechen.push([start, pos - 1]);
+    }
+    for (let t = 0; t < belegt.length; t++) if (!belegt[t]) { neuIndex.set(n.index.subarray(3 * t, 3 * t + 3), 3 * pos); pos++; }
+    n.index = neuIndex;
+    n.flaechen = neuFlaechen;
+  }
+  return gespart;
+}
+
+// Paare benachbarter CAD-Flächen (gemeinsame Kante; jede Fläche hat eigene Eckpunkte, deshalb über die Lage zusammenführen)
+function nachbarFlaechen(n) {
+  const flaecheVon = new Int32Array(n.index.length / 3).fill(-1);
+  n.flaechen.forEach(([a, b], fi) => { for (let t = a; t <= b; t++) flaecheVon[t] = fi; });
+  const min = [Infinity, Infinity, Infinity]; const max = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < n.position.length; i += 3) for (let k = 0; k < 3; k++) { min[k] = Math.min(min[k], n.position[i + k]); max[k] = Math.max(max[k], n.position[i + k]); }
+  const q = Math.max(laenge(sub(max, min)) * 2e-5, 5e-4);
+  const ids = new Map();
+  const vid = new Int32Array(n.position.length / 3);
+  for (let i = 0; i < vid.length; i++) {
+    const s = `${Math.round(n.position[3 * i] / q)},${Math.round(n.position[3 * i + 1] / q)},${Math.round(n.position[3 * i + 2] / q)}`;
+    let id = ids.get(s);
+    if (id === undefined) { id = ids.size; ids.set(s, id); }
+    vid[i] = id;
+  }
+  const kanten = new Map();
+  const paare = new Set();
+  for (let t = 0; t < flaecheVon.length; t++) {
+    const f = flaecheVon[t];
+    if (f < 0) continue;
+    for (let e = 0; e < 3; e++) {
+      const a = vid[n.index[3 * t + e]]; const b = vid[n.index[3 * t + ((e + 1) % 3)]];
+      if (a === b) continue;
+      const s = a < b ? a * 4294967296 + b : b * 4294967296 + a;
+      const g = kanten.get(s);
+      if (g === undefined) kanten.set(s, f);
+      else if (g !== f) paare.add(g < f ? `${g}|${f}` : `${f}|${g}`);
+    }
+  }
+  return [...paare].map((s) => s.split('|').map(Number));
+}
+
+// Form einer Fläche zum Vergleichen: Zylinder (Achse, Radius) oder Drehfläche um eine bekannte Achse (Profil); sonst null
+function flaechenForm(n, fi, achsen) {
+  const a = flaecheAnalysieren(n, fi);
+  if (a.art === 'Ebene') return null;
+  if (a.art === 'Zylinder') return { art: 'Zylinder', achse: a.achse, punkt: a.mitte, radius: a.radius };
+  if (!achsen.length) return null;
+  const d = drehflaeche(n, fi, achsen);
+  if (!d) return null;
+  return { art: d.profil, achse: d.achse, punkt: d.punkt, zc: d.zc, rc: d.rc, dz: d.dz, dr: d.dr, radius: d.radius };
+}
+
+function gleicheForm(a, b) {
+  if (!a || !b) return false;
+  const parallel = Math.abs(dot(a.achse, b.achse)) > 0.9995;
+  if (!parallel) return false;
+  const groesse = Math.max(a.radius ?? 0, b.radius ?? 0, a.rc ?? 0, b.rc ?? 0, 1);
+  const tol = Math.max(3e-3, 1e-3 * groesse);
+  if (a.art === 'Zylinder' && b.art === 'Zylinder') return Math.abs(a.radius - b.radius) <= tol && achsAbstand(b.punkt, a.punkt, a.achse) <= tol;
+  // Drehflächen: gleiche Achse, im Profil (z entlang der Achse, r Abstand) dieselbe Linie bzw. derselbe Kreis
+  if (a.art !== b.art || achsAbstand(b.punkt, a.punkt, a.achse) > tol) return false;
+  const zVersatz = dot(sub(b.punkt, a.punkt), a.achse);
+  const bzc = b.zc * Math.sign(dot(a.achse, b.achse)) + zVersatz;
+  if (a.art === 'kreis') return Math.abs(a.radius - b.radius) <= tol && Math.abs(a.zc - bzc) <= tol && Math.abs(a.rc - b.rc) <= tol;
+  // Linie: Richtungen parallel und der Punkt von b liegt auf der Linie von a
+  const s = Math.sign(dot(a.achse, b.achse));
+  const bdz = b.dz * s;
+  if (Math.abs(a.dz * b.dr - a.dr * bdz) > 1e-3) return false;
+  return Math.abs(-(bzc - a.zc) * a.dr + (b.rc - a.rc) * a.dz) <= tol;
 }

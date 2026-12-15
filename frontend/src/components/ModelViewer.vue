@@ -44,7 +44,13 @@ const werkzeug = ref('flaeche'); // 'flaeche' (anklicken zeigt Maß) | 'messen' 
 const flaechenInfo = ref(null); // Analyse der angeklickten Fläche
 const kantenInfo = ref(null); // angeklickte CAD-Kante (Gerade, Kreis, Bogen, Kurve)
 const messung = ref([]); // bis zu zwei Fangpunkte { punkt, art, kante?, analyse?, normale?, achse? }
-const rohteilAn = ref(!props.nurAnsehen); // in der Workbench gleich an, ausblenden per Knopf
+// Rohteil im Modell zeigen: in der Workbench zuerst an; ein- und ausschalten per Knopf, die Wahl bleibt gemerkt
+const ROH_AN = 'cnc_one_rohteil_an';
+const rohteilAn = ref(!props.nurAnsehen && (() => { try { return localStorage.getItem(ROH_AN) !== '0'; } catch { return true; } })());
+function rohteilUmschalten() {
+  rohteilAn.value = !rohteilAn.value;
+  if (!props.nurAnsehen) { try { localStorage.setItem(ROH_AN, rohteilAn.value ? '1' : '0'); } catch { /* privat */ } }
+}
 const rohteilWahl = ref(''); // '' = Vorschlag | 'Quader' | 'X' | 'Y' | 'Z' | 'Drehen'
 const richtungenAn = ref(true); // Richtungspfeile am Rohteil
 // Drehfrästeil: erkannte Hauptdrehachse oder eine per Klick auf einen Durchmesser gewählte Referenzachse
@@ -1062,7 +1068,7 @@ const cm3 = (v) => `${zahl(v / 1000, 1)} cm³`;
               <span class="mx-0.5 w-px self-stretch bg-line" />
               <button class="knopf" :class="werkzeug === 'flaeche' ? 'aktiv' : ''" title="Anklicken zeigt das Maß: Kante (Länge, Radius, Durchmesser) oder Fläche (Bohrung, Welle, Rundung, Ebene)" @click="werkzeug = 'flaeche'"><MousePointerClick :size="15" /></button>
               <button class="knopf" :class="werkzeug === 'messen' ? 'aktiv' : ''" title="Abstand messen: fängt Endpunkte, Kantenmitten, Kreis- und Bohrungsmitten und Flächen" @click="werkzeug = 'messen'"><Ruler :size="15" /></button>
-              <button class="knopf" :class="rohteilAn ? 'aktiv' : ''" title="Rohteil: Quader oder Rundmaterial mit Aufmaß und Gewicht" @click="rohteilAn = !rohteilAn"><Box :size="15" /></button>
+              <button class="knopf" :class="rohteilAn ? 'aktiv' : ''" :title="rohteilAn ? 'Rohteil ausblenden (Modell ohne Rohteil, Drehachse und Maße)' : 'Rohteil einblenden: Quader oder Rundmaterial mit Aufmaß und Gewicht'" @click="rohteilUmschalten"><span class="flex items-center gap-1"><Box :size="15" /><span class="text-[11px]">Rohteil</span></span></button>
               <button class="knopf" :class="schnitt.an ? 'aktiv' : ''" title="Schnitt: Modell entlang einer Achse aufschneiden" @click="schnitt.an = !schnitt.an"><Scissors :size="15" /></button>
               <button class="knopf" :class="konturAn ? 'aktiv' : ''" :disabled="!konturAchse" :title="konturAchse ? 'Drehkontur wie im CAM: Achse waagerecht, Halbschnitt, Kontur mit Eckpunkten und Hinterschnitten' : 'Drehkontur: keine Drehachse erkannt (Durchmesser anklicken, dann Als Drehachse verwenden)'" @click="konturAn = !konturAn"><Disc :size="15" /></button>
               <button class="knopf" :class="roentgen ? 'aktiv' : ''" title="Röntgen: Außenhaut durchsichtig, Bohrungen und Innenkonturen sichtbar" @click="roentgen = !roentgen"><ScanEye :size="15" /></button>

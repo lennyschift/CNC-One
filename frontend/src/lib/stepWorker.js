@@ -2,7 +2,7 @@
 // Läuft im Hintergrund, damit die Oberfläche beim Lesen großer Modelle nicht stockt. Das WASM-Modul wird einmal geladen.
 import occtimportjs from 'occt-import-js';
 import wasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
-import { normalenAusDrehachsen } from './messen.js';
+import { normalenAusDrehachsen, geteilteFlaechenZusammenfassen, drehachsen } from './messen.js';
 
 let occt = null;
 
@@ -21,7 +21,10 @@ self.onmessage = async (e) => {
       flaechen: (m.brep_faces ?? []).map((f) => [f.first, f.last]), // CAD-Flächen als Bereiche von Dreiecken
     }));
     // exakte Normalen an Drehflächen (kleine Rundungen sind im Netz sonst streifig und nicht messbar)
-    try { normalenAusDrehachsen(netze); } catch { /* Darstellung geht auch mit den Netznormalen */ }
+    let achsen = [];
+    try { achsen = drehachsen(netze); normalenAusDrehachsen(netze, achsen); } catch { /* Darstellung geht auch mit den Netznormalen */ }
+    // als Halbschalen gespeicherte Zylinder, Rundungen und Fasen wieder zu einer Fläche (wie in Fusion)
+    try { geteilteFlaechenZusammenfassen(netze, achsen); } catch { /* dann bleiben die Flächen geteilt */ }
     const transfer = netze.flatMap((n) => [n.position.buffer, n.index.buffer, ...(n.normal ? [n.normal.buffer] : [])]);
     self.postMessage({ id, netze }, transfer);
   } catch (err) {
