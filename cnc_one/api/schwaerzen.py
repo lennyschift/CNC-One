@@ -37,7 +37,7 @@ STANDARD_REGELN = {
 	"version": 1, "name": STANDARD, "directKeywords": [], "headerKeywords": STANDARD_KOPF,
 	"changeTableKeywords": ["Geaendert", "Geändert", "Changed", "Genehmigt", "Appr."],
 	"labelRightKeywords": ["Gez.", "Gezeichnet", "Gepr.", "Geprüft", "Freigegeben", "Erstellt", "Bearb.", "Drawn by", "Checked by", "Approved by"],
-	"columnAboveKeywords": [], "cellKeywords": STANDARD_ZELLE, "cellDirections": {}, "ausgabeFarbe": "weiss",
+	"columnAboveKeywords": [], "cellKeywords": STANDARD_ZELLE, "cellDirections": {}, "ausgabeFarbe": "weiss", "ausgabeArt": "sw",
 	"detectEmail": True, "detectPhone": False, "logoThreshold": 0.45, "logos": [], "logoOptions": {},
 }
 
@@ -62,6 +62,7 @@ def regeln_bereinigen(r):
 	richtungen = r.get("cellDirections") if isinstance(r.get("cellDirections"), dict) else {}
 	out["cellDirections"] = {str(k).lower().strip()[:80]: v for k, v in list(richtungen.items())[:200] if str(k).strip() and v in RICHTUNGEN}
 	out["ausgabeFarbe"] = "schwarz" if r.get("ausgabeFarbe") == "schwarz" else "weiss"
+	out["ausgabeArt"] = r.get("ausgabeArt") if r.get("ausgabeArt") in ("grau", "farbe") else "sw"
 	out["detectEmail"] = bool(r.get("detectEmail", True))
 	out["detectPhone"] = bool(r.get("detectPhone", False))
 	try:

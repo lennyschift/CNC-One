@@ -106,7 +106,7 @@ export function vorschlaege(d: SeitenDaten, bereich: NormRect, mitKunde: boolean
 
 const LEER: RuleSet = {
   version: 1, name: "Probe", directKeywords: [], headerKeywords: [], changeTableKeywords: [], labelRightKeywords: [], columnAboveKeywords: [],
-  cellKeywords: [], cellDirections: {}, ausgabeFarbe: "weiss", detectEmail: false, detectPhone: false, logoThreshold: 0.45, logos: [],
+  cellKeywords: [], cellDirections: {}, ausgabeFarbe: "weiss", ausgabeArt: "sw", detectEmail: false, detectPhone: false, logoThreshold: 0.45, logos: [],
   logoOptions: {}, disabledFolderLogos: [],
 };
 

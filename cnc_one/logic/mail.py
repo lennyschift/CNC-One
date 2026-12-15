@@ -596,6 +596,16 @@ def ordner_liste(m):
 	return [o for o in out if "\\noselect" not in o["flags"] and "\\nonexistent" not in o["flags"]]
 
 
+def ordner_anzahl(m, name):
+	"""Anzahl der Mails in einem Ordner (IMAP STATUS), None wenn der Server sie nicht liefert."""
+	try:
+		typ, daten = m.status(ordnername(name), "(MESSAGES)")
+		t = re.search(rb"MESSAGES\s+(\d+)", (daten or [b""])[0] or b"") if typ == "OK" else None
+		return int(t.group(1)) if t else None
+	except Exception:
+		return None
+
+
 def gesendet_erkennen(liste):
 	"""Gesendet-Ordner: den der Server als \\Sent markiert, sonst einen mit üblichem Namen (auch als Unterordner, INBOX.Sent)."""
 	for o in liste or []:

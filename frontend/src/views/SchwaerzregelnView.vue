@@ -116,6 +116,14 @@ const titel = computed(() => (f.value?.id ? f.value.bezeichnung : 'Neuer Regelsa
             <label v-if="f.standard" class="block pt-2 text-xs"><span class="label block">Übermalen in der Ausgabe</span>
               <select v-model="f.regeln.ausgabeFarbe" class="field !w-auto !py-1 text-xs"><option value="weiss">weiß (man sieht nicht, wo etwas entfernt wurde)</option><option value="schwarz">schwarz (sichtbar geschwärzt)</option></select>
             </label>
+            <label v-if="f.standard" class="block pt-2 text-xs"><span class="label block">Speichern als</span>
+              <select v-model="f.regeln.ausgabeArt" class="field !w-auto !py-1 text-xs">
+                <option value="sw">Schwarz-Weiß (kleinste Datei, etwa 100–200 KB je Seite)</option>
+                <option value="grau">Graustufen (weichere Kanten, etwa 5-mal größer)</option>
+                <option value="farbe">Farbe, wo die Zeichnung farbig ist (am größten)</option>
+              </select>
+              <span class="mt-1 block text-[11px] text-mute">Gilt für neu geschwärzte Zeichnungen. Bei Schwarz-Weiß werden sehr helle Töne (z. B. Gelb) weiß, alles andere schwarz.</span>
+            </label>
           </div>
         </div>
 

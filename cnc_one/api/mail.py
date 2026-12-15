@@ -621,6 +621,8 @@ def ordner_abrufen():
 	m = mail.imap_verbinden(s)
 	try:
 		liste = mail.ordner_liste(m)
+		# Anzahl Mails je Ordner: so sieht man, welcher Ordner der ist, den Outlook als „Gesendete Elemente“ zeigt
+		anzahl = {o["name"]: mail.ordner_anzahl(m, o["name"]) for o in liste[:200]}
 	finally:
 		try:
 			m.logout()
@@ -628,7 +630,7 @@ def ordner_abrufen():
 			pass
 	gesendet = mail.gesendet_erkennen(liste)
 	return {
-		"ordner": [{"name": o["name"], "gesendet": o["name"] == gesendet} for o in sorted(liste, key=lambda o: o["name"].lower())],
+		"ordner": [{"name": o["name"], "gesendet": o["name"] == gesendet, "anzahl": anzahl.get(o["name"])} for o in sorted(liste, key=lambda o: o["name"].lower())],
 		"gesendet": gesendet,
 	}
 

@@ -9,7 +9,7 @@ import RechnungspostfachKarte from '../components/RechnungspostfachKarte.vue';
 import { call } from '../data/api.js';
 import { benutzer } from '../data/repo.js';
 import { useUi } from '../stores/ui.js';
-import { useMail } from '../stores/mail.js';
+import { useMail } from '../stores/mail.js';
 import DatumFeld from '../components/DatumFeld.vue';
 
 const ui = useUi();
@@ -179,6 +179,17 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <div class="flex flex-wrap items-center gap-2">
             <button type="button" class="btn !py-1 text-xs" :disabled="ordnerLaedt" @click="ordnerHolen()"><FolderSearch :size="14" :class="ordnerLaedt ? 'animate-pulse' : ''" /> Ordner aus dem Postfach holen</button>
             <span v-if="ordner" class="text-[11px] text-mute">{{ ordner.ordner.length }} Ordner gefunden, in beiden Feldern zur Auswahl.</span>
+          </div>
+          <!-- Welcher Ordner ist Outlooks „Gesendete Elemente“? Der mit deinen gesendeten Mails (Anzahl) – den hier anklicken -->
+          <div v-if="ordner?.ordner.length" class="rounded-xl border border-line p-2 text-xs">
+            <div class="mb-1 text-[11px] text-mute">Ordner im Postfach mit Anzahl Mails. Outlook zeigt einen Ordner unter eigenem Namen (z. B. „Sent Items“ als „Gesendete Elemente“), es kann aber auch ein anderer sein: nimm den, in dem deine aus Outlook gesendeten Mails liegen.</div>
+            <div class="flex flex-wrap gap-1.5">
+              <button v-for="o in ordner.ordner" :key="o.name" type="button" class="rounded-full border px-2.5 py-0.5 transition"
+                :class="o.name === (e.gesendetOrdner || '').trim() ? 'border-accent bg-accent-soft text-accent' : 'border-line hover:border-accent/50'"
+                :title="`Als Ordner für Gesendetes nehmen${o.gesendet ? ' (vom Server als Gesendet markiert)' : ''}`" @click="e.gesendetOrdner = o.name">
+                {{ o.name }}<span v-if="o.anzahl != null" class="ml-1 tnum text-mute">{{ o.anzahl }}</span><span v-if="o.gesendet" class="ml-1 text-[10px] text-mute">· Server: Gesendet</span>
+              </button>
+            </div>
           </div>
           <datalist id="mail-ordner"><option v-for="o in ordner?.ordner ?? []" :key="o.name" :value="o.name">{{ o.gesendet ? 'Gesendet (laut Server)' : '' }}</option></datalist>
         </div>

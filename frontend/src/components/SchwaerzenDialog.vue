@@ -28,6 +28,7 @@ let k = null;
 let original = null;
 let originalSha = '';
 const ausgabeFarbe = ref('weiss');
+const ausgabeArt = ref('sw');
 let ergebnis = null;
 const seiten = ref([]); // [{ nr, w, h }] (pt) des Originals
 const ergSeiten = ref([]);
@@ -79,7 +80,7 @@ async function vorschauZeichnen() {
     if (!c || !original || lauf !== vorschauLauf) return;
     const scale = k.vorschauMassstab(sz.w, sz.h);
     const anzeigeBreite = Math.min(seitenBreite.value * (window.devicePixelRatio || 1), 10000);
-    await k.vorschauMalen(original, sz.nr, bereiche.value.filter((b) => b.page === sz.nr), { farbe: ausgabeFarbe.value, scale, anzeigeBreite }, c);
+    await k.vorschauMalen(original, sz.nr, bereiche.value.filter((b) => b.page === sz.nr), { farbe: ausgabeFarbe.value, art: ausgabeArt.value, scale, anzeigeBreite }, c);
   }
 }
 // kleine Pause: beim Ziehen eines Rahmens nicht bei jedem Schritt neu malen
@@ -175,7 +176,7 @@ onMounted(async () => {
     const geladen = await k.pdfLaden(props.eintrag.url);
     original = geladen.doc;
     originalSha = geladen.sha;
-    sw.regelnFuer(props.eintrag.kunde).then((a) => { ausgabeFarbe.value = k.regelnMitKunde(a).ausgabeFarbe || 'weiss'; }).catch(() => {});
+    sw.regelnFuer(props.eintrag.kunde).then((a) => { const r = k.regelnMitKunde(a); ausgabeFarbe.value = r.ausgabeFarbe || 'weiss'; ausgabeArt.value = r.ausgabeArt || 'sw'; }).catch(() => {});
     seiten.value = await seitenListe(original);
     if (s.value?.bereiche?.length || s.value) {
       bereiche.value = (s.value?.bereiche ?? []).map((b) => ({ ...b, id: k.neueId() }));

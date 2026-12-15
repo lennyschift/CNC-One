@@ -1,5 +1,5 @@
 import type { PxRect } from "./geometry";
-import type { FillColor } from "./types";
+import type { FillColor, Speicherart } from "./types";
 
 /** Anything we can read RGBA pixel rows from (a canvas in the browser, a buffer in tests). */
 export interface RasterSource {
@@ -23,8 +23,11 @@ export interface EncodedRaster {
    * "gray" if every pixel has R = G = B (a black-and-white drawing): stored with ONE channel, which is lossless and a third
    * of the data. Otherwise "rgb".
    */
-  colorSpace: "gray" | "rgb";
-  /** zlib stream of the rows with PNG "Up" predictor (PDF FlateDecode, Predictor 15, Colors 1 or 3). */
+  colorSpace: "gray" | "rgb" | "bw";
+  /**
+   * zlib stream of the rows with PNG "Up" predictor (PDF FlateDecode, Predictor 15, Colors 1 or 3).
+   * "bw": 1 bit per pixel (DeviceGray, 0 = schwarz, 1 = weiß), 8 Pixel je Byte, jede Zeile auf volle Bytes aufgefüllt.
+   */
   deflated: Uint8Array;
   ink: InkMap;
   /** Pixels inside a redaction rect that were NOT exactly the fill colour (must be 0). */
@@ -34,6 +37,14 @@ export interface EncodedRaster {
 /** Luminance below this counts as visible ink for the text-layer visibility test. */
 const INK_LUMINANCE_MAX = 190;
 const TARGET_BAND_BYTES = 2_000_000;
+/**
+ * CNC One, Speicherart „sw“: Helligkeit unter diesem Wert wird schwarz. Bewusst hell (über INK_LUMINANCE_MAX), damit
+ * blasse Linien, Kantenglättung und farbige Striche (rot, blau, grün) schwarz bleiben und alles, was als „sichtbare
+ * Tinte“ zählt, auch wirklich schwarz im Bild steht. Sehr helle Töne (Gelb, Hintergrund-Raster) werden weiß.
+ */
+export const SW_SCHWELLE = 200;
+/** Helligkeit wie im Rest der Kette (ITU-R BT.601). */
+export const helligkeit = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
 
 /** True if every pixel (composited over white) has R, G and B within 1 level of each other. */
 function isGrayscale(src: RasterSource, bandRows: number): boolean {
@@ -70,6 +81,8 @@ export async function encodeRaster(
   fill: FillColor,
   /** Pixels inside these rectangles (re-drawn table lines) are exempt from the "must equal the fill colour" check. */
   ignoreRects: readonly PxRect[] = [],
+  /** CNC One: „sw“ = 1 Bit schwarz/weiß (klein), „grau“ = 8 Bit Graustufen, „farbe“ = Farbe nur wo nötig (sonst grau). */
+  art: Speicherart = "farbe",
 ): Promise<EncodedRaster> {
   const { width, height } = src;
   const bandRows = Math.max(1, Math.min(256, Math.floor(TARGET_BAND_BYTES / (width * 4))));
@@ -80,9 +93,12 @@ export async function encodeRaster(
   const writer = cs.writable.getWriter();
   const compressed = new Response(cs.readable).arrayBuffer();
 
-  const gray = isGrayscale(src, bandRows);
+  const bw = art === "sw";
+  const gray = !bw && (art === "grau" || isGrayscale(src, bandRows));
   const channels = gray ? 1 : 3;
-  const rowBytes = width * channels;
+  const rowBytes = bw ? Math.ceil(width / 8) : width * channels;
+  // erwartetes Bit in geschwärzten Flächen (Füllfarbe weiß → 1, schwarz → 0)
+  const fillBit = helligkeit(fill.r, fill.g, fill.b) < SW_SCHWELLE ? 0 : 1;
   let prevRow = new Uint8Array(rowBytes); // "row above" for the Up predictor; zeros for row 0
   const cur = new Uint8Array(rowBytes);
 
@@ -106,15 +122,21 @@ export async function encodeRaster(
             g = Math.round((g * a + 255 * (255 - a)) / 255);
             b = Math.round((b * a + 255 * (255 - a)) / 255);
           }
-          if (gray) {
-            cur[x] = g;
+          const lum = helligkeit(r, g, b);
+          if (bw) {
+            const bit = 7 - (x & 7);
+            const i = x >> 3;
+            cur[i] = lum < SW_SCHWELLE ? cur[i]! & ~(1 << bit) : cur[i]! | (1 << bit);
+          } else if (gray) {
+            // bei „grau“ auch farbige Seiten: Helligkeit statt Grün-Kanal
+            cur[x] = art === "grau" ? Math.round(lum) : g;
           } else {
             const i = x * 3;
             cur[i] = r;
             cur[i + 1] = g;
             cur[i + 2] = b;
           }
-          if (0.299 * r + 0.587 * g + 0.114 * b < INK_LUMINANCE_MAX) ink[y * width + x] = 1;
+          if (lum < INK_LUMINANCE_MAX) ink[y * width + x] = 1;
         }
 
         out[o++] = 2; // PNG filter type "Up"
@@ -125,8 +147,10 @@ export async function encodeRaster(
           if (y < rect.y0 || y >= rect.y1) continue;
           for (let x = rect.x0; x < rect.x1; x++) {
             if (ignoreRects.some((g) => x >= g.x0 && x < g.x1 && y >= g.y0 && y < g.y1)) continue;
-            if (gray) {
-              if (cur[x] !== fill.g) mismatch++;
+            if (bw) {
+              if (((cur[x >> 3]! >> (7 - (x & 7))) & 1) !== fillBit) mismatch++;
+            } else if (gray) {
+              if (cur[x] !== (art === "grau" ? Math.round(helligkeit(fill.r, fill.g, fill.b)) : fill.g)) mismatch++;
             } else {
               const i = x * 3;
               if (cur[i] !== fill.r || cur[i + 1] !== fill.g || cur[i + 2] !== fill.b) mismatch++;
@@ -146,7 +170,7 @@ export async function encodeRaster(
   return {
     width,
     height,
-    colorSpace: gray ? "gray" : "rgb",
+    colorSpace: bw ? "bw" : gray ? "gray" : "rgb",
     deflated: new Uint8Array(await compressed),
     ink: { width, height, data: ink },
     rectMismatchPixels: mismatch,

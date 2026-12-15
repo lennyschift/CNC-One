@@ -86,19 +86,21 @@ export class RedactedPdfBuilder {
     const { doc } = this;
     const context = doc.context;
 
+    // CNC One: Schwarz-Weiß-Seiten mit 1 Bit je Pixel (ein Zehntel der Dateigröße), sonst 8 Bit
+    const bits = p.raster.colorSpace === "bw" ? 1 : 8;
     const imageStream = PDFRawStream.of(
       context.obj({
         Type: PDFName.of("XObject"),
         Subtype: PDFName.of("Image"),
         Width: PDFNumber.of(p.raster.width),
         Height: PDFNumber.of(p.raster.height),
-        ColorSpace: PDFName.of(p.raster.colorSpace === "gray" ? "DeviceGray" : "DeviceRGB"),
-        BitsPerComponent: PDFNumber.of(8),
+        ColorSpace: PDFName.of(p.raster.colorSpace === "rgb" ? "DeviceRGB" : "DeviceGray"),
+        BitsPerComponent: PDFNumber.of(bits),
         Filter: PDFName.of("FlateDecode"),
         DecodeParms: {
           Predictor: PDFNumber.of(15),
-          Colors: PDFNumber.of(p.raster.colorSpace === "gray" ? 1 : 3),
-          BitsPerComponent: PDFNumber.of(8),
+          Colors: PDFNumber.of(p.raster.colorSpace === "rgb" ? 3 : 1),
+          BitsPerComponent: PDFNumber.of(bits),
           Columns: PDFNumber.of(p.raster.width),
         },
         Length: PDFNumber.of(p.raster.deflated.length),

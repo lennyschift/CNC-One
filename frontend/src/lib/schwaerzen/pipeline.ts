@@ -4,7 +4,7 @@ import { paintAreas } from "./paintAreas";
 import { normToPixelRect, normToPt, overlapsWithMargin, planRenderScale, pxToPtRect } from "./geometry";
 import { sha256Hex } from "./hash";
 import { RedactedPdfBuilder } from "./pdfAssemble";
-import { encodeRaster } from "./rasterEncode";
+import { encodeRaster, helligkeit, SW_SCHWELLE } from "./rasterEncode";
 import type { PageRenderer } from "./renderer";
 import { deriveTerms, normalizeForMatch } from "./sensitive";
 import { toPageTextItems, type PageTextItem } from "./textItems";
@@ -16,6 +16,8 @@ import {
   type CheckResult,
   type DropCounts,
   type ExportSettings,
+  type FillColor,
+  type Speicherart,
   type NormRect,
   type RedactionReport,
   type RedactionRect,
@@ -49,6 +51,14 @@ export interface RunResult {
   report: RedactionReport;
   /** Normalized terms derived from text under the rects (needed for the file-name check in the UI). */
   derivedTerms: string[];
+}
+
+/** CNC One: die Füllfarbe, wie sie nach der Speicherart im Bild steht (S/W: schwarz oder weiß, Graustufen: Helligkeit). */
+function gespeicherteFuellfarbe(fill: FillColor, art: Speicherart): FillColor {
+  if (art === "farbe") return fill;
+  const l = helligkeit(fill.r, fill.g, fill.b);
+  const v = art === "sw" ? (l < SW_SCHWELLE ? 0 : 255) : Math.round(l);
+  return { r: v, g: v, b: v };
 }
 
 function throwIfAborted(signal?: AbortSignal): void {
@@ -155,7 +165,7 @@ export async function runRedaction(opts: RunOptions): Promise<RunResult> {
         );
       }
 
-      const raster = await encodeRaster(rendered, painted, fill, keptLines.map((l) => l.rect));
+      const raster = await encodeRaster(rendered, painted, fill, keptLines.map((l) => l.rect), settings.speicherart ?? "farbe");
       rasterMismatch += raster.rectMismatchPixels;
 
       let textItems: PageTextItem[] = [];
@@ -218,7 +228,7 @@ export async function runRedaction(opts: RunOptions): Promise<RunResult> {
   try {
     checks.push(...verifyExtractedText(await extractAllText(outDoc), allTerms, settings.mode));
     if (validRects.length > 0) {
-      checks.push(await verifyRectPixels(outDoc, paintedNorm, fill, renderer, keepNormByPage));
+      checks.push(await verifyRectPixels(outDoc, paintedNorm, gespeicherteFuellfarbe(fill, settings.speicherart ?? "farbe"), renderer, keepNormByPage));
     }
   } finally {
     await outDoc.loadingTask.destroy();

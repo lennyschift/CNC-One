@@ -127,6 +127,9 @@ class TestSchwaerzen(IntegrationTestCase):
 		self.assertIn("Gez.", std["cellKeywords"])
 		self.assertIn("Abt.", std["headerKeywords"])
 		self.assertEqual(std["ausgabeFarbe"], "weiss")
+		self.assertEqual(std["ausgabeArt"], "sw")  # Schwarz-Weiß: kleine Dateien
+		self.assertEqual(schwaerzen.regeln_bereinigen({"ausgabeArt": "farbe"})["ausgabeArt"], "farbe")
+		self.assertEqual(schwaerzen.regeln_bereinigen({"ausgabeArt": "bunt"})["ausgabeArt"], "sw")
 
 	def test_wiederholteil(self):
 		from cnc_one.api.historie import wiederholung

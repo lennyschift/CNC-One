@@ -15,6 +15,7 @@ import { verkleinerungsStufen } from './verkleinern';
 import { wrapCanvas, mindestStrich, strichPx } from './browserRenderer';
 import { normToPixelRect, planRenderScale } from './geometry';
 import { paintAreas } from './paintAreas';
+import { SW_SCHWELLE, helligkeit } from './rasterEncode';
 import { parseHexColor } from './types';
 
 export { vorschlaege, regelProbe } from './anlernen';
@@ -59,11 +60,11 @@ export async function erkennen(doc, regeln, signal) {
 }
 
 // Schwärzen und prüfen: neue PDF nur aus Bildern + Prüfprotokoll (ohne Inhalte)
-export async function schwaerzen({ doc, bereiche, begriffe, farbe = 'weiss', signal, onProgress }) {
+export async function schwaerzen({ doc, bereiche, begriffe, farbe = 'weiss', art = 'sw', signal, onProgress }) {
   const r = await runRedaction({
     doc,
     rects: bereiche,
-    settings: { ...DEFAULT_EXPORT_SETTINGS, fillHex: farbe === 'schwarz' ? '#000000' : '#ffffff' },
+    settings: { ...DEFAULT_EXPORT_SETTINGS, fillHex: farbe === 'schwarz' ? '#000000' : '#ffffff', speicherart: art },
     manualTerms: begriffe,
     renderer: browserRenderer,
     openResult: pdfOeffnen,
@@ -113,7 +114,7 @@ export function vorschauMassstab(wPt, hPt) {
   return planRenderScale(wPt, hPt, DEFAULT_EXPORT_SETTINGS.dpi).scale;
 }
 /** Malt Seite `nr` mit den Bereichen (0…1, `keepLines` je Bereich, Standard an) in die Leinwand `ziel`. */
-export async function vorschauMalen(doc, nr, bereiche, { farbe = 'weiss', scale, anzeigeBreite = 0 }, ziel) {
+export async function vorschauMalen(doc, nr, bereiche, { farbe = 'weiss', art = 'farbe', scale, anzeigeBreite = 0 }, ziel) {
   const b = await basis(doc, nr, scale);
   const work = document.createElement('canvas');
   work.width = b.canvas.width;
@@ -122,6 +123,8 @@ export async function vorschauMalen(doc, nr, bereiche, { farbe = 'weiss', scale,
   const seite = wrapCanvas(work);
   const areas = bereiche.map((r) => normToPixelRect(r, b.w * scale, b.h * scale, work.width, work.height, 1));
   paintAreas(seite, areas, parseHexColor(farbe === 'schwarz' ? '#000000' : '#ffffff'), bereiche.map((r) => r.keepLines ?? true), scale);
+  // Vorschau wie die gespeicherte Datei: bei Schwarz-Weiß dieselbe Schwelle, bei Graustufen grau
+  if (art !== 'farbe') aufSpeicherart(work, art);
   // angezeigt wird in Bildschirmauflösung (spart Speicher), gerechnet in voller Auflösung
   const f = anzeigeBreite > 0 ? Math.min(1, anzeigeBreite / work.width) : 1;
   ziel.width = Math.round(work.width * f);
@@ -132,6 +135,25 @@ export async function vorschauMalen(doc, nr, bereiche, { farbe = 'weiss', scale,
   zc.imageSmoothingQuality = 'high';
   zc.drawImage(klein, 0, 0, ziel.width, ziel.height);
   for (const c of new Set([work, klein])) { c.width = 0; c.height = 0; }
+}
+
+// Malt die Seite so, wie sie gespeichert wird (rasterEncode: Schwelle SW_SCHWELLE bzw. Helligkeit)
+function aufSpeicherart(canvas, art) {
+  const ctx = canvas.getContext('2d');
+  const band = Math.max(1, Math.floor(2_000_000 / (canvas.width * 4)));
+  for (let y0 = 0; y0 < canvas.height; y0 += band) {
+    const h = Math.min(band, canvas.height - y0);
+    const bild = ctx.getImageData(0, y0, canvas.width, h);
+    const d = bild.data;
+    for (let p = 0; p < d.length; p += 4) {
+      const a = d[p + 3] / 255;
+      const l = helligkeit(d[p] * a + 255 * (1 - a), d[p + 1] * a + 255 * (1 - a), d[p + 2] * a + 255 * (1 - a));
+      const v = art === 'sw' ? (l < SW_SCHWELLE ? 0 : 255) : Math.round(l);
+      d[p] = d[p + 1] = d[p + 2] = v;
+      d[p + 3] = 255;
+    }
+    ctx.putImageData(bild, 0, y0);
+  }
 }
 
 function stufenweiseVerkleinern(quelle, zielBreite) {

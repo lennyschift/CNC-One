@@ -55,6 +55,8 @@ export interface RuleSet {
   cellDirections: Record<string, "auto" | "selbe" | "rechts" | "unten">;
   /** CNC One: Farbe der übermalten Bereiche in der Ausgabe (weiß: man sieht nicht, wo etwas entfernt wurde). */
   ausgabeFarbe: "weiss" | "schwarz";
+  /** CNC One: Speicherart des Bildes (sw = 1 Bit, sehr klein; grau; farbe). */
+  ausgabeArt: "sw" | "grau" | "farbe";
   detectEmail: boolean;
   /** Telefonnummern-Muster (aus: Teilenummern sehen manchmal so aus). */
   detectPhone: boolean;
@@ -89,6 +91,7 @@ export function defaultRuleSet(): RuleSet {
     cellKeywords: [...STANDARD_ZELLE],
     cellDirections: {},
     ausgabeFarbe: "weiss",
+    ausgabeArt: "sw",
     detectEmail: true,
     detectPhone: false,
     logoThreshold: 0.45,
@@ -151,6 +154,7 @@ export function regelnBereinigen(roh: unknown): RuleSet {
         .map(([k, v]) => [k.toLowerCase().trim().slice(0, RULE_LIMITS.maxKeywordLength), v as "auto" | "selbe" | "rechts" | "unten"]),
     ),
     ausgabeFarbe: r.ausgabeFarbe === "schwarz" ? "schwarz" : "weiss",
+    ausgabeArt: r.ausgabeArt === "grau" || r.ausgabeArt === "farbe" ? r.ausgabeArt : "sw",
     detectEmail: r.detectEmail ?? d.detectEmail,
     detectPhone: r.detectPhone ?? d.detectPhone,
     logoThreshold: zahl(r.logoThreshold, 0.3, 0.95, d.logoThreshold),

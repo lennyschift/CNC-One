@@ -725,11 +725,21 @@ class FakeOrdnerImap:
 		self.abgelegt.append(ordner)
 		return "OK", [b"APPEND completed"]
 
+	def status(self, ordner, was):
+		if ordner not in self.vorhanden:
+			return "NO", [b"Mailbox does not exist"]
+		return "OK", [ordner.encode() + b" (MESSAGES 42)"]
+
 	def logout(self):
 		pass
 
 
 class TestGesendetOrdner(IntegrationTestCase):
+	def test_ordner_anzahl(self):
+		m = FakeOrdnerImap([], [mail.ordnername("Sent Items")])
+		self.assertEqual(mail.ordner_anzahl(m, "Sent Items"), 42)
+		self.assertIsNone(mail.ordner_anzahl(m, "Gibt es nicht"))
+
 	LISTE = [
 		b'(\\HasNoChildren) "/" "INBOX"',
 		b'(\\HasNoChildren \\Drafts) "/" "Entw&APw-rfe"',

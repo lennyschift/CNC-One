@@ -38,7 +38,7 @@ export const useSchwaerzen = defineStore('schwaerzen', () => {
       const regeln = k.regelnMitKunde(antwort);
       const erkannt = bereiche ? { bereiche, hinweise: hinweise ?? [], annotationTexts: await k.anmerkungsTexte(doc) } : await k.erkennen(doc, regeln);
       const liste = bereiche ?? erkannt.bereiche;
-      const { bytes, protokoll } = await k.schwaerzen({ doc, bereiche: liste, begriffe: k.pruefBegriffe(regeln, erkannt.annotationTexts), farbe: regeln.ausgabeFarbe, onProgress });
+      const { bytes, protokoll } = await k.schwaerzen({ doc, bereiche: liste, begriffe: k.pruefBegriffe(regeln, erkannt.annotationTexts), farbe: regeln.ausgabeFarbe, art: regeln.ausgabeArt, onProgress });
       protokoll.hinweise = erkannt.hinweise;
       const rec = await call('cnc_one.api.schwaerzen.speichern', {
         daten: {

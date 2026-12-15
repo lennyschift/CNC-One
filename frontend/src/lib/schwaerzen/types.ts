@@ -41,6 +41,9 @@ export interface FillColor {
   b: number;
 }
 
+/** CNC One: wie das Bild gespeichert wird. „sw“ = 1 Bit schwarz/weiß (Standard, sehr klein), „grau“ = Graustufen, „farbe“ = Farbe wo vorhanden. */
+export type Speicherart = "sw" | "grau" | "farbe";
+
 export interface ExportSettings {
   dpi: number;
   /** "#rrggbb" */
@@ -59,6 +62,8 @@ export interface ExportSettings {
   linienStaerken?: boolean;
   /** CNC One: dünnste Linie im Bild (mm). Haarlinien wären sonst 1 Pixel und wirken am Bildschirm grau; 0 = aus. */
   minStrichMm?: number;
+  /** CNC One: Speicherart des Seitenbilds (Standard „sw“). */
+  speicherart?: Speicherart;
 }
 
 export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
@@ -74,6 +79,8 @@ export const DEFAULT_EXPORT_SETTINGS: ExportSettings = {
   // Haarlinien (CAD) auf mindestens 0,15 mm: wirken sonst blass, weil der Betrachter 1-Pixel-Linien beim Verkleinern grau mittelt.
   // Nur Linien, Text und Flächen bleiben unverändert (anders als linienStaerken).
   minStrichMm: 0.15,
+  // Schwarz-Weiß (Wunsch 2026-12-14): 450 DPI in Farbe ergab 1–5 MB je Zeichnung, 1 Bit etwa ein Zehntel davon
+  speicherart: "sw",
 };
 
 export const LIMITS = {

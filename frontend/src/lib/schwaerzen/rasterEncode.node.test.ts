@@ -96,5 +96,54 @@ describe("encodeRaster", () => {
     const bad = makeSource(20, 20, (x, y) => (x === 5 && y === 5 ? [3, 3, 3, 255] : [255, 255, 255, 255]));
     expect((await encodeRaster(bad, [{ x0: 2, y0: 2, x1: 10, y1: 10 }], { r: 255, g: 255, b: 255 })).rectMismatchPixels).toBe(1);
   });
-});
 
+  it("CNC One: Schwarz-Weiß speichert 1 Bit je Pixel mit Schwelle, verlustfrei für Schwarz/Weiß", async () => {
+    const w = 21; // nicht durch 8 teilbar: Zeile wird auf volle Bytes aufgefüllt
+    const h = 300;
+    // links schwarz, Mitte rot (dunkel → schwarz), gelb (hell → weiß), rechts weiß; eine helle Grau-Kante (180 → schwarz)
+    const farbe = (x: number): [number, number, number, number] =>
+      x < 5 ? [0, 0, 0, 255] : x < 9 ? [220, 20, 20, 255] : x < 13 ? [255, 230, 0, 255] : x === 13 ? [180, 180, 180, 255] : [255, 255, 255, 255];
+    const enc = await encodeRaster(makeSource(w, h, (x) => farbe(x)), [], { r: 255, g: 255, b: 255 }, [], "sw");
+    expect(enc.colorSpace).toBe("bw");
+    const zeile = Math.ceil(w / 8);
+    const back = decode(enc.deflated, zeile, h, 1);
+    const bit = (x: number, y: number) => (back[y * zeile + (x >> 3)]! >> (7 - (x & 7))) & 1;
+    for (const y of [0, 150, 299]) {
+      expect([bit(0, y), bit(6, y), bit(10, y), bit(13, y), bit(20, y)]).toEqual([0, 0, 1, 0, 1]);
+    }
+    // alles, was als sichtbare Tinte zählt, steht im Bild schwarz (sonst wäre die Text-Sichtprüfung falsch)
+    for (let x = 0; x < w; x++) if (enc.ink.data[x]) expect(bit(x, 0)).toBe(0);
+  });
+
+  it("CNC One: Schwarz-Weiß prüft die Füllfarbe auf Bit-Ebene", async () => {
+    const weiss = { r: 255, g: 255, b: 255 };
+    const gut = makeSource(20, 20, () => [255, 255, 255, 255]);
+    expect((await encodeRaster(gut, [{ x0: 2, y0: 2, x1: 10, y1: 10 }], weiss, [], "sw")).rectMismatchPixels).toBe(0);
+    const schlecht = makeSource(20, 20, (x, y) => (x === 5 && y === 5 ? [0, 0, 0, 255] : [255, 255, 255, 255]));
+    expect((await encodeRaster(schlecht, [{ x0: 2, y0: 2, x1: 10, y1: 10 }], weiss, [], "sw")).rectMismatchPixels).toBe(1);
+    const schwarz = makeSource(20, 20, () => [0, 0, 0, 255]);
+    expect((await encodeRaster(schwarz, [{ x0: 2, y0: 2, x1: 10, y1: 10 }], { r: 0, g: 0, b: 0 }, [], "sw")).rectMismatchPixels).toBe(0);
+  });
+
+  it("CNC One: Graustufen speichern auch farbige Seiten mit einem Kanal (Helligkeit)", async () => {
+    const enc = await encodeRaster(makeSource(10, 10, () => [200, 100, 100, 255]), [], { r: 255, g: 255, b: 255 }, [], "grau");
+    expect(enc.colorSpace).toBe("gray");
+    expect(decode(enc.deflated, 10, 10, 1)[0]).toBe(Math.round(0.299 * 200 + 0.587 * 100 + 0.114 * 100));
+  });
+
+  it("CNC One: Schwarz-Weiß ist bei einer Strichzeichnung ein Vielfaches kleiner als Farbe", async () => {
+    const w = 800;
+    const h = 600;
+    // Gitter aus geglätteten Linien mit einem farbigen Punkt (würde die Seite sonst auf RGB schalten)
+    const src = makeSource(w, h, (x, y) => {
+      if (x === 400 && y === 300) return [255, 0, 0, 255];
+      const d = Math.min(x % 40, y % 40);
+      const v = d === 0 ? 0 : d === 1 ? 128 : 255;
+      return [v, v, v, 255];
+    });
+    const farbe = await encodeRaster(src, [], { r: 255, g: 255, b: 255 }, [], "farbe");
+    const sw = await encodeRaster(src, [], { r: 255, g: 255, b: 255 }, [], "sw");
+    expect(farbe.colorSpace).toBe("rgb");
+    expect(sw.deflated.length * 5).toBeLessThan(farbe.deflated.length);
+  });
+});
