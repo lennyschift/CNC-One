@@ -1688,5 +1688,396 @@
    "gesamt": 260,
    "stueckpreis": 26
   }
+ },
+ {
+  "name": "aufschlag 10 prozent mit ruestkosten als zeile",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 40,
+   "pauschalAlsZeile": true,
+   "messkosten": 20,
+   "sonderkosten": 0,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": false,
+    "stufen": []
+   },
+   "arbeitsgaenge": [
+    {
+     "id": "a",
+     "name": "Drehen",
+     "typ": "intern",
+     "maschine": "M",
+     "satz": 88,
+     "ruestMin": 45,
+     "stueckMin": 2.5
+    },
+    {
+     "id": "c",
+     "name": "Härten",
+     "typ": "fremd",
+     "lieferant": "L",
+     "fremdProStk": 0.6,
+     "fremdEinmal": 80
+    }
+   ],
+   "aufschlagProzent": 10
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 66,
+   "unit": 4.27,
+   "mat": 4,
+   "pauschal": 40,
+   "mess": 20,
+   "sonder": 0,
+   "express": 0,
+   "stufen": [],
+   "zeilen": [
+    {
+     "typ": "teil",
+     "label": "Testteil",
+     "menge": 10,
+     "einzel": 9.1,
+     "betrag": 90.97
+    },
+    {
+     "typ": "kosten",
+     "label": "Rüstkosten",
+     "menge": 1,
+     "betrag": 72.6
+    },
+    {
+     "typ": "kosten",
+     "label": "Pauschal Material",
+     "menge": 1,
+     "betrag": 44
+    },
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    },
+    {
+     "typ": "kosten",
+     "label": "Fremdvergabe Härten",
+     "menge": 1,
+     "betrag": 88
+    }
+   ],
+   "gesamt": 315.57,
+   "stueckpreis": 31.56
+  }
+ },
+ {
+  "name": "rabatt 7,5 prozent mit staffel",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 50,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "sonder": true
+   },
+   "staffel": {
+    "aktiv": true,
+    "stufen": [
+     {
+      "menge": 5,
+      "extra": 1
+     },
+     {
+      "menge": 50,
+      "extra": 0
+     }
+    ]
+   },
+   "arbeitsgaenge": [],
+   "aufschlagProzent": -7.5
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 10,
+   "mat": 4,
+   "pauschal": 0,
+   "mess": 20,
+   "sonder": 50,
+   "express": 0,
+   "stufen": [
+    {
+     "menge": 5,
+     "extra": 1,
+     "stueckpreis": 42.45,
+     "gesamt": 232.25
+    },
+    {
+     "menge": 50,
+     "extra": 0,
+     "stueckpreis": 15.8,
+     "gesamt": 810
+    }
+   ],
+   "zeilen": [
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    }
+   ],
+   "gesamt": 232.25,
+   "stueckpreis": 42.45
+  }
+ },
+ {
+  "name": "rabatt bei festem stueckpreis zaehlt nicht",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 0,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": false,
+    "stufen": []
+   },
+   "arbeitsgaenge": [],
+   "preisart": "fest",
+   "festpreis": 12.5,
+   "aufschlagProzent": -20
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 10,
+   "mat": 4,
+   "pauschal": 0,
+   "mess": 20,
+   "sonder": 0,
+   "express": 0,
+   "stufen": [],
+   "zeilen": [
+    {
+     "typ": "teil",
+     "label": "Testteil",
+     "menge": 10,
+     "einzel": 12.5,
+     "betrag": 125
+    },
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    }
+   ],
+   "gesamt": 145,
+   "stueckpreis": 14.5
+  }
+ },
+ {
+  "name": "fremdvergabe mit eigenen kosten",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 0,
+   "sonderkosten": 0,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": false,
+    "stufen": []
+   },
+   "arbeitsgaenge": [
+    {
+     "id": "a",
+     "name": "Drehen",
+     "typ": "intern",
+     "maschine": "M",
+     "satz": 88,
+     "ruestMin": 45,
+     "stueckMin": 2.5
+    },
+    {
+     "id": "c",
+     "name": "Hartcoatieren",
+     "typ": "fremd",
+     "lieferant": "L",
+     "fremdProStk": 35.33,
+     "fremdEinmal": 0,
+     "eigenProzent": 10,
+     "eigenEinmal": 60
+    }
+   ]
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 66,
+   "unit": 42.53,
+   "mat": 4,
+   "pauschal": 0,
+   "mess": 0,
+   "sonder": 0,
+   "express": 0,
+   "stufen": [],
+   "zeilen": [
+    {
+     "typ": "teil",
+     "label": "Testteil",
+     "menge": 10,
+     "einzel": 52.53,
+     "betrag": 525.3
+    },
+    {
+     "typ": "kosten",
+     "label": "Rüstkosten",
+     "menge": 1,
+     "betrag": 66
+    }
+   ],
+   "gesamt": 591.3,
+   "stueckpreis": 59.13
+  }
+ },
+ {
+  "name": "fremdvergabe mit eigenen kosten und aufschlag in staffel",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 0,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": true,
+    "stufen": [
+     {
+      "menge": 10,
+      "extra": 0
+     },
+     {
+      "menge": 100,
+      "extra": 0
+     }
+    ]
+   },
+   "arbeitsgaenge": [
+    {
+     "id": "c",
+     "name": "Eloxieren",
+     "typ": "fremd",
+     "lieferant": "L",
+     "fremdProStk": 1.2,
+     "fremdEinmal": 45,
+     "eigenProzent": 15,
+     "eigenEinmal": 30
+    }
+   ],
+   "aufschlagProzent": 5
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 11.38,
+   "mat": 4,
+   "pauschal": 0,
+   "mess": 20,
+   "sonder": 0,
+   "express": 0,
+   "stufen": [
+    {
+     "menge": 10,
+     "extra": 0,
+     "stueckpreis": 29.8,
+     "gesamt": 365.25
+    },
+    {
+     "menge": 100,
+     "extra": 0,
+     "stueckpreis": 17.51,
+     "gesamt": 1818.25
+    }
+   ],
+   "zeilen": [
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    },
+    {
+     "typ": "kosten",
+     "label": "Fremdvergabe Eloxieren",
+     "menge": 1,
+     "betrag": 47.25
+    }
+   ],
+   "gesamt": 365.25,
+   "stueckpreis": 29.8
+  }
  }
 ]

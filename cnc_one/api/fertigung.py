@@ -23,7 +23,7 @@ def _nur_fertigung():
 
 
 # In der Fertigung sind keine Preise zu sehen: Sätze und Kosten bleiben am Server.
-PREISFELDER = ("satz", "ruestDirekt", "ruestEuro", "stueckDirekt", "stueckEuro", "fremdProStk", "fremdEinmal")
+PREISFELDER = ("satz", "ruestDirekt", "ruestEuro", "stueckDirekt", "stueckEuro", "fremdProStk", "fremdEinmal", "eigenProzent", "eigenEinmal")
 
 
 def fb_ui(d):

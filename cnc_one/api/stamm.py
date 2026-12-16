@@ -77,6 +77,8 @@ def arbeitsgang_ui(r):
 		"lieferant": r.lieferant or "",
 		"fremdProStk": r.fremd_pro_stk or 0,
 		"fremdEinmal": r.fremd_einmal or 0,
+		"eigenProzent": r.get("eigen_prozent") or 0,
+		"eigenEinmal": r.get("eigen_einmal") or 0,
 		"anfrageId": r.anfrage or "",
 		"serie": bool(r.serie),
 		"hinweis": r.get("hinweis") or "",
@@ -133,6 +135,8 @@ def arbeitsgang_zeile(a):
 		"lieferant": a.get("lieferant") or None,
 		"fremd_pro_stk": a.get("fremdProStk") or 0,
 		"fremd_einmal": a.get("fremdEinmal") or 0,
+		"eigen_prozent": a.get("eigenProzent") or 0,
+		"eigen_einmal": a.get("eigenEinmal") or 0,
 		"anfrage": a.get("anfrageId") or "",
 		# ob der Arbeitsgang Seriennummern anbringt, ergibt sich allein aus der Arbeitsgangart (dem Namen)
 		"serie": 1 if ist_serienart(a.get("name")) else 0,

@@ -107,6 +107,9 @@ const { stamm, anfragen, ui, maschinen, lieferanten, vorlagen, gespeichert, schl
             </label>
             <NumField v-model="ag.fremdProStk" label="Preis je Stück" unit="€" />
             <NumField v-model="ag.fremdEinmal" label="Einmalig" unit="€" />
+            <div class="hidden sm:block" />
+            <NumField v-model="ag.eigenProzent" label="+ eigener Aufschlag" unit="%" />
+            <NumField v-model="ag.eigenEinmal" label="+ eigene Kosten einmalig" unit="€" />
           </div>
           <div class="flex flex-wrap items-center gap-2 text-xs">
             <button v-if="teil" class="btn !py-1 !text-xs" @click="emit('anfrage', ag)"><Send :size="13" /> Anfrage an Lieferanten</button>

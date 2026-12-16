@@ -14,7 +14,7 @@ import FremdAngebote from './FremdAngebote.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import VorlageSpeichern from './VorlageSpeichern.vue';
 import { eur, zahl } from '../lib/format.js';
-import { kostenTabelle, festerPreis, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts } from '../lib/calc.js';
+import { kostenTabelle, festerPreis, num, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
 import { vorgaenge } from '../lib/vergleich.js';
 
@@ -351,10 +351,14 @@ function bedarfText(menge) {
                 <div>
                   <NumField v-model="ag.fremdEinmal" unit="€" class="klein" />
                   <div class="unter">einmalig · eigene Zeile</div>
+                  <NumField v-model="ag.eigenEinmal" unit="€" class="klein mt-2" title="Eigene einmalige Kosten, z. B. Fahrt zum Lieferanten oder Aufwand. Stecken im Stückpreis (auf die Menge verteilt), der Kunde sieht sie nicht als eigene Zeile." />
+                  <div class="unter">+ eigene Kosten (Fahrt)</div>
                 </div>
                 <div>
                   <NumField v-model="ag.fremdProStk" unit="€" class="klein" />
                   <div class="unter">je Stk vom Lieferanten</div>
+                  <NumField v-model="ag.eigenProzent" unit="%" class="klein mt-2" title="Eigener Aufschlag auf den Lieferantenpreis je Stück, z. B. für Aufwand, Verpackung, Prüfung" />
+                  <div class="unter">+ Aufschlag (Aufwand)</div>
                 </div>
                 <div v-for="(v, k) in t.zeilen['ag-' + ag.id]?.je ?? []" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ wert(v) }}</div>
                 <div class="aktionen">
@@ -405,6 +409,13 @@ function bedarfText(menge) {
           <div class="pl-1 flex items-center gap-1.5"><Sigma :size="14" class="text-mute" /> Selbstkosten je Stück<span v-if="fest" class="text-[11px] font-normal text-mute">(nur zum Vergleich)</span></div>
           <div /><div />
           <div v-for="(v, k) in t.selbstkosten" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ eur(v) }}</div>
+          <div />
+        </div>
+        <div v-if="!fest" class="zeile">
+          <div class="pl-1 text-sm">{{ num(teil.aufschlagProzent) < 0 ? 'Rabatt' : 'Aufschlag' }} in %<span class="ml-1.5 text-[11px] text-mute">auf Material, Fertigung, Fremdvergabe · Rabatt mit Minus</span></div>
+          <div><NumField v-model="teil.aufschlagProzent" unit="%" :min="-100" class="klein" title="Grundsätzlicher Aufschlag (z. B. 10) oder Rabatt (z. B. −5) für dieses Bauteil. Gilt für alles Kalkulierte, auch Rüstkosten als eigene Zeile; Mess-, Sonder- und Expresskosten bleiben." /></div>
+          <div />
+          <div v-for="(v, k) in t.zeilen.aufschlag?.je ?? t.spalten.map(() => 0)" :key="k" class="wert" :class="k === t.haupt && staffel ? 'haupt' : ''">{{ v ? wert(v) : '' }}</div>
           <div />
         </div>
         <div v-if="staffel && !fest" class="zeile">

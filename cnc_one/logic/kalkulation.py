@@ -7,6 +7,10 @@ Hat ein Bauteil einen Arbeitsplan (arbeitsgaenge), kommen Rüst- und Stückkoste
 (Zeit mal Satz der Maschine). Fremdvergaben liefern Kosten je Stück und einmalig. Ohne Arbeitsplan gelten die
 einfachen Felder: Beträge (ruestBetrag, stueckBetrag), aus älteren Kalkulationen dazu Zeit × Satz
 (ruestMin, stueckMin, satzRuest, satzStueck).
+
+Rabatt/Aufschlag je Bauteil (aufschlagProzent, negativ = Rabatt) gilt für alles Kalkulierte: Material, Fertigung und
+Fremdvergabe, auch als eigene Zeile. Mess-, Sonder- und Expresskosten bleiben; beim festen Stückpreis zählt er nicht.
+Fremdvergabe mit eigenen Kosten: eigenProzent auf den Lieferantenpreis je Stück, eigenEinmal (z. B. Fahrt) im Stückpreis.
 """
 
 import math
@@ -81,8 +85,22 @@ def stueck_kosten(p):
 	return r2(num(p.get("stueckBetrag")) + num(p.get("stueckMin")) / 60 * num(p.get("satzStueck")))
 
 
+def fremd_stueck(a):
+	"""Fremdvergabe je Stück: Lieferantenpreis plus eigener Aufschlag in %."""
+	return num(a.get("fremdProStk")) * (1 + num(a.get("eigenProzent")) / 100)
+
+
 def fremd_pro_stueck(p):
-	return r2(_summe(num(a.get("fremdProStk")) for a in _fremd(p)))
+	return r2(_summe(fremd_stueck(a) for a in _fremd(p)))
+
+
+def aufschlag_prozent(p):
+	"""Rabatt/Aufschlag des Bauteils in % (nicht unter -100), beim festen Stückpreis 0."""
+	return 0 if fester_preis(p) else max(-100, num(p.get("aufschlagProzent")))
+
+
+def _mit_faktor(b, k):
+	return {**b, "setup": b["setup"] * k, "unit": b["unit"] * k, "mat": b["mat"] * k, "pauschal": b["pauschal"] * k}
 
 
 def material_pro_stueck(p):
@@ -104,7 +122,7 @@ def _basis(p):
 	}
 
 
-def _extras(p, b):
+def _extras(p, b, k=1):
 	f = p.get("inStueckpreis") or {}
 	liste = [
 		{"key": "mess", "label": "Messkosten", "betrag": b["mess"], "eingerechnet": bool(f.get("mess"))},
@@ -117,8 +135,16 @@ def _extras(p, b):
 			liste.append({
 				"key": "fremd-" + str(a.get("id") if a.get("id") is not None else name),
 				"label": f"Fremdvergabe {name}".strip(),
-				"betrag": r2(a.get("fremdEinmal")),
+				"betrag": r2(num(a.get("fremdEinmal")) * k),
 				"eingerechnet": False,
+			})
+		if num(a.get("eigenEinmal")) > 0:
+			name = a.get("name") or ""
+			liste.append({
+				"key": "eigen-" + str(a.get("id") if a.get("id") is not None else name),
+				"label": f"Eigene Kosten {name}".strip(),
+				"betrag": r2(num(a.get("eigenEinmal")) * k),
+				"eingerechnet": True,
 			})
 	return liste
 
@@ -143,11 +169,13 @@ def berechne(p):
 	"""Liefert dasselbe Ergebnis wie berechne() in calc.js (Schlüssel und Reihenfolge der Zeilen).
 	Mit preisart 'fest' gilt der feste Stückpreis ohne Kalkulation; bei Staffeln je Stufe der eingegebene Preis."""
 	menge = max(1, math.floor(num(p.get("menge"))) or 1)
-	b = _basis(p)
-	liste = _extras(p, b)
+	roh = _basis(p)
+	k = 1 + aufschlag_prozent(p) / 100
+	b = _mit_faktor(roh, k)
+	liste = _extras(p, roh, k)
 	eingerechnet, einzeln = _fix(liste)
 	f = p.get("inStueckpreis") or {}
-	out = {"menge": menge, **b, "stufen": [], "zeilen": [], "gesamt": 0, "stueckpreis": 0}
+	out = {"menge": menge, **roh, "stufen": [], "zeilen": [], "gesamt": 0, "stueckpreis": 0}
 
 	def kosten_zeilen():
 		return [
@@ -203,9 +231,9 @@ def berechne(p):
 		"einzel": r2(stueck_anteil), "betrag": r2(stueck_anteil * menge),
 	})
 	if not f.get("ruest") and b["setup"] > 0:
-		out["zeilen"].append({"typ": "kosten", "label": "Rüstkosten", "menge": 1, "betrag": b["setup"]})
+		out["zeilen"].append({"typ": "kosten", "label": "Rüstkosten", "menge": 1, "betrag": r2(b["setup"])})
 	if p.get("pauschalAlsZeile") and b["pauschal"] > 0:
-		out["zeilen"].append({"typ": "kosten", "label": "Pauschal Material", "menge": 1, "betrag": b["pauschal"]})
+		out["zeilen"].append({"typ": "kosten", "label": "Pauschal Material", "menge": 1, "betrag": r2(b["pauschal"])})
 	out["zeilen"].extend(kosten_zeilen())
 	out["gesamt"] = r2(_summe(z["betrag"] for z in out["zeilen"]))
 	out["stueckpreis"] = r2(out["gesamt"] / menge)

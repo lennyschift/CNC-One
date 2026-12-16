@@ -71,16 +71,17 @@ class TestStamm(IntegrationTestCase):
 			"kundeId": "",
 			"arbeitsgaenge": [
 				{"id": "ag-1", "name": "Drehen", "typ": "intern", "maschine": "ZZ M1", "satz": 50, "ruestMin": 30, "stueckMin": 2.5},
-				{"id": "ag-2", "name": "Härten", "typ": "fremd", "lieferant": "ZZ Lieferant", "fremdProStk": 1.2, "fremdEinmal": 40},
+				{"id": "ag-2", "name": "Härten", "typ": "fremd", "lieferant": "ZZ Lieferant", "fremdProStk": 1.2, "fremdEinmal": 40, "eigenProzent": 12.5, "eigenEinmal": 25},
 			],
 		})
 		self.assertEqual([a["id"] for a in v["arbeitsgaenge"]], ["ag-1", "ag-2"])
 		self.assertEqual(v["arbeitsgaenge"][0], {
 			"id": "ag-1", "name": "Drehen", "typ": "intern", "maschine": "ZZ M1", "satz": 50, "ruestMin": 30,
-			"stueckMin": 2.5, "ruestDirekt": False, "ruestEuro": 0, "stueckDirekt": False, "stueckEuro": 0, "lieferant": "", "fremdProStk": 0, "fremdEinmal": 0, "anfrageId": "", "serie": False, "hinweis": "", "eigenschaften": {},
+			"stueckMin": 2.5, "ruestDirekt": False, "ruestEuro": 0, "stueckDirekt": False, "stueckEuro": 0, "lieferant": "", "fremdProStk": 0, "fremdEinmal": 0, "eigenProzent": 0, "eigenEinmal": 0, "anfrageId": "", "serie": False, "hinweis": "", "eigenschaften": {},
 		})
 		self.assertEqual(v["arbeitsgaenge"][1]["typ"], "fremd")
 		self.assertEqual(v["arbeitsgaenge"][1]["fremdEinmal"], 40)
+		self.assertEqual((v["arbeitsgaenge"][1]["eigenProzent"], v["arbeitsgaenge"][1]["eigenEinmal"]), (12.5, 25))
 
 		# Aktualisieren: eine Zeile weniger, Name geändert
 		v["name"] = "ZZ Vorlage 2"

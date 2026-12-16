@@ -44,6 +44,11 @@ const faelle = {
   'fester stueckpreis ignoriert rechenwerte': basis({ preisart: 'fest', festpreis: 3, pauschalMaterial: 90, inStueckpreis: { ruest: true, mess: true }, arbeitsgaenge: [fremd('c', 'Härten', 0.6, 80)] }),
   'fester stueckpreis mit staffel': basis({ preisart: 'fest', festpreis: 10, sonderkosten: 35.5, staffel: staffel([{ menge: 50, extra: 0, preis: 8.4 }, { menge: 10, extra: 0, preis: 0 }]) }),
   'kalkuliert mit gespeichertem festpreis': basis({ preisart: 'kalkuliert', festpreis: 99 }),
+  'aufschlag 10 prozent mit ruestkosten als zeile': basis({ aufschlagProzent: 10, pauschalMaterial: 40, pauschalAlsZeile: true, arbeitsgaenge: [intern('a', 'Drehen', 88, 45, 2.5), fremd('c', 'Härten', 0.6, 80)] }),
+  'rabatt 7,5 prozent mit staffel': basis({ aufschlagProzent: -7.5, sonderkosten: 50, inStueckpreis: { sonder: true }, staffel: staffel([{ menge: 5, extra: 1 }, { menge: 50, extra: 0 }]) }),
+  'rabatt bei festem stueckpreis zaehlt nicht': basis({ preisart: 'fest', festpreis: 12.5, aufschlagProzent: -20 }),
+  'fremdvergabe mit eigenen kosten': basis({ messkosten: 0, arbeitsgaenge: [intern('a', 'Drehen', 88, 45, 2.5), { ...fremd('c', 'Hartcoatieren', 35.33, 0), eigenProzent: 10, eigenEinmal: 60 }] }),
+  'fremdvergabe mit eigenen kosten und aufschlag in staffel': basis({ aufschlagProzent: 5, arbeitsgaenge: [{ ...fremd('c', 'Eloxieren', 1.2, 45), eigenProzent: 15, eigenEinmal: 30 }], staffel: staffel([{ menge: 10, extra: 0 }, { menge: 100, extra: 0 }]) }),
 };
 
 const ausgabe = Object.entries(faelle).map(([name, eingabe]) => ({

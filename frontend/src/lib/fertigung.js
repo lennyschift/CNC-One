@@ -16,6 +16,8 @@ export function planAus(arbeitsgaenge, uid) {
     lieferant: a.lieferant ?? '',
     fremdProStk: num(a.fremdProStk),
     fremdEinmal: num(a.fremdEinmal),
+    eigenProzent: num(a.eigenProzent),
+    eigenEinmal: num(a.eigenEinmal),
     anfrageId: a.anfrageId ?? '',
     serie: !!a.serie,
     eigenschaften: { ...(a.eigenschaften ?? {}) },

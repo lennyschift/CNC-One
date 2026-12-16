@@ -77,7 +77,8 @@ function block(t, pos, erg, w, satzVorgabe) {
   }
   for (const a of ags) {
     if (a.typ === 'fremd') {
-      rows.push(zeile('normal', a.name || 'Fremdvergabe', ['Fremdvergabe', a.lieferantName || a.lieferant].filter(Boolean).join(' · '), leer(a.fremdEinmal), leer(a.fremdProStk), je(tab.zeilen[`ag-${a.id}`])));
+      const eigen = [Number(a.eigenProzent) ? `+${a.eigenProzent} % eigener Aufschlag` : '', Number(a.eigenEinmal) > 0 ? `+${a.eigenEinmal} € eigene Kosten im Stückpreis` : ''].filter(Boolean);
+      rows.push(zeile('normal', a.name || 'Fremdvergabe', ['Fremdvergabe', a.lieferantName || a.lieferant, ...eigen].filter(Boolean).join(' · '), leer(a.fremdEinmal), leer(a.fremdProStk), je(tab.zeilen[`ag-${a.id}`])));
     } else {
       const r = minuten(a, 'ruest');
       const s = minuten(a, 'stueck');
@@ -100,6 +101,10 @@ function block(t, pos, erg, w, satzVorgabe) {
 
   // Summen wie in der Workbench
   rows.push(zeile('summe', 'Selbstkosten je Stück', fest ? 'nur zum Vergleich (fester Stückpreis)' : null, null, null, ks.map((k) => tab.selbstkosten[k])));
+  if (tab.zeilen.aufschlag) {
+    const pz = num(t.aufschlagProzent);
+    rows.push(zeile('normal', pz < 0 ? 'Rabatt' : 'Aufschlag', `${zahl(pz, 1)} % auf Material, Fertigung und Fremdvergabe`, leer(r2(tab.zeilen.aufschlag.einzeln)), null, je(tab.zeilen.aufschlag)));
+  }
   if (staffel && !fest && ks.some((k) => num(tab.spalten[k].extra))) rows.push(zeile('normal', 'Aufschlag je Stück', null, null, null, ks.map((k) => leer(tab.spalten[k].extra))));
   rows.push(zeile('preis', 'Stückpreis', fest ? 'fester Stückpreis' : null, null, null, ks.map((k) => tab.stueckpreis[k])));
   if (ks.some((k) => tab.einzeln[k] > 0)) rows.push(zeile('leise', 'zzgl. einmalig (eigene Zeilen im Angebot)', null, null, null, ks.map((k) => leer(tab.einzeln[k]))));

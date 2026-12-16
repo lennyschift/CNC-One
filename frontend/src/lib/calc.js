@@ -10,6 +10,12 @@
 // Fester Stückpreis (preisart 'fest'): ohne Kalkulation. Zeiten, Material, Rüstkosten und Fremdvergabe zählen nicht,
 // Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu. Bei Staffeln gilt je Stufe der eingegebene Preis
 // (leer = der feste Stückpreis).
+//
+// Rabatt/Aufschlag je Bauteil (aufschlagProzent, negativ = Rabatt) gilt für alles Kalkulierte: Material, Fertigung (Rüsten
+// und je Stück) und Fremdvergabe, auch wenn es als eigene Zeile ins Angebot geht. Mess-, Sonder- und Expresskosten sind
+// eingegebene Preise und bleiben, wie sie sind; beim festen Stückpreis zählt er nicht.
+// Fremdvergabe mit eigenen Kosten: Aufschlag in % auf den Lieferantenpreis je Stück (eigenProzent, z. B. Aufwand) und
+// eigene einmalige Kosten (eigenEinmal, z. B. Fahrt), die im Stückpreis stecken (auf die Menge verteilt).
 
 export const num = (v) => {
   const n = Number(v);
@@ -41,8 +47,13 @@ export const stueckKosten = (p) => (hatPlan(p)
   ? r2(internAg(p).reduce((s, a) => s + agStueck(a), 0))
   : r2(einfachStueck(p)));
 
-// Fremdvergabe: Kosten je Stück (zählen zu den Stückkosten)
-export const fremdProStueck = (p) => r2(fremdAg(p).reduce((s, a) => s + num(a.fremdProStk), 0));
+// Fremdvergabe: Kosten je Stück (zählen zu den Stückkosten), Lieferantenpreis plus eigener Aufschlag in %
+export const fremdStueck = (a) => num(a.fremdProStk) * (1 + num(a.eigenProzent) / 100);
+export const fremdProStueck = (p) => r2(fremdAg(p).reduce((s, a) => s + fremdStueck(a), 0));
+
+// Rabatt/Aufschlag des Bauteils in % (nicht unter −100 %) und der Faktor dazu; beim festen Stückpreis 0
+export const aufschlagProzent = (p) => (festerPreis(p) ? 0 : Math.max(-100, num(p.aufschlagProzent)));
+const faktorVon = (p) => 1 + aufschlagProzent(p) / 100;
 
 // Material je Stück: Gewicht × €/kg, oder ein fester Betrag je Stück (materialPreisArt 'stueck', z. B. Zuschnitt zum Festpreis, beigestellt = 0)
 export const materialAusKg = (p) => r2(num(p.gewichtKg) * num(p.materialPreisKg));
@@ -60,8 +71,9 @@ function basis(p) {
   };
 }
 
-// Einmalige Zusatzkosten. `eingerechnet`: wird durch die Menge geteilt und steckt im Stückpreis.
-function extras(p, b) {
+// Einmalige Zusatzkosten. `eingerechnet`: wird durch die Menge geteilt und steckt im Stückpreis. k = Faktor aus
+// Rabatt/Aufschlag (gilt für die Fremdvergabe, nicht für Mess-, Sonder- und Expresskosten).
+function extras(p, b, k = 1) {
   const f = p.inStueckpreis || {};
   const liste = [
     { key: 'mess', label: 'Messkosten', betrag: b.mess, eingerechnet: !!f.mess },
@@ -70,11 +82,17 @@ function extras(p, b) {
   ];
   for (const a of fremdAg(p)) {
     if (num(a.fremdEinmal) > 0) {
-      liste.push({ key: 'fremd-' + (a.id ?? a.name), label: `Fremdvergabe ${a.name || ''}`.trim(), betrag: r2(a.fremdEinmal), eingerechnet: false });
+      liste.push({ key: 'fremd-' + (a.id ?? a.name), label: `Fremdvergabe ${a.name || ''}`.trim(), betrag: r2(num(a.fremdEinmal) * k), eingerechnet: false });
+    }
+    if (num(a.eigenEinmal) > 0) {
+      liste.push({ key: 'eigen-' + (a.id ?? a.name), label: `Eigene Kosten ${a.name || ''}`.trim(), betrag: r2(num(a.eigenEinmal) * k), eingerechnet: true });
     }
   }
   return liste;
 }
+
+// Kalkulierte Kosten mit Rabatt/Aufschlag (Mess-, Sonder- und Expresskosten bleiben)
+const mitFaktor = (b, k) => ({ ...b, setup: b.setup * k, unit: b.unit * k, mat: b.mat * k, pauschal: b.pauschal * k });
 
 function fixAufteilung(liste) {
   return {
@@ -93,18 +111,21 @@ export function gueltigeStufen(p) {
 // Stückpreis bei beliebiger Menge (Basis ohne Extra) – für die Preiskurve.
 export function stueckpreisBei(p, menge) {
   const q = Math.max(1, num(menge));
-  const b = basis(p);
-  const fix = fixAufteilung(extras(p, b));
+  const k = faktorVon(p);
+  const b = mitFaktor(basis(p), k);
+  const fix = fixAufteilung(extras(p, b, k));
   return (b.setup + b.pauschal + fix.eingerechnet) / q + b.unit + b.mat;
 }
 
 export function berechne(p) {
   const q = Math.max(1, Math.floor(num(p.menge)) || 1);
-  const b = basis(p);
-  const liste = extras(p, b);
+  const roh = basis(p);
+  const k = faktorVon(p);
+  const b = mitFaktor(roh, k);
+  const liste = extras(p, roh, k);
   const fix = fixAufteilung(liste);
   const f = p.inStueckpreis || {};
-  const out = { menge: q, ...b, stufen: [], zeilen: [], gesamt: 0, stueckpreis: 0 };
+  const out = { menge: q, ...roh, stufen: [], zeilen: [], gesamt: 0, stueckpreis: 0 };
   const kostenZeilen = () => liste.filter((x) => !x.eingerechnet && x.betrag > 0).map((x) => ({ typ: 'kosten', label: x.label, menge: 1, betrag: x.betrag }));
 
   if (festerPreis(p)) {
@@ -148,8 +169,8 @@ export function berechne(p) {
     (f.ruest ? b.setup / q : 0) +
     fix.eingerechnet / q;
   out.zeilen.push({ typ: 'teil', label: p.name || 'Bauteil', menge: q, einzel: r2(stueckAnteil), betrag: r2(stueckAnteil * q) });
-  if (!f.ruest && b.setup > 0) out.zeilen.push({ typ: 'kosten', label: 'Rüstkosten', menge: 1, betrag: b.setup });
-  if (p.pauschalAlsZeile && b.pauschal > 0) out.zeilen.push({ typ: 'kosten', label: 'Pauschal Material', menge: 1, betrag: b.pauschal });
+  if (!f.ruest && b.setup > 0) out.zeilen.push({ typ: 'kosten', label: 'Rüstkosten', menge: 1, betrag: r2(b.setup) });
+  if (p.pauschalAlsZeile && b.pauschal > 0) out.zeilen.push({ typ: 'kosten', label: 'Pauschal Material', menge: 1, betrag: r2(b.pauschal) });
   out.zeilen.push(...kostenZeilen());
   out.gesamt = r2(out.zeilen.reduce((s, z) => s + z.betrag, 0));
   out.stueckpreis = r2(out.gesamt / q);
@@ -173,27 +194,38 @@ export function kostenTabelle(p, ergebnis = berechne(p)) {
   const ruestIn = staffel || !!f.ruest;
   const pauschalIn = staffel || !p.pauschalAlsZeile;
   const zeile = (stueck, einmalig, imStueck) => ({ je: spalten.map((s) => stueck + (imStueck ? einmalig / s.menge : 0)), einzeln: imStueck ? 0 : einmalig });
+  // Fremdvergabe: je Stück mit eigenem Aufschlag, eigene einmalige Kosten im Stückpreis, die des Lieferanten als eigene Zeile
+  const fremdZeile = (a) => ({ je: spalten.map((s) => fremdStueck(a) + num(a.eigenEinmal) / s.menge), einzeln: num(a.fremdEinmal) });
   const zeilen = {};
   zeilen.material = zeile(materialProStueck(p), num(p.pauschalMaterial), pauschalIn);
   if (hatPlan(p)) {
     for (const a of alle(p)) {
-      zeilen[`ag-${a.id}`] = a.typ === 'fremd' ? zeile(num(a.fremdProStk), num(a.fremdEinmal), false) : zeile(agStueck(a), agRuest(a), ruestIn);
+      zeilen[`ag-${a.id}`] = a.typ === 'fremd' ? fremdZeile(a) : zeile(agStueck(a), agRuest(a), ruestIn);
     }
   } else {
     zeilen.fertigung = zeile(einfachStueck(p), einfachRuest(p), ruestIn);
-    for (const a of fremdAg(p)) zeilen[`ag-${a.id}`] = zeile(num(a.fremdProStk), num(a.fremdEinmal), false);
+    for (const a of fremdAg(p)) zeilen[`ag-${a.id}`] = fremdZeile(a);
   }
   for (const [key, feld] of [['mess', 'messkosten'], ['sonder', 'sonderkosten'], ['express', 'expresskosten']]) {
     zeilen[key] = fest ? zeile(0, num(p[feld]), false) : zeile(0, num(p[feld]), !!f[key]);
   }
   const werte = Object.values(zeilen);
   const selbstkosten = spalten.map((_s, k) => r2(werte.reduce((s, z) => s + z.je[k], 0)));
-  const einzelnKalk = r2(werte.reduce((s, z) => s + z.einzeln, 0));
+  // Rabatt/Aufschlag auf alles Kalkulierte (Material, Fertigung, Fremdvergabe), als eigene Zeile nach den Selbstkosten
+  const prozent = aufschlagProzent(p);
+  if (prozent) {
+    const kalk = Object.entries(zeilen).filter(([key]) => key === 'material' || key === 'fertigung' || key.startsWith('ag-')).map(([, z]) => z);
+    zeilen.aufschlag = {
+      je: spalten.map((_s, k) => kalk.reduce((s, z) => s + z.je[k], 0) * (prozent / 100)),
+      einzeln: kalk.reduce((s, z) => s + z.einzeln, 0) * (prozent / 100),
+    };
+  }
+  const einzelnKalk = r2(Object.values(zeilen).reduce((s, z) => s + z.einzeln, 0));
   const einzelnFest = r2(num(p.messkosten) + num(p.sonderkosten) + num(p.expresskosten));
   const stufe = (s) => ergebnis.stufen.find((x) => x.menge === s.menge && x.extra === s.extra);
   const teilZeile = ergebnis.zeilen.find((z) => z.typ === 'teil');
   const stueckpreis = spalten.map((s, k) => {
-    if (staffel) return stufe(s)?.stueckpreis ?? r2(fest ? (s.preis || num(p.festpreis)) : selbstkosten[k] + s.extra);
+    if (staffel) return stufe(s)?.stueckpreis ?? r2(fest ? (s.preis || num(p.festpreis)) : selbstkosten[k] + (zeilen.aufschlag?.je[k] ?? 0) + s.extra);
     return teilZeile?.einzel ?? 0;
   });
   const einzeln = spalten.map(() => (fest ? einzelnFest : einzelnKalk));
@@ -251,7 +283,7 @@ export function rueckwaerts(p, menge, ziel, { minuten = 0, satz = 0 } = {}) {
   const m = Math.max(1, Math.floor(num(menge)) || 1);
   const z = r2(ziel);
   const material = r2(materialProStueck(p) + num(p.pauschalMaterial) / m);
-  const fremd = r2(fremdAg(p).reduce((s, a) => s + num(a.fremdProStk) + num(a.fremdEinmal) / m, 0));
+  const fremd = r2(fremdAg(p).reduce((s, a) => s + fremdStueck(a) + (num(a.fremdEinmal) + num(a.eigenEinmal)) / m, 0));
   const bleibt = r2(z - material - fremd);
   const ruest = ruestKosten(p);
   const stueck = stueckKosten(p);
