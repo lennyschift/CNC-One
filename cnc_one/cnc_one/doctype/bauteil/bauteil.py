@@ -15,3 +15,9 @@ class Bauteil(Document):
 		)
 		if doppelt:
 			frappe.throw(_("Der Kunde {0} hat die Teilenummer {1} schon: {2}").format(self.kunde, self.teilenummer, doppelt[0][0]))
+
+	def on_update(self):
+		# Neuer Arbeitsplan mit neuen Ids: die CNC-Programme der Arbeitsgänge ziehen mit um
+		from cnc_one.api import programm
+
+		programm.plan_abgleichen(self)

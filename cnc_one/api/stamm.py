@@ -321,8 +321,8 @@ def stammdaten():
 			for r in frappe.get_list("Lieferant", filters={"aktiv": 1}, fields=["name", "leistung", "leistungen"], order_by="name asc", limit_page_length=0)
 		],
 		"maschinen": [
-			{"name": r.name, "satz": r.satz or 0, "arbeitsgaenge": schreibweisen(r.arbeitsgaenge), "automation": bool(r.automation), "stundenTag": r.stunden_tag or 8}
-			for r in frappe.get_list("Maschine", filters={"aktiv": 1}, fields=["name", "satz", "arbeitsgaenge", "automation", "stunden_tag"], order_by="name asc", limit_page_length=0)
+			{"name": r.name, "satz": r.satz or 0, "arbeitsgaenge": schreibweisen(r.arbeitsgaenge), "automation": bool(r.automation), "stundenTag": r.stunden_tag or 8, "steuerung": r.steuerung or ""}
+			for r in frappe.get_list("Maschine", filters={"aktiv": 1}, fields=["name", "satz", "arbeitsgaenge", "automation", "stunden_tag", "steuerung"], order_by="name asc", limit_page_length=0)
 		],
 		"materialien": [
 			{

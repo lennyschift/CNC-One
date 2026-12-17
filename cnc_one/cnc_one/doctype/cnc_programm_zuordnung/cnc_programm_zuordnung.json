@@ -1,0 +1,173 @@
+{
+ "actions": [],
+ "creation": "2026-10-18 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "programm",
+  "bauteil",
+  "fertigungsbauteil",
+  "ag_id",
+  "arbeitsgang",
+  "revision",
+  "art",
+  "pruefen",
+  "aus_revision",
+  "geprueft_von",
+  "geprueft_am",
+  "seit",
+  "seit_von",
+  "bis",
+  "bis_von",
+  "grund"
+ ],
+ "fields": [
+  {
+   "fieldname": "programm",
+   "fieldtype": "Link",
+   "label": "Programm",
+   "options": "CNC Programm",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bauteil",
+   "fieldtype": "Link",
+   "label": "Bauteil",
+   "options": "Bauteil",
+   "read_only": 1,
+   "in_list_view": 1,
+   "in_standard_filter": 1
+  },
+  {
+   "fieldname": "fertigungsbauteil",
+   "fieldtype": "Data",
+   "label": "Fertigungsbauteil",
+   "read_only": 1,
+   "search_index": 1,
+   "in_list_view": 1,
+   "description": "leer = am Arbeitsplan des Bauteils"
+  },
+  {
+   "fieldname": "ag_id",
+   "fieldtype": "Data",
+   "label": "Id des Arbeitsgangs",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "arbeitsgang",
+   "fieldtype": "Data",
+   "label": "Arbeitsgang",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Data",
+   "label": "Revision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "art",
+   "fieldtype": "Select",
+   "label": "Art",
+   "options": "Hauptprogramm\nUnterprogramm",
+   "default": "Hauptprogramm",
+   "read_only": 1
+  },
+  {
+   "fieldname": "pruefen",
+   "fieldtype": "Check",
+   "label": "Für diese Revision noch zu prüfen",
+   "read_only": 1
+  },
+  {
+   "fieldname": "aus_revision",
+   "fieldtype": "Data",
+   "label": "Übernommen aus Revision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "geprueft_von",
+   "fieldtype": "Link",
+   "label": "Geprüft von",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "geprueft_am",
+   "fieldtype": "Datetime",
+   "label": "Geprüft am",
+   "read_only": 1
+  },
+  {
+   "fieldname": "seit",
+   "fieldtype": "Datetime",
+   "label": "Gilt seit",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "seit_von",
+   "fieldtype": "Link",
+   "label": "Zugeordnet von",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bis",
+   "fieldtype": "Datetime",
+   "label": "Galt bis",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "bis_von",
+   "fieldtype": "Link",
+   "label": "Beendet von",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "grund",
+   "fieldtype": "Data",
+   "label": "Grund",
+   "read_only": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-18 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "CNC Programm Zuordnung",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Admin",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "read": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "hash",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "icon": "link"
+}

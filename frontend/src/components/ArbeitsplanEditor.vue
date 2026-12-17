@@ -7,6 +7,9 @@ import { Hash, Plus, Truck, Cog, ChevronUp, ChevronDown, Trash2, Save, DownloadC
 import NumField from './NumField.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import VorlageSpeichern from './VorlageSpeichern.vue';
+import ProgrammListe from './ProgrammListe.vue';
+import ProgrammeOhneArbeitsgang from './ProgrammeOhneArbeitsgang.vue';
+import { useProgramme } from '../lib/programmeLaden.js';
 import { eur } from '../lib/format.js';
 
 const props = defineProps({
@@ -21,10 +24,14 @@ const props = defineProps({
   ohneBauteil: { type: Boolean, default: false },
   // Vorlagen bleiben nutzbar, nur das Speichern am Bauteil entfällt (z. B. im Bauteil-Editor, der selbst speichert)
   ohneSpeichern: { type: Boolean, default: false },
+  // Gespeichertes Bauteil: dann lassen sich je Arbeitsgang CNC-Programme anhängen (wirkt sofort, ohne „Speichern“)
+  bauteilId: { type: String, default: '' },
+  schreibgeschuetzt: { type: Boolean, default: false },
 });
 const emit = defineEmits(['anfrage']);
 
 const { stamm, anfragen, ui, maschinen, lieferanten, vorlagen, gespeichert, schluesselOk, ausBauteilLaden, bauteilSpeichern, serienArbeitsgang, hinzu, typSetzen, maschinenFuerAg, unbekannteArt, weg, schieben, vorlageAnwenden, maschineWechsel, arten, anfragenZu, preisUebernehmen, farbe, SPALTEN, umschalten, zeitNoetig, summe, fremdSumme } = useArbeitsplan(props);
+const programme = useProgramme(() => (props.bauteilId ? { bauteil: props.bauteilId } : null));
 </script>
 
 <template>
@@ -51,6 +58,8 @@ const { stamm, anfragen, ui, maschinen, lieferanten, vorlagen, gespeichert, schl
       <Hash :size="14" /> Seriennummern sind aktiv, im Arbeitsplan fehlt der Arbeitsgang „{{ stamm.serienart }}“.
       <button class="btn !py-1 !text-xs" @click="serienArbeitsgang"><Plus :size="13" /> Arbeitsgang „{{ stamm.serienart }}“ ergänzen</button>
     </div>
+
+    <ProgrammeOhneArbeitsgang v-if="bauteilId" class="mb-3" :programme="programme" :arbeitsgaenge="arbeitsgaenge" :darf="!schreibgeschuetzt" />
 
     <div v-auto-animate class="space-y-2.5">
       <div v-for="(ag, i) in arbeitsgaenge" :key="ag.id" class="rounded-xl border border-line bg-surface2 p-3">
@@ -122,6 +131,8 @@ const { stamm, anfragen, ui, maschinen, lieferanten, vorlagen, gespeichert, schl
             <span v-if="ag.anfrageId" class="text-mute">Preis aus {{ ag.anfrageId }}</span>
           </div>
         </div>
+
+        <ProgrammListe v-if="bauteilId && (ag.typ === 'intern' || programme.ag(ag.id)?.programme.length)" class="mt-2.5" :ag="ag" :programme="programme" :darf="!schreibgeschuetzt" />
       </div>
     </div>
 

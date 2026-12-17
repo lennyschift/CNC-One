@@ -113,7 +113,7 @@ useEventListener(window, 'keydown', (e) => {
       </main>
     </div>
     <CommandPalette :offen="ui.paletteOffen" :befehle="befehle" @schliessen="ui.paletteOffen = false" />
-    <DropOverlay :titel="dropRechnung ? 'Rechnungen hier ablegen' : 'Dateien hier ablegen'" :text="dropRechnung ? 'PDF (auch ZUGFeRD) oder XML (XRechnung) – mehrere auf einmal möglich' : 'STEP und PDF mit gleichem Namen werden zu einem Bauteil'" @dateien="onDateien" />
+    <DropOverlay :still="route.path.startsWith('/fertigung/')" :titel="dropRechnung ? 'Rechnungen hier ablegen' : 'Dateien hier ablegen'" :text="dropRechnung ? 'PDF (auch ZUGFeRD) oder XML (XRechnung) – mehrere auf einmal möglich' : 'STEP und PDF mit gleichem Namen werden zu einem Bauteil'" @dateien="onDateien" />
     <ZeitenDialog />
     <CheckStartDialog />
     <MaterialEntnahmeDialog />

@@ -47,15 +47,18 @@ export async function call(method, args = {}) {
 }
 
 // Lädt eine Datei als private Frappe-Datei hoch und hängt sie an ein Dokument. Liefert { name, file_url, file_name, file_size }.
-export async function hochladen(datei, { doctype, docname, name = datei.name }) {
+export function hochladen(datei, { doctype, docname, name = datei.name }) {
+  return hochladenAn('upload_file', datei, { is_private: '1', doctype, docname }, name);
+}
+
+// Schickt eine Datei unverändert an eine freigegebene Funktion der App (Feld `file`), dazu die übrigen Angaben.
+export async function hochladenAn(method, datei, felder = {}, name = datei.name) {
   const daten = new FormData();
   daten.append('file', datei, name);
-  daten.append('is_private', '1');
-  daten.append('doctype', doctype);
-  daten.append('docname', docname);
+  for (const [k, v] of Object.entries(felder)) daten.append(k, v ?? '');
   let r;
   try {
-    r = await fetch('/api/method/upload_file', {
+    r = await fetch(`/api/method/${method}`, {
       method: 'POST',
       credentials: 'same-origin',
       headers: { Accept: 'application/json', 'X-Frappe-CSRF-Token': csrf() },

@@ -10,6 +10,9 @@
   "arbeitsgaenge",
   "automation",
   "stunden_tag",
+  "steuerung",
+  "steuerung_typ",
+  "magazin_plaetze",
   "bemerkung"
  ],
  "fields": [
@@ -54,6 +57,24 @@
    "label": "Verfügbare Stunden je Arbeitstag",
    "default": "8",
    "description": "Für die Auslastung; mit Automation auch mehr als eine Schicht"
+  },
+  {
+   "fieldname": "steuerung",
+   "fieldtype": "Select",
+   "label": "Steuerung",
+   "options": "\nHeidenhain\nFanuc\nSiemens\nAndere",
+   "description": "Für die Prüfung, ob ein CNC-Programm zur Maschine passt"
+  },
+  {
+   "fieldname": "steuerung_typ",
+   "fieldtype": "Data",
+   "label": "Typ der Steuerung",
+   "description": "z. B. TNC 640 oder 31i-B5"
+  },
+  {
+   "fieldname": "magazin_plaetze",
+   "fieldtype": "Int",
+   "label": "Magazinplätze"
   },
   {
    "fieldname": "bemerkung",

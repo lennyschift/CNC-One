@@ -13,6 +13,10 @@ import FertigungCheckliste from '../components/FertigungCheckliste.vue';
 import FertigungPruefung from '../components/pruefplan/FertigungPruefung.vue';
 import FertigungMaterial from '../components/FertigungMaterial.vue';
 import FertigungSerien from '../components/FertigungSerien.vue';
+import ProgrammListe from '../components/ProgrammListe.vue';
+import ProgrammeOhneArbeitsgang from '../components/ProgrammeOhneArbeitsgang.vue';
+import { useProgramme } from '../lib/programmeLaden.js';
+import { zahlAus } from '../lib/programme.js';
 import NumField from '../components/NumField.vue';
 import EigenschaftenWahl from '../components/EigenschaftenWahl.vue';
 import StatusBadge from '../components/StatusBadge.vue';
@@ -35,6 +39,11 @@ const fb = computed(() => f.bauteil(route.params.id));
 const belege = useBelege();
 const parallel = computed(() => (fb.value && fb.value.status !== 'Fertig'
   ? anderswo(laufendeTeile(belege.auftraege, f.liste), fb.value.teil.bauteilId, fb.value.auftragId, fb.value.auftragPosKey) : []));
+// CNC-Programme je Arbeitsgang; die Zahl auf der Karte der Übersicht zieht mit. Neu laden, wenn Arbeitsgänge dazukommen,
+// wegfallen oder der Plan am Bauteil gespeichert wurde.
+const programme = useProgramme(() => (fb.value ? { fb: fb.value.id } : null), (stand) => { if (fb.value) fb.value.programme = zahlAus(stand); });
+watch(() => fb.value?.arbeitsgaenge.map((a) => a.id).join(), (neu, alt) => { if (neu && alt) programme.laden(); });
+async function planSpeichern() { await f.planAmBauteilSpeichern(fb.value.id); programme.laden(); }
 const qs = useQs();
 async function pruefberichtUm() {
   const neu = !fb.value.pruefbericht;
@@ -211,9 +220,11 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
           <h3 class="mr-auto text-sm font-semibold">Arbeitsgänge</h3>
           <select class="field !w-auto" @change="vorlageWahl"><option value="">Vorlage anwenden …</option><option v-for="v in vorlagen" :key="v.id" :value="v.id">{{ v.name }}{{ v.kundeId ? ' (Kunde)' : '' }}</option></select>
           <select class="field !w-auto" aria-label="Arbeitsgang hinzufügen" @change="neuerArbeitsgang"><option value="">+ Arbeitsgang hinzufügen …</option><option v-for="a in stamm.arten" :key="a.id" :value="a.name">{{ a.name }}{{ a.typ === 'fremd' ? ' (extern)' : '' }}</option></select>
-          <button class="btn" :disabled="!fb.arbeitsgaenge.length" :class="!fb.arbeitsgaenge.length ? 'pointer-events-none opacity-40' : ''" title="Arbeitsplan für künftige Angebote und Aufträge am Bauteil speichern" @click="f.planAmBauteilSpeichern(fb.id)"><Save :size="15" /> Am Bauteil speichern</button>
+          <button class="btn" :disabled="!fb.arbeitsgaenge.length" :class="!fb.arbeitsgaenge.length ? 'pointer-events-none opacity-40' : ''" title="Arbeitsplan für künftige Angebote und Aufträge am Bauteil speichern" @click="planSpeichern"><Save :size="15" /> Am Bauteil speichern</button>
           <VorlageSpeichern :arbeitsgaenge="fb.arbeitsgaenge" :kunde-id="fb.kundeId || ''" :vorschlag="fb.name || fb.teilenummer || ''" />
         </div>
+
+        <ProgrammeOhneArbeitsgang :programme="programme" :arbeitsgaenge="fb.arbeitsgaenge" />
 
         <div v-if="!fb.arbeitsgaenge.length" class="card grid place-items-center px-6 py-12 text-center">
           <Workflow :size="34" class="text-mute" :stroke-width="1.4" />
@@ -296,6 +307,8 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
                 </div>
               </div>
             </div>
+
+            <ProgrammListe v-if="ag.typ === 'intern' || programme.ag(ag.id)?.programme.length" class="mt-4" :ag="ag" :programme="programme" />
 
             <!-- Fortschritt und Buchen -->
             <div class="mt-4 rounded-xl bg-surface2 p-3.5">

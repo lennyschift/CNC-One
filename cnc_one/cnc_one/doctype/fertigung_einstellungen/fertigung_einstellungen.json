@@ -6,7 +6,10 @@
  "field_order": [
   "checkliste",
   "versand_vorlauf",
-  "chargen_muster"
+  "chargen_muster",
+  "sb_programme",
+  "programm_endungen",
+  "programm_max_mb"
  ],
  "fields": [
   {
@@ -28,6 +31,23 @@
    "label": "Muster der internen Chargennummer",
    "default": "{kuerzel}{MM}{JJ}",
    "description": "Platzhalter: {kuerzel} (Lieferant), {JJJJ} {JJ} {MM} {TT} (Wareneingang), {nr} (laufend, falls es die Nummer schon gibt)"
+  },
+  {
+   "fieldname": "sb_programme",
+   "fieldtype": "Section Break",
+   "label": "CNC-Programme"
+  },
+  {
+   "fieldname": "programm_endungen",
+   "fieldtype": "Small Text",
+   "label": "Erlaubte Dateiendungen",
+   "description": "Mit Komma getrennt, z. B. h, i, nc, mpf; leer = Standard (logic/programm.py)"
+  },
+  {
+   "fieldname": "programm_max_mb",
+   "fieldtype": "Int",
+   "label": "Größte Programmdatei (MB)",
+   "default": "20"
   }
  ],
  "links": [],

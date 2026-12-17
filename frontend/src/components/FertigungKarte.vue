@@ -1,6 +1,6 @@
 <script setup>
 import { computed } from 'vue';
-import { Truck, Cog, CalendarClock, Flame, AlertTriangle, ListChecks, ClipboardCheck } from '@lucide/vue';
+import { Truck, Cog, CalendarClock, Flame, AlertTriangle, ListChecks, ClipboardCheck, FileCode } from '@lucide/vue';
 import PartImage from './PartImage.vue';
 import WiederholZeichen from './WiederholZeichen.vue';
 import MaterialChip from './MaterialChip.vue';
@@ -71,6 +71,7 @@ const weg = computed(() => props.fb.arbeitsgaenge.some((a) => a.typ === 'fremd' 
     <ParallelHinweis v-if="fb.status !== 'Fertig'" klein fertigung :stellen="parallel" class="mr-1 mt-2" />
     <MaterialChip :fb="fb" class="mr-1 mt-2" />
     <div v-if="fb.status === 'Offen' && checkStand(fb).alle" class="mr-1 mt-2 inline-flex items-center gap-1 rounded-md bg-surface2 px-2 py-0.5 text-[11px] tnum" :class="checkOffen(fb).length ? 'text-warn' : 'text-ok'" :title="checkOffen(fb).length ? `Vor dem Start noch offen: ${checkOffen(fb).map((p) => p.text).join(', ')}` : 'Checkliste erledigt, bereit zum Start'"><ListChecks :size="11" /> {{ checkStand(fb).erledigt }}/{{ checkStand(fb).alle }}</div>
+    <div v-if="fb.programme" class="mr-1 mt-2 inline-flex items-center gap-1 rounded-md bg-surface2 px-2 py-0.5 text-[11px] tnum" :class="fb.programme.pruefen ? 'text-warn' : 'text-mute'" :title="fb.programme.pruefen ? `${fb.programme.pruefen} CNC-Programm(e) stammen aus einer anderen Revision und sind noch zu prüfen` : 'CNC-Programme an den Arbeitsgängen'"><FileCode :size="11" /> {{ fb.programme.anzahl }} {{ fb.programme.anzahl === 1 ? 'Programm' : 'Programme' }}<template v-if="fb.programme.pruefen"> · prüfen</template></div>
     <div v-if="fb.pruefbericht" class="ml-1 mt-2 inline-flex items-center gap-1 rounded-md bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn" title="Prüfbericht erforderlich"><ClipboardCheck :size="11" /> Prüfbericht</div>
     <div v-if="zeitenFehlen(fb).length" class="ml-1 mt-2 inline-flex items-center gap-1 rounded-md bg-surface2 px-2 py-0.5 text-[11px] text-warn"><AlertTriangle :size="11" /> Zeiten fehlen</div>
   </RouterLink>

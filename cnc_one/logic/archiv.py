@@ -88,7 +88,10 @@ def _relevant(f):
 
 
 def loeschen_pruefen(f):
-	"""Vor dem Löschen einer Datei: abgeschlossene Dokumente in der Aufbewahrungsfrist sind gesperrt."""
+	"""Vor dem Löschen einer Datei: abgeschlossene Dokumente in der Aufbewahrungsfrist sind gesperrt, CNC-Programme immer
+	(sonst wäre nicht mehr nachvollziehbar, mit welchem Programm gefertigt wurde)."""
+	if not frappe.flags.archivsperre_aus and f.attached_to_doctype == "CNC Programm":
+		frappe.throw(_("„{0}“ ist ein CNC-Programm. Frühere Stände bleiben erhalten.").format(f.file_name), title=_("Programm bleibt erhalten"))
 	if frappe.flags.archivsperre_aus or not _relevant(f):
 		return
 	art = dokumente.art_von(f)

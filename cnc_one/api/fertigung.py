@@ -6,6 +6,7 @@ from frappe import _
 
 from cnc_one.api import auftrag as auftrag_api
 from cnc_one.api import bauteil as bauteil_api
+from cnc_one.api import programm as programm_api
 from cnc_one.api.werkstoff import roh_angaben
 from cnc_one.api.stamm import ag_eigenschaften, arbeitsgang_ui, arbeitsgang_zeile, ist_serienart, nur_cnc, serienart_namen, typ_db, typ_ui
 from frappe.utils import now_datetime
@@ -87,6 +88,7 @@ def fb_ui(d):
 		"notizen": {"pruefmasse": d.pruefmasse or "", "bemerkungen": d.bemerkungen or ""},
 		"checkliste": _checkliste(d),
 		"checklisteTrotzdem": d.checkliste_trotzdem or "",
+		"programme": programm_api.zahl_je_fb().get(d.name),
 	}
 
 
@@ -159,8 +161,8 @@ def _chargen():
 
 
 def _chargen_vergessen():
-	"""Zwischenstände dieser Anfrage (Chargen, Material-Anfragen, Checkliste) verwerfen."""
-	for k in ("cnc_chargen", "cnc_material_angefragt", "cnc_checkliste_vorlage"):
+	"""Zwischenstände dieser Anfrage (Chargen, Material-Anfragen, Checkliste, Programme) verwerfen."""
+	for k in ("cnc_chargen", "cnc_material_angefragt", "cnc_checkliste_vorlage", "cnc_programm_zahl"):
 		if hasattr(frappe.local, k):
 			delattr(frappe.local, k)
 
@@ -521,6 +523,7 @@ def fb_anlegen(auf, pos):
 		zeile = arbeitsgang_zeile({**a, "id": None})
 		fb.append("arbeitsgaenge", {**zeile, "status": "Offen", "gebucht": 0})
 	fb.insert(ignore_permissions=True)
+	programm_api.an_fertigung(fb, plan)
 	return bool(plan)
 
 
@@ -637,6 +640,7 @@ def arbeitsgang_weg(id, ag_id):
 	doc = _laden(id)
 	doc.arbeitsgang_weg(ag_id)
 	doc.save()
+	programm_api.arbeitsgang_entfernt(doc.name, ag_id)
 	return _antwort(doc)
 
 
@@ -653,7 +657,12 @@ def plan_am_bauteil_speichern(id):
 	"""Speichert die Arbeitsgänge dieses Fertigungsbauteils als Arbeitsplan am Bauteil (gilt für künftige Angebote und Aufträge)."""
 	doc = _laden(id)
 	plan = [arbeitsgang_ui(a) for a in doc.arbeitsgaenge]
-	b = bauteil_api.plan_setzen(doc.kunde, doc.teilenummer, plan, doc.bezeichnung, doc.zeichnungsnr, doc.material)
+	# die CNC-Programme am Bauteil ziehen mit um: dasselbe Programm hier und dort heißt derselbe Arbeitsgang
+	frappe.flags.programm_hinweise = programm_api.hinweise_aus_fertigung(doc.name)
+	try:
+		b = bauteil_api.plan_setzen(doc.kunde, doc.teilenummer, plan, doc.bezeichnung, doc.zeichnungsnr, doc.material)
+	finally:
+		frappe.flags.programm_hinweise = None
 	if not b:
 		frappe.throw(_("Dafür braucht das Bauteil einen Kunden und eine Teilenummer."))
 	return {"bauteil": bauteil_api.bauteil_ui(b)}

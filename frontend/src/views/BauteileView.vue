@@ -179,7 +179,7 @@ function schwaerzenOeffnen() {
       </section>
       <section>
         <h3 class="mb-2 text-sm font-semibold">Arbeitsplan</h3>
-        <ArbeitsplanEditor :arbeitsgaenge="b.arbeitsgaenge" :kunde-id="b.kundeId" :teilenummer="b.teilenummer" ohne-speichern />
+        <ArbeitsplanEditor :arbeitsgaenge="b.arbeitsgaenge" :kunde-id="b.kundeId" :teilenummer="b.teilenummer" ohne-speichern :bauteil-id="b.id" :schreibgeschuetzt="!darf" />
       </section>
     </StammDialog>
     <VergleichWahlDialog v-if="wahl && b" :kunde-id="b.kundeId" :titel="b.name || b.teilenummer" :bauteil-id="b.id" :neu="wahl.neu ?? null" @schliessen="wahl = null" />

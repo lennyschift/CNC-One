@@ -468,8 +468,9 @@ def laden(m, uid):
 def smtp_senden(s, msg, empfaenger, bezug=None):
 	"""Verschickt die Mail über den SMTP-Server des Postfachs und legt den Eintrag im Versandprotokoll an (Antwort des
 	Servers, abgelehnte Empfänger). `bezug` = (Doctype, Name) des Belegs, zu dem die Mail gehört."""
-	from cnc_one.logic import versand
+	from cnc_one.logic import programm, versand
 
+	programm.mail_pruefen(msg)
 	if not (s.smtp_server and s.benutzer):
 		frappe.throw(_("Bitte zuerst den SMTP-Server und den Benutzer des Postfachs eintragen."))
 	passwort = s.get_password("passwort", raise_exception=False)

@@ -3,7 +3,9 @@ import { ref } from 'vue';
 import { useEventListener } from '@vueuse/core';
 import { UploadCloud } from '@lucide/vue';
 
-defineProps({ titel: { type: String, default: 'Dateien hier ablegen' }, text: { type: String, default: '' } });
+// still: auf dieser Seite nehmen nur einzelne Flächen Dateien an (z. B. CNC-Programme am Arbeitsgang). Daneben abgelegte
+// Dateien werden verworfen, statt in der Workbench zu landen.
+const props = defineProps({ titel: { type: String, default: 'Dateien hier ablegen' }, text: { type: String, default: '' }, still: { type: Boolean, default: false } });
 const emit = defineEmits(['dateien']);
 const aktiv = ref(false);
 let zaehler = 0;
@@ -14,7 +16,7 @@ const hatDateien = (e) => Array.from(e.dataTransfer?.types ?? []).includes('File
 const imDialog = (e) => !!e.target?.closest?.('.fixed.inset-0, [role="dialog"]');
 
 useEventListener(window, 'dragenter', (e) => {
-  if (!hatDateien(e) || imDialog(e)) return;
+  if (!hatDateien(e) || imDialog(e) || props.still) return;
   zaehler++;
   aktiv.value = true;
 });
@@ -31,7 +33,7 @@ useEventListener(window, 'drop', (e) => {
   e.preventDefault();
   zaehler = 0;
   aktiv.value = false;
-  if (imDialog(e)) return;
+  if (imDialog(e) || props.still) return;
   const files = Array.from(e.dataTransfer.files);
   if (files.length) emit('dateien', files);
 });

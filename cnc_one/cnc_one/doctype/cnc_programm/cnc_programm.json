@@ -1,0 +1,166 @@
+{
+ "actions": [],
+ "creation": "2026-10-18 09:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "dateiname",
+  "version",
+  "gruppe",
+  "bauteil",
+  "revision",
+  "arbeitsgang",
+  "maschine",
+  "fertigungsbauteil",
+  "datei",
+  "groesse",
+  "sha256",
+  "werkzeuge",
+  "bemerkung",
+  "hochgeladen_von",
+  "hochgeladen_am"
+ ],
+ "fields": [
+  {
+   "fieldname": "dateiname",
+   "fieldtype": "Data",
+   "label": "Dateiname",
+   "reqd": 1,
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "version",
+   "fieldtype": "Int",
+   "label": "Version",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "gruppe",
+   "fieldtype": "Data",
+   "label": "Programm (gleich für alle Versionen)",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "bauteil",
+   "fieldtype": "Link",
+   "label": "Bauteil",
+   "options": "Bauteil",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "revision",
+   "fieldtype": "Data",
+   "label": "Erstellt für Revision",
+   "read_only": 1
+  },
+  {
+   "fieldname": "arbeitsgang",
+   "fieldtype": "Data",
+   "label": "Arbeitsgang",
+   "read_only": 1,
+   "in_list_view": 1
+  },
+  {
+   "fieldname": "maschine",
+   "fieldtype": "Link",
+   "label": "Maschine",
+   "options": "Maschine",
+   "read_only": 1,
+   "description": "Maschine des Arbeitsgangs beim Hochladen"
+  },
+  {
+   "fieldname": "fertigungsbauteil",
+   "fieldtype": "Data",
+   "label": "Hochgeladen in der Fertigung",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "datei",
+   "fieldtype": "Attach",
+   "label": "Datei",
+   "read_only": 1
+  },
+  {
+   "fieldname": "groesse",
+   "fieldtype": "Int",
+   "label": "Größe (Byte)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "sha256",
+   "fieldtype": "Data",
+   "label": "Prüfwert (SHA-256)",
+   "read_only": 1,
+   "search_index": 1
+  },
+  {
+   "fieldname": "werkzeuge",
+   "fieldtype": "JSON",
+   "label": "Ausgelesene Werkzeuge",
+   "read_only": 1
+  },
+  {
+   "fieldname": "bemerkung",
+   "fieldtype": "Small Text",
+   "label": "Was ist neu",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hochgeladen_von",
+   "fieldtype": "Link",
+   "label": "Hochgeladen von",
+   "options": "User",
+   "read_only": 1
+  },
+  {
+   "fieldname": "hochgeladen_am",
+   "fieldtype": "Datetime",
+   "label": "Hochgeladen am",
+   "read_only": 1,
+   "in_list_view": 1
+  }
+ ],
+ "links": [],
+ "modified": "2026-10-18 09:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "CNC One",
+ "name": "CNC Programm",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "role": "System Manager",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Admin",
+   "read": 1,
+   "report": 1
+  },
+  {
+   "role": "CNC Vertrieb",
+   "read": 1
+  },
+  {
+   "role": "CNC Fertigung",
+   "read": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": [],
+ "autoname": "NC-.######",
+ "naming_rule": "Expression (old style)",
+ "title_field": "dateiname",
+ "show_title_field_in_link": 1,
+ "search_fields": "dateiname",
+ "track_changes": 1,
+ "allow_rename": 0,
+ "icon": "file-code"
+}

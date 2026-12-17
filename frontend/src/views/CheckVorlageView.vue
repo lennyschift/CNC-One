@@ -5,6 +5,7 @@ import { ref, computed, onMounted } from 'vue';
 import { Check, Plus, Trash2, ChevronUp, ChevronDown, RotateCcw, ClipboardCheck, CalendarClock } from '@lucide/vue';
 import StammNav from '../components/StammNav.vue';
 import Toggle from '../components/Toggle.vue';
+import ProgrammEinstellungen from '../components/ProgrammEinstellungen.vue';
 import { call } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
 import { useFertigung } from '../stores/fertigung.js';
@@ -81,6 +82,7 @@ async function speichern() {
       <input v-model.number="vorlauf" type="number" min="0" max="30" class="field !w-20 !py-1.5 text-right text-sm tnum" :disabled="!darf" @change="vorlaufSpeichern" />
       <span class="text-sm text-mute">Arbeitstage</span>
     </section>
+    <ProgrammEinstellungen class="mb-4" />
     <section class="card overflow-hidden">
       <div v-for="(p, i) in punkte" :key="p.id" class="flex flex-wrap items-center gap-3 border-b border-line px-4 py-3 last:border-0" :class="p.aktiv ? '' : 'opacity-60'">
         <ClipboardCheck :size="16" class="shrink-0 text-accent" />

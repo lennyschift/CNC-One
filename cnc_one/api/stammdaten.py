@@ -202,6 +202,7 @@ def maschine_ui(d):
 		"id": d.name, "name": d.maschinenname, "satz": d.satz or 0, "bemerkung": d.bemerkung or "", "aktiv": bool(d.aktiv),
 		"arbeitsgaenge": [z.strip() for z in (d.arbeitsgaenge or "").splitlines() if z.strip()],
 		"automation": "ja" if d.automation else "nein", "stundenTag": d.stunden_tag or 8,
+		"steuerung": d.steuerung or "", "steuerungTyp": d.steuerung_typ or "", "magazinPlaetze": d.magazin_plaetze or 0,
 	}
 
 
@@ -217,6 +218,12 @@ def maschine_setzen(doc, d):
 		doc.automation = 1 if d.get("automation") in (True, 1, "ja") else 0
 	if "stundenTag" in d:
 		doc.stunden_tag = min(24, max(0, float(d.get("stundenTag") or 0))) or 8
+	if "steuerung" in d:
+		doc.steuerung = _text(d.get("steuerung"))
+	if "steuerungTyp" in d:
+		doc.steuerung_typ = _text(d.get("steuerungTyp"))
+	if "magazinPlaetze" in d:
+		doc.magazin_plaetze = max(0, int(float(d.get("magazinPlaetze") or 0)))
 
 
 ISO_GRUPPEN = ("P", "M", "K", "N", "S", "H", "O")

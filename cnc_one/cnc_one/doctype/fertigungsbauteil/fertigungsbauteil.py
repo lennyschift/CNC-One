@@ -38,6 +38,11 @@ class Fertigungsbauteil(Document):
 		neu = "Fertig" if stati and all(s == "Fertig" for s in stati) else "In Fertigung"
 		frappe.db.set_value("Auftrag", self.auftrag, "status", neu, update_modified=False)
 
+	def on_trash(self):
+		from cnc_one.api import programm
+
+		programm.fertigung_geloescht(self.name)
+
 	# ------------------------------------------------------------------ Zugriff
 	def arbeitsgang(self, ag_id):
 		for a in self.arbeitsgaenge:
