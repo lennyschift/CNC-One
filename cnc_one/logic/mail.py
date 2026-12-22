@@ -372,19 +372,23 @@ def _ssl():
 
 def imap_verbinden(s):
 	"""Angemeldete IMAP-Verbindung mit den Einstellungen."""
+	from cnc_one.logic import mailfehler
+
 	if not (s.imap_server and s.benutzer):
 		frappe.throw(_("Bitte zuerst Server und Benutzer des Postfachs eintragen."))
 	passwort = s.get_password("passwort", raise_exception=False)
 	if not passwort:
 		frappe.throw(_("Bitte zuerst das Passwort des Postfachs eintragen."))
 	port = int(s.imap_port or (993 if s.verschluesselung == "SSL/TLS" else 143))
-	if s.verschluesselung == "SSL/TLS":
-		m = imaplib.IMAP4_SSL(s.imap_server, port, ssl_context=_ssl(), timeout=30)
-	else:
-		m = imaplib.IMAP4(s.imap_server, port, timeout=30)
-		if s.verschluesselung == "STARTTLS":
-			m.starttls(_ssl())
-	m.login(s.benutzer, passwort)
+	with mailfehler.klartext(s.imap_server, port, s.benutzer):
+		if s.verschluesselung == "SSL/TLS":
+			m = imaplib.IMAP4_SSL(s.imap_server, port, ssl_context=_ssl(), timeout=30)
+		else:
+			m = imaplib.IMAP4(s.imap_server, port, timeout=30)
+			if s.verschluesselung == "STARTTLS":
+				m.starttls(_ssl())
+		with mailfehler.anmeldung(s.imap_server, s.benutzer):
+			m.login(s.benutzer, passwort)
 	return m
 
 
@@ -468,7 +472,7 @@ def laden(m, uid):
 def smtp_senden(s, msg, empfaenger, bezug=None):
 	"""Verschickt die Mail über den SMTP-Server des Postfachs und legt den Eintrag im Versandprotokoll an (Antwort des
 	Servers, abgelehnte Empfänger). `bezug` = (Doctype, Name) des Belegs, zu dem die Mail gehört."""
-	from cnc_one.logic import programm, versand
+	from cnc_one.logic import mailfehler, programm, versand
 
 	programm.mail_pruefen(msg)
 	if not (s.smtp_server and s.benutzer):
@@ -477,29 +481,39 @@ def smtp_senden(s, msg, empfaenger, bezug=None):
 	if not passwort:
 		frappe.throw(_("Bitte zuerst das Passwort des Postfachs eintragen."))
 	port = int(s.smtp_port or (465 if s.verschluesselung == "SSL/TLS" else 587))
-	if s.verschluesselung == "SSL/TLS":
-		k = smtplib.SMTP_SSL(s.smtp_server, port, context=_ssl(), timeout=30)
-	else:
-		k = smtplib.SMTP(s.smtp_server, port, timeout=30)
-		if s.verschluesselung == "STARTTLS":
-			k.starttls(context=_ssl())
 	antwort = {}
-	try:
-		k.login(s.benutzer, passwort)
-		# smtplib gibt die Antwort auf DATA („250 OK queued as …“) nicht zurück: mitschreiben
-		daten = getattr(k, "data", None)
-		if daten:
-			def _data(m):
-				antwort["r"] = daten(m)
-				return antwort["r"]
 
-			k.data = _data
-		abgelehnt = k.send_message(msg, from_addr=s.benutzer, to_addrs=empfaenger)
-	finally:
+	def stand():
+		# bricht die Verbindung nach Beginn der Übertragung ab, kann die Mail trotzdem angekommen sein
+		if antwort.get("begonnen"):
+			return _("Es ist unklar, ob die Mail verschickt wurde. Bitte vor dem erneuten Senden beim Empfänger nachfragen.")
+		return _("Die Mail wurde nicht verschickt.")
+
+	with mailfehler.klartext(s.smtp_server, port, s.benutzer, stand):
+		if s.verschluesselung == "SSL/TLS":
+			k = smtplib.SMTP_SSL(s.smtp_server, port, context=_ssl(), timeout=30)
+		else:
+			k = smtplib.SMTP(s.smtp_server, port, timeout=30)
+			if s.verschluesselung == "STARTTLS":
+				k.starttls(context=_ssl())
 		try:
-			k.quit()
-		except Exception:
-			pass
+			k.login(s.benutzer, passwort)
+			# smtplib gibt die Antwort auf DATA („250 OK queued as …“) nicht zurück: mitschreiben
+			daten = getattr(k, "data", None)
+			if daten:
+				def _data(m):
+					antwort["begonnen"] = True
+					antwort["r"] = daten(m)
+					antwort["begonnen"] = False
+					return antwort["r"]
+
+				k.data = _data
+			abgelehnt = k.send_message(msg, from_addr=s.benutzer, to_addrs=empfaenger)
+		finally:
+			try:
+				k.quit()
+			except Exception:
+				pass
 	versand.merken(msg, empfaenger, antwort.get("r"), abgelehnt if isinstance(abgelehnt, dict) else None, bezug)
 
 
@@ -543,7 +557,7 @@ def _kopie_ablegen(s, msg):
 			return ordner, _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner or "Gesendet", fehler)
 	except Exception as e:
 		frappe.clear_messages()
-		return ordner, _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner or "Gesendet", str(e)[:200])
+		return ordner, _("Die Kopie liegt nicht im Ordner „{0}“: {1}").format(ordner or "Gesendet", str(e)[:500])
 	return ordner, ""
 
 

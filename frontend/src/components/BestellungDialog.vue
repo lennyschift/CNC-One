@@ -23,7 +23,8 @@ import { textAusSeite } from '../lib/zeichnungText.js';
 import { istScan, ocrStarten } from '../lib/ocr.js';
 import { bestellungLesen, positionenAus, zeilenAus, vorlageAus, ROLLEN } from '../lib/bestellung.js';
 import { bestellungFinden, dateienZuordnen } from '../lib/bestellimport.js';
-import { formatNr } from '../lib/serien.js';
+import { formatNr, bereichText, listeText } from '../lib/serien.js';
+import { serienAbgleich, standardStart } from '../lib/serienAbgleich.js';
 import { eur } from '../lib/format.js';
 import { useBelege } from '../stores/belege.js';
 import { useUi } from '../stores/ui.js';
@@ -192,7 +193,7 @@ function neuePosition(p) {
     aktiv: true, bestellposition: p.bestellposition ?? '', kundenSerialnr: p.kundenSerialnr ?? '', teilenummer: p.teilenummer ?? '', bezeichnung: p.bezeichnung ?? '',
     menge: p.menge ?? 1, preis: p.preis ?? 0, preiseinheit: p.preiseinheit ?? 1, betrag: p.betrag ?? null, termin: p.termin ?? '', text: p.text ?? '',
     einheit: p.einheit ?? '', zeichnungsdatum: p.zeichnungsdatum ?? '', zeichnungsnr: p.zeichnungsnr ?? '', index: p.index ?? '', angaben: p.angaben ?? [],
-    serien: p.serien ?? null, serienUebernehmen: false, serienAuftrag: null,
+    serien: p.serien ?? null, serienAuftrag: null, serienBelegt: [], serienEntschieden: false, serienManuell: false,
     bauteil: null, quellen: [], quelle: -1, abgleich: null, letzterAuftrag: null, preisform: '', auftragKey: '', erwartet: null,
     // Seriennummern laut Bestellung haben Vorrang vor der nächsten Nummer am Bauteil
     serienStart: p.serien ? formatNr(p.serien.von, p.serien.stellen) : '',
@@ -228,14 +229,14 @@ async function abgleichen() {
     // die gewählte Quelle bleibt gewählt, wenn es sie noch gibt
     const vorher = p.quelle >= 0 ? p.quellen[p.quelle] : null;
     const ohneAngebot = p.quelle === -2 && p.geladen; // „ohne Angebot“ selbst gewählt
-    Object.assign(p, { bauteil: s.bauteil, quellen: s.quellen ?? [], letzterAuftrag: s.letzterAuftrag ?? null, auftragKey: s.auftragKey ?? '', erwartet: s.erwartet ?? null, serienAuftrag: s.serienAuftrag ?? null });
+    Object.assign(p, { bauteil: s.bauteil, quellen: s.quellen ?? [], letzterAuftrag: s.letzterAuftrag ?? null, auftragKey: s.auftragKey ?? '', erwartet: s.erwartet ?? null, serienAuftrag: s.serienAuftrag ?? null, serienBelegt: s.serienBelegt ?? [] });
     if (!p.teilenummer && s.teilenummer) p.teilenummer = s.teilenummer;
     const gleich = vorher ? p.quellen.findIndex((q) => q.angebot === vorher.angebot && q.angebotKey === vorher.angebotKey) : -1;
     p.quelle = ohneAngebot ? -2 : gleich >= 0 ? gleich : s.quelle ?? -1;
     p.geladen = true;
     p.abgleich = s.abgleich ?? null;
     if (!p.preisform) p.preisform = vorschlagPreisform(p);
-    if (s.bauteil?.seriennummern && !p.serienStart) p.serienStart = formatNr((s.bauteil.letzteSeriennummer || 0) + 1, s.bauteil.serienStellen);
+    serienVorbelegen(p);
   });
 }
 let warten = null;
@@ -272,27 +273,48 @@ const bestellungVon = (p) => ({
   preis: p.preis, preiseinheit: p.preiseinheit, betrag: p.betrag, termin: p.termin, zeichnungsdatum: p.zeichnungsdatum,
   zeichnungsnr: p.zeichnungsnr, index: p.index, angaben: p.angaben, serien: p.serien,
 });
-// Seriennummern laut Bestellung gegen Bauteil und Auftrag: Meldungen für die Position
-const snText = (von, bis, stellen) => `${formatNr(von, stellen)} bis ${formatNr(bis, stellen)}`;
-function serienMeldungen(p) {
-  const s = p.serien;
-  if (!s) return [];
-  const m = [];
-  if (s.anzahl !== p.menge) m.push({ warn: true, text: `Die Bestellung nennt ${s.anzahl} Seriennummern für ${p.menge} Stück.` });
-  if (s.luecken) m.push({ warn: true, text: 'Die Seriennummern sind nicht fortlaufend (Lücken).' });
-  if (!p.bauteil && !props.auftrag) m.push({ warn: false, text: 'Neues Bauteil: es wird mit Seriennummern angelegt, die Nummern laut Bestellung kommen in den Auftrag.' });
-  if (p.bauteil && !p.bauteil.seriennummern) m.push({ warn: true, text: `Am Bauteil sind noch keine Seriennummern eingeschaltet. Auf der Bestellung gefunden: wird beim ${props.auftrag ? 'Koppeln' : 'Anlegen'} eingeschaltet und übernommen.` });
-  if (props.auftrag) {
-    const a = p.serienAuftrag;
-    if (!a) m.push({ warn: false, text: 'Im Auftrag stehen noch keine Seriennummern, sie werden aus der Bestellung übernommen.' });
-    else if (a.von !== s.von || a.bis !== s.bis) m.push({ warn: true, abweichung: true, text: `Im Auftrag stehen ${snText(a.von, a.bis, a.stellen)}, die Bestellung nennt ${snText(s.von, s.bis, s.stellen)}.` });
-    else m.push({ warn: false, ok: true, text: 'Passt zum Auftrag.' });
-  } else if (p.bauteil?.seriennummern) {
-    const naechste = (p.bauteil.letzteSeriennummer || 0) + 1;
-    if (s.von !== naechste) m.push({ warn: true, text: `Das System würde ab ${formatNr(naechste, p.bauteil.serienStellen)} vergeben (zuletzt ${formatNr(p.bauteil.letzteSeriennummer || 0, p.bauteil.serienStellen)}). Übernommen wird die Bestellung.` });
-    else m.push({ warn: false, ok: true, text: 'Passt zur nächsten Nummer am Bauteil.' });
-  }
-  return m;
+// ------------------------------------------------------------------ Seriennummern
+// Bestellung und CNC One nebeneinander, die erste Nummer frei wählbar (Kundennummern sind manchmal falsch oder durcheinander)
+const snText = (von, bis, stellen) => bereichText(von, bis, stellen);
+const mitSerien = (p) => !!(p.serien || p.serienManuell || p.serienAuftrag || (!props.auftrag && p.bauteil?.seriennummern));
+const serienMengeVon = (p) => (props.auftrag ? (p.erwartet?.menge ?? p.menge) : p.menge);
+function serienEingabe(p) {
+  return { bestellung: p.serien, serienAuftrag: p.serienAuftrag, bauteil: p.bauteil, belegt: p.serienBelegt ?? [], menge: serienMengeVon(p), koppeln: !!props.auftrag };
+}
+function serienVorbelegen(p) {
+  if (p.serienEntschieden || !mitSerien(p)) return;
+  const e = serienEingabe(p);
+  const v = serienAbgleich({ ...e, start: '' });
+  const start = standardStart({ ...e, cnc: v.cnc });
+  if (start) p.serienStart = formatNr(start, v.stellen);
+}
+// in dieser Bestellung schon gewählte Bereiche desselben Bauteils (zwei Positionen dürfen sich nicht überschneiden)
+function serienAndere(p) {
+  if (!p.bauteil?.id) return [];
+  return aktive.value.filter((x) => x !== p && x.bauteil?.id === p.bauteil.id && mitSerien(x)).map((x) => serienAbgleich({ ...serienEingabe(x), start: x.serienStart }).gewaehlt).filter(Boolean);
+}
+const serienSicht = (p) => serienAbgleich({ ...serienEingabe(p), andere: serienAndere(p), start: p.serienStart, entschieden: p.serienEntschieden });
+function serienWaehlen(p, von) {
+  p.serienStart = formatNr(von, serienSicht(p).stellen);
+  p.serienEntschieden = true;
+}
+function serienVonHand(p) { p.serienManuell = true; p.serienEntschieden = true; if (!p.serienStart) serienVorbelegen(p); }
+function serienEntfernen(p) { p.serienManuell = false; p.serienStart = ''; }
+// Was an den Server geht: die gewählten Nummern (die Bestellung selbst bleibt in den Bestellangaben erhalten)
+function serienGewaehlt(p) {
+  if (!mitSerien(p)) return null;
+  const s = serienSicht(p);
+  return s.gewaehlt ? { von: s.gewaehlt.von, bis: s.gewaehlt.bis, stellen: s.stellen, anzahl: s.gewaehlt.bis - s.gewaehlt.von + 1 } : null;
+}
+// Hält die Seriennummern-Prüfung eine Position auf? Dann gibt es einen Text dazu.
+function serienProblem(p) {
+  if (!mitSerien(p)) return '';
+  const name = p.bestellposition ? `Position ${p.bestellposition}` : p.teilenummer || p.bauteil?.teilenummer || 'Eine Position';
+  const s = serienSicht(p);
+  if (s.meldungen.some((m) => m.art === 'fehler')) return `${name}: Seriennummern prüfen.`;
+  if (!s.gewaehlt && !props.auftrag) return `${name}: bitte die erste Seriennummer eingeben.`;
+  if (s.entscheiden) return `${name}: Seriennummern weichen ab, bitte Bestellung, CNC One oder eigene Nummer wählen.`;
+  return '';
 }
 // Betrag laut Bestellung passt nicht zu Menge × Stückpreis (Tippfehler im PDF oder falsch gelesen)
 const betragAbweichung = (p) => (p.betrag && p.preis && p.menge && Math.abs(p.preis * p.menge - p.betrag) > Math.max(0.05, p.betrag * 0.01) ? p.preis * p.menge - p.betrag : 0);
@@ -312,11 +334,10 @@ const fehlt = computed(() => {
   if (ohne) return `Position ${ohne.bestellposition || ohne.teilenummer || ''}: ohne Angebot braucht es den Stückpreis der Bestellung.`;
   const ohneTeil = aktive.value.find((p) => p.quelle < 0 && !p.bauteil && !p.teilenummer.trim());
   if (ohneTeil) return 'Jede Position braucht eine Teilenummer oder ein Angebot.';
-  const serie = aktive.value.find((p) => p.bauteil?.seriennummern && !String(p.serienStart).trim());
-  if (serie) return `Für ${serie.bauteil.teilenummer} bitte die erste Seriennummer eingeben.`;
   return '';
 });
-const blockiert = computed(() => !!fehlt.value && !props.auftrag);
+const serienFehlt = computed(() => aktive.value.filter((p) => !props.auftrag || p.auftragKey).map(serienProblem).find(Boolean) ?? '');
+const blockiert = computed(() => (!!fehlt.value && !props.auftrag) || !!serienFehlt.value);
 
 // ------------------------------------------------------------------ Anlegen / Koppeln
 async function pdfAblegen(auftragId) {
@@ -348,7 +369,9 @@ async function anlegen() {
       const q = p.quellen[p.quelle];
       const gemeinsam = {
         menge: p.menge, termin: p.termin, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, bestellung: bestellungVon(p),
-        serienStart: p.bauteil?.seriennummern || p.serien ? String(p.serienStart) : '', serienBestellung: p.serien,
+        serienStart: serienGewaehlt(p) ? String(p.serienStart) : '',
+        // schaltet die Seriennummern am Bauteil ein, falls nötig (auch bei Nummern von Hand)
+        serienBestellung: serienGewaehlt(p) && !p.bauteil?.seriennummern ? { ...(p.serien ?? {}), ...serienGewaehlt(p) } : p.serien,
       };
       if (p.quelle >= 0 && q) return { ...gemeinsam, angebot: q.angebot, angebotKey: q.angebotKey, optionId: q.optionId, preisform: p.preisform };
       return { ...gemeinsam, bauteil: p.bauteil?.id ?? '', teilenummer: p.teilenummer, bezeichnung: p.bezeichnung };
@@ -367,10 +390,11 @@ async function anlegen() {
 }
 
 async function koppeln() {
-  if (arbeitet.value) return;
+  if (arbeitet.value || blockiert.value) return;
   arbeitet.value = true;
   try {
-    const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, termin: p.termin, bestellung: bestellungVon(p), serien: p.serien, serienUebernehmen: p.serienUebernehmen }));
+    // gewählte Nummern gelten; stehen sie schon so im Auftrag, ändert sich nichts
+    const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, termin: p.termin, bestellung: bestellungVon(p), serien: serienGewaehlt(p), serienUebernehmen: !!serienGewaehlt(p) }));
     let rec = await call('cnc_one.api.bestellung.koppeln', { auftrag: props.auftrag.id, positionen, kundenbestellnr: kopf.value.bestellnr, bestelldatum: kopf.value.datum || '' });
     try { rec = (await pdfAblegen(rec.id)) ?? rec; } catch { ui.toast('Die Angaben sind übernommen, das PDF ließ sich aber nicht ablegen.', 'warn'); }
     await zusatzAblegen(rec, (z) => (z.pos >= 0 && pos.value[z.pos]?.aktiv ? pos.value[z.pos].auftragKey : ''));
@@ -500,15 +524,28 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                     <div v-else class="text-xs"><span class="label mb-1 block">Im Auftrag</span><span v-if="p.auftragKey" class="text-ok">Position gefunden ({{ p.erwartet?.menge }} Stk)</span><span v-else class="text-warn">keine passende Position</span></div>
                   </div>
                   <p v-if="p.preiseinheit > 1" class="text-xs text-mute">Preis in der Bestellung je {{ p.preiseinheit }} Stück, umgerechnet auf ein Stück.</p>
-                  <!-- Seriennummern laut Bestellung -->
-                  <div v-if="p.serien" class="rounded-xl border border-line px-3 py-2 text-xs">
-                    <div class="flex flex-wrap items-center gap-2"><Hash :size="13" class="text-accent" /><span class="font-medium">Seriennummern laut Bestellung</span>
-                      <span class="tnum">{{ p.serien.praefix ? `${p.serien.praefix}/` : '' }}{{ snText(p.serien.von, p.serien.bis, p.serien.stellen) }} · {{ p.serien.anzahl }} Stk</span></div>
-                    <p v-for="(m, mi) in serienMeldungen(p)" :key="mi" class="mt-1 flex items-start gap-1.5" :class="m.ok ? 'text-ok' : m.warn ? 'text-warn' : 'text-mute'">
-                      <CheckCircle2 v-if="m.ok" :size="13" class="mt-px shrink-0" /><AlertTriangle v-else-if="m.warn" :size="13" class="mt-px shrink-0" /><CircleHelp v-else :size="13" class="mt-px shrink-0" />{{ m.text }}
-                      <label v-if="m.abweichung" class="ml-auto flex shrink-0 cursor-pointer items-center gap-1 text-ink"><input v-model="p.serienUebernehmen" type="checkbox" class="accent-[var(--color-accent)]" /> laut Bestellung übernehmen</label>
+                  <!-- Seriennummern: Bestellung und CNC One nebeneinander, erste Nummer frei wählbar -->
+                  <div v-if="mitSerien(p)" class="rounded-xl border px-3 py-2.5 text-xs" :class="serienProblem(p) ? 'border-warn/60 bg-warn/5' : 'border-line'">
+                    <div class="mb-1.5 flex flex-wrap items-center gap-2"><Hash :size="13" class="text-accent" /><span class="font-medium">Seriennummern</span>
+                      <button v-if="p.serienManuell && !p.serien && !p.serienAuftrag" type="button" class="ml-auto text-mute hover:text-warn" @click="serienEntfernen(p)">keine Seriennummern</button></div>
+                    <div class="grid gap-x-4 gap-y-1 sm:grid-cols-[auto_1fr_auto]">
+                      <span class="text-mute">Laut Bestellung</span>
+                      <span class="tnum"><template v-if="p.serien">{{ p.serien.praefix ? `${p.serien.praefix}/` : '' }}{{ p.serien.luecken ? listeText(p.serien.nummern, serienSicht(p).stellen) : snText(p.serien.von, p.serien.bis, serienSicht(p).stellen) }} · {{ p.serien.anzahl }} Stk</template><span v-else class="text-mute">keine gefunden</span></span>
+                      <button v-if="p.serien" type="button" class="rounded-full border px-2.5 py-0.5" :class="serienSicht(p).gewaehlt?.von === p.serien.von ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute hover:text-ink'" @click="serienWaehlen(p, p.serien.von)">übernehmen</button><span v-else />
+                      <span class="text-mute">{{ serienSicht(p).cnc?.quelle === 'auftrag' ? 'Im Auftrag' : 'Laut CNC One' }}</span>
+                      <span class="tnum"><template v-if="serienSicht(p).cnc">{{ snText(serienSicht(p).cnc.von, serienSicht(p).cnc.bis, serienSicht(p).stellen) }}<span v-if="serienSicht(p).cnc.quelle === 'bauteil'" class="text-mute"> · zuletzt vergeben {{ p.bauteil?.letzteSeriennummer ? formatNr(p.bauteil.letzteSeriennummer, serienSicht(p).stellen) : 'keine' }}</span></template><span v-else class="text-mute">noch keine Nummern am Bauteil</span></span>
+                      <button v-if="serienSicht(p).cnc" type="button" class="rounded-full border px-2.5 py-0.5" :class="serienSicht(p).gewaehlt?.von === serienSicht(p).cnc.von ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute hover:text-ink'" @click="serienWaehlen(p, serienSicht(p).cnc.von)">übernehmen</button><span v-else />
+                    </div>
+                    <div class="mt-2 flex flex-wrap items-end gap-3">
+                      <SerienFeld :model-value="p.serienStart" :stellen="serienSicht(p).stellen" :label="auftrag ? 'Im Auftrag ab' : 'Erste Seriennummer'" class="w-40" @update:model-value="p.serienStart = $event; p.serienEntschieden = true" />
+                      <span v-if="serienSicht(p).gewaehlt" class="pb-2 text-sm">→ <span class="font-semibold tnum">{{ snText(serienSicht(p).gewaehlt.von, serienSicht(p).gewaehlt.bis, serienSicht(p).stellen) }}</span> <span class="text-mute">({{ serienMengeVon(p) }} Stk)</span></span>
+                    </div>
+                    <p v-for="(m, mi) in serienSicht(p).meldungen" :key="mi" class="mt-1 flex items-start gap-1.5" :class="{ ok: 'text-ok', warn: 'text-warn', fehler: 'text-accent', info: 'text-mute' }[m.art]">
+                      <CheckCircle2 v-if="m.art === 'ok'" :size="13" class="mt-px shrink-0" /><AlertTriangle v-else-if="m.art !== 'info'" :size="13" class="mt-px shrink-0" /><CircleHelp v-else :size="13" class="mt-px shrink-0" />{{ m.text }}
                     </p>
+                    <p v-if="serienSicht(p).entscheiden" class="mt-1.5 font-medium text-warn">Bitte wählen: Bestellung übernehmen, CNC One übernehmen oder eine eigene erste Nummer eintragen.</p>
                   </div>
+                  <button v-else-if="!auftrag || p.auftragKey" type="button" class="inline-flex items-center gap-1 self-start text-xs text-mute hover:text-accent" @click="serienVonHand(p)"><Hash :size="12" /> Seriennummern angeben</button>
                   <!-- alles, was im PDF zu dieser Position steht -->
                   <details v-if="p.angaben?.length" class="rounded-xl border border-line px-3 py-2 text-xs" open>
                     <summary class="cursor-pointer text-mute">Laut Bestellung (alle Spalten)</summary>
@@ -539,7 +576,6 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                       <button type="button" class="rounded-full border px-3 py-1" :class="p.preisform === 'Bestellung' ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute'" @click="p.preisform = 'Bestellung'">wie bestellt: alles im Stückpreis</button>
                       <button type="button" class="rounded-full border px-3 py-1" :class="p.preisform === 'Angebot' ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute'" @click="p.preisform = 'Angebot'">wie angeboten: Stückpreis und Kosten</button>
                     </div>
-                    <SerienFeld v-if="!auftrag && p.bauteil?.seriennummern" v-model="p.serienStart" :stellen="p.bauteil.serienStellen" label="Erste Seriennummer" :hint="p.bauteil.letzteSeriennummer ? `zuletzt ${formatNr(p.bauteil.letzteSeriennummer, p.bauteil.serienStellen)}` : ''" class="w-44" />
                     <button v-if="pos.length > 1" type="button" class="ml-auto inline-flex items-center gap-1 text-xs text-mute hover:text-warn" @click="pos.splice(i, 1)"><Trash2 :size="13" /> entfernen</button>
                   </div>
                 </div>
@@ -574,9 +610,10 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
               <template v-if="!auftrag"> · <span class="font-semibold tnum">{{ eur(summe) }}</span> netto</template>
               <span v-if="abweichungen" class="ml-2 text-warn">· {{ abweichungen }} mit Preisabweichung (Toleranz {{ String(toleranz).replace('.', ',') }} %)</span>
             </div>
-            <span v-if="fehlt" class="text-xs" :class="auftrag ? 'text-mute' : 'text-warn'">{{ fehlt }}</span>
+            <span v-if="serienFehlt" class="text-xs text-warn">{{ serienFehlt }}</span>
+            <span v-else-if="fehlt" class="text-xs" :class="auftrag ? 'text-mute' : 'text-warn'">{{ fehlt }}</span>
             <button class="btn ml-auto" @click="emit('schliessen')">Abbrechen</button>
-            <button v-if="auftrag" class="btn btn-primary" :disabled="arbeitet || !kunde" @click="koppeln"><Link2 :size="16" /> An Auftrag koppeln</button>
+            <button v-if="auftrag" class="btn btn-primary" :disabled="arbeitet || !kunde || !!serienFehlt" @click="koppeln"><Link2 :size="16" /> An Auftrag koppeln</button>
             <button v-else class="btn btn-primary" :disabled="arbeitet || blockiert" @click="anlegen"><ShoppingCart :size="16" /> Auftrag anlegen</button>
           </footer>
         </div>

@@ -33,6 +33,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -93,6 +94,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -150,6 +152,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 90,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -213,6 +216,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 90,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -282,6 +286,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 35.5,
    "express": 150,
@@ -356,6 +361,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 35.5,
    "express": 150,
@@ -377,6 +383,308 @@
    ],
    "gesamt": 445.5,
    "stueckpreis": 44.55
+  }
+ },
+ {
+  "name": "einmalkosten ohne text heissen entwicklungskosten",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 0,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": false,
+    "stufen": []
+   },
+   "arbeitsgaenge": [],
+   "einmalkosten": 250
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 10,
+   "mat": 4,
+   "pauschal": 0,
+   "einmal": 250,
+   "mess": 20,
+   "sonder": 0,
+   "express": 0,
+   "stufen": [],
+   "zeilen": [
+    {
+     "typ": "teil",
+     "label": "Testteil",
+     "menge": 10,
+     "einzel": 14,
+     "betrag": 140
+    },
+    {
+     "typ": "kosten",
+     "label": "Rüstkosten",
+     "menge": 1,
+     "betrag": 100
+    },
+    {
+     "typ": "kosten",
+     "label": "Einmalkosten: Entwicklungskosten",
+     "menge": 1,
+     "betrag": 250
+    },
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    }
+   ],
+   "gesamt": 510,
+   "stueckpreis": 51
+  }
+ },
+ {
+  "name": "einmal und sonderkosten mit eigenem text",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 35.5,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": false,
+    "stufen": []
+   },
+   "arbeitsgaenge": [],
+   "einmalkosten": 400,
+   "einmalkostenText": "Entwicklung Vorrichtung",
+   "sonderkostenText": "  Prüfzeugnis 3.1 "
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 10,
+   "mat": 4,
+   "pauschal": 0,
+   "einmal": 400,
+   "mess": 20,
+   "sonder": 35.5,
+   "express": 0,
+   "stufen": [],
+   "zeilen": [
+    {
+     "typ": "teil",
+     "label": "Testteil",
+     "menge": 10,
+     "einzel": 14,
+     "betrag": 140
+    },
+    {
+     "typ": "kosten",
+     "label": "Rüstkosten",
+     "menge": 1,
+     "betrag": 100
+    },
+    {
+     "typ": "kosten",
+     "label": "Einmalkosten: Entwicklung Vorrichtung",
+     "menge": 1,
+     "betrag": 400
+    },
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    },
+    {
+     "typ": "kosten",
+     "label": "Sonderkosten: Prüfzeugnis 3.1",
+     "menge": 1,
+     "betrag": 35.5
+    }
+   ],
+   "gesamt": 695.5,
+   "stueckpreis": 69.55
+  }
+ },
+ {
+  "name": "einmalkosten im stueckpreis",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 0,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "einmal": true
+   },
+   "staffel": {
+    "aktiv": false,
+    "stufen": []
+   },
+   "arbeitsgaenge": [],
+   "einmalkosten": 250
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 10,
+   "mat": 4,
+   "pauschal": 0,
+   "einmal": 250,
+   "mess": 20,
+   "sonder": 0,
+   "express": 0,
+   "stufen": [],
+   "zeilen": [
+    {
+     "typ": "teil",
+     "label": "Testteil",
+     "menge": 10,
+     "einzel": 39,
+     "betrag": 390
+    },
+    {
+     "typ": "kosten",
+     "label": "Rüstkosten",
+     "menge": 1,
+     "betrag": 100
+    },
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    }
+   ],
+   "gesamt": 510,
+   "stueckpreis": 51
+  }
+ },
+ {
+  "name": "fester preis mit einmal und sonderkosten",
+  "eingabe": {
+   "name": "Testteil",
+   "menge": 10,
+   "ruestMin": 60,
+   "satzRuest": 100,
+   "stueckMin": 6,
+   "satzStueck": 100,
+   "gewichtKg": 0.5,
+   "materialPreisKg": 8,
+   "pauschalMaterial": 0,
+   "pauschalAlsZeile": false,
+   "messkosten": 20,
+   "sonderkosten": 20,
+   "expresskosten": 0,
+   "inStueckpreis": {
+    "ruest": false,
+    "mess": false,
+    "sonder": false,
+    "express": false
+   },
+   "staffel": {
+    "aktiv": true,
+    "stufen": [
+     {
+      "menge": 5,
+      "extra": 0,
+      "preis": 14
+     },
+     {
+      "menge": 50,
+      "extra": 0
+     }
+    ]
+   },
+   "arbeitsgaenge": [],
+   "preisart": "fest",
+   "festpreis": 12.5,
+   "einmalkosten": 300,
+   "sonderkostenText": "Verpackung"
+  },
+  "erwartet": {
+   "menge": 10,
+   "setup": 100,
+   "unit": 10,
+   "mat": 4,
+   "pauschal": 0,
+   "einmal": 300,
+   "mess": 20,
+   "sonder": 20,
+   "express": 0,
+   "stufen": [
+    {
+     "menge": 5,
+     "extra": 0,
+     "stueckpreis": 14,
+     "gesamt": 410
+    },
+    {
+     "menge": 50,
+     "extra": 0,
+     "stueckpreis": 12.5,
+     "gesamt": 965
+    }
+   ],
+   "zeilen": [
+    {
+     "typ": "kosten",
+     "label": "Einmalkosten: Entwicklungskosten",
+     "menge": 1,
+     "betrag": 300
+    },
+    {
+     "typ": "kosten",
+     "label": "Messkosten",
+     "menge": 1,
+     "betrag": 20
+    },
+    {
+     "typ": "kosten",
+     "label": "Sonderkosten: Verpackung",
+     "menge": 1,
+     "betrag": 20
+    }
+   ],
+   "gesamt": 410,
+   "stueckpreis": 14
   }
  },
  {
@@ -426,6 +734,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -504,6 +813,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -574,6 +884,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 77,
    "express": 0,
@@ -642,6 +953,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -711,6 +1023,7 @@
    "unit": 10.67,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 0,
    "sonder": 0,
    "express": 0,
@@ -786,6 +1099,7 @@
    "unit": 5.47,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 0,
    "sonder": 0,
    "express": 0,
@@ -861,6 +1175,7 @@
    "unit": 4.27,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -939,6 +1254,7 @@
    "unit": 11.2,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1035,6 +1351,7 @@
    "unit": 4.27,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1103,6 +1420,7 @@
    "unit": 10,
    "mat": 0,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 0,
    "sonder": 0,
    "express": 0,
@@ -1159,6 +1477,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1209,6 +1528,7 @@
    "unit": 5.83,
    "mat": 4.8,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1272,6 +1592,7 @@
    "unit": 0.33,
    "mat": 2.33,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1335,6 +1656,7 @@
    "unit": 4.2,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 12.35,
    "sonder": 0,
    "express": 0,
@@ -1400,6 +1722,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1459,6 +1782,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 0,
    "sonder": 0,
    "express": 0,
@@ -1519,6 +1843,7 @@
    "unit": 10.6,
    "mat": 4,
    "pauschal": 90,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1589,6 +1914,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 35.5,
    "express": 0,
@@ -1660,6 +1986,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1742,6 +2069,7 @@
    "unit": 4.27,
    "mat": 4,
    "pauschal": 40,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1824,6 +2152,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 50,
    "express": 0,
@@ -1890,6 +2219,7 @@
    "unit": 10,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,
@@ -1967,6 +2297,7 @@
    "unit": 42.53,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 0,
    "sonder": 0,
    "express": 0,
@@ -2045,6 +2376,7 @@
    "unit": 11.38,
    "mat": 4,
    "pauschal": 0,
+   "einmal": 0,
    "mess": 20,
    "sonder": 0,
    "express": 0,

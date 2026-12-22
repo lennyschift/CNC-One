@@ -40,10 +40,13 @@ export function neuesTeil(name = 'Neues Bauteil') {
     aufmass: 0,
     pauschalMaterial: 0,
     pauschalAlsZeile: false,
+    einmalkosten: 0,
+    einmalkostenText: 'Entwicklungskosten', // Bezeichnung der Zeile im Angebot
     messkosten: 0,
     sonderkosten: 0,
+    sonderkostenText: '', // Bezeichnung im Angebot, leer = „Sonderkosten“
     expresskosten: 0,
-    inStueckpreis: { ruest: false, mess: false, sonder: false, express: false },
+    inStueckpreis: { ruest: false, einmal: false, mess: false, sonder: false, express: false },
     preisart: 'kalkuliert', // oder 'fest': Stückpreis ohne Kalkulation (festpreis, bei Staffeln je Stufe `preis`)
     festpreis: 0,
     zielpreis: 0, // Zielpreis je Stück zum Rückwärtskalkulieren (nur Vergleich, bei Staffeln je Stufe `ziel`)

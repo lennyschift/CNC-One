@@ -163,9 +163,9 @@ class TestAngebot(IntegrationTestCase):
 	def test_ablehnen_nur_nach_dem_senden(self):
 		r = self.speichern([teil("t1")])
 		with self.assertRaises(frappe.ValidationError):
-			angebot.ablehnen(r["id"])
+			angebot.ablehnen(r["id"], "zu-teuer")
 		angebot.senden(r["id"])
-		self.assertEqual(angebot.ablehnen(r["id"])["status"], "Abgelehnt")
+		self.assertEqual(angebot.ablehnen(r["id"], "zu-teuer")["status"], "Abgelehnt")
 
 	def test_entwurf_laesst_sich_loeschen(self):
 		r = self.speichern([teil("t1")])

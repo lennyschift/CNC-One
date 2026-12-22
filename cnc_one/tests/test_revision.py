@@ -45,7 +45,8 @@ class TestRevision(IntegrationTestCase):
 			{"revision": "B", "step_datei": "/private/files/zz-q-b.step"},
 		]}).insert()
 		self.assertEqual(revision.quellen("Z"), [])
-		gefunden = revision.quellen("zz flansch")
+		# auf der Test-VM liegen weitere ZZ-Teile gleichen Namens aus Handtests
+		gefunden = [x for x in revision.quellen("zz flansch") if x["kundeId"] == self.kunde]
 		self.assertEqual([x["id"] for x in gefunden], [b.name])
 		self.assertEqual([r["revision"] for r in gefunden[0]["revisionen"]], ["B", "A"])
 		self.assertEqual(revision.quellen(bauteil=b.name)[0]["teilenummer"], "ZZ-QUELLE-7")

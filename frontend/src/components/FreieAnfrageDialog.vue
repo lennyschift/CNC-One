@@ -3,8 +3,13 @@
 // selbst eintragen. Pro Lieferant entsteht eine Anfrage mit eigener Nummer und allen Positionen.
 // Mit `aendern` (die Anfragen eines Vorgangs) wird eine bestehende Anfrage geändert: es entsteht eine neue Fassung
 // (gleiche Nummer mit -1, -2 …), die bisherige bleibt unverändert und gilt als ersetzt.
+// Aus der Workbench (`angebotId`, `teile`): freie Anfrage zum Angebot, ohne Fremd-Arbeitsgang oder vollständiges
+// Rohmaterial; je Position Freitext, Menge, Einheit, Wunschtermin und optional das Bauteil (dann kann die geschwärzte
+// Zeichnung mit, Prüfung wie immer im Sendedialog).
 import { ref, reactive, computed, onMounted } from 'vue';
-import { X, Send, Plus, Trash2, Layers, ShieldCheck, PencilLine } from '@lucide/vue';
+import { X, Send, Plus, Trash2, Layers, ShieldCheck, PencilLine, Package } from '@lucide/vue';
+import DatumFeld from './DatumFeld.vue';
+import PartImage from './PartImage.vue';
 import RohmaterialPopup from './RohmaterialPopup.vue';
 import { anforderungenText } from '../lib/werkstoffbaum.js';
 import FormSymbol from './FormSymbol.vue';
@@ -20,25 +25,37 @@ import { repo } from '../data/repo.js';
 import { EINHEITEN, materialAbmessung } from '../lib/anfrage.js';
 import { useAnfragen } from '../stores/anfragen.js';
 
-const props = defineProps({ aendern: { type: Array, default: null } });
+const props = defineProps({ aendern: { type: Array, default: null }, angebotId: { type: String, default: '' }, teile: { type: Array, default: () => [] } });
 const emit = defineEmits(['schliessen', 'angelegt']);
 const anfragen = useAnfragen();
 const erste = props.aendern?.[0] ?? null;
 
 const ARTEN = ['Material', 'Fremdvergabe', 'Sonstiges'];
-const art = ref(erste?.art ?? 'Material');
+const art = ref(erste?.art ?? (props.angebotId ? 'Sonstiges' : 'Material'));
 const lieferanten = ref([]);
 const materialien = ref([]);
 const gewaehlt = reactive(Object.fromEntries((props.aendern ?? []).map((x) => [x.lieferantId, true])));
 const notiz = ref(erste?.notiz ?? '');
 const grund = ref('');
-const leer = () => ({ name: '', material: '', abmessung: '', anforderungen: '', bemerkung: '', einheit: 'Stk', mengen: [1], roh: null, laenge: 0, breite: 0, orig: null });
+const leer = () => ({ name: '', material: '', abmessung: '', anforderungen: '', bemerkung: '', einheit: 'Stk', mengen: [1], liefertermin: '', roh: null, laenge: 0, breite: 0, orig: null, teilId: '' });
 // Position einer bestehenden Anfrage zum Ändern; Bezug zu Bauteil/Arbeitsgang (Workbench) bleibt in `orig`
 const ausAnfrage = (p) => ({
   name: p.teil.name, material: p.teil.material, abmessung: p.abmessung, anforderungen: p.anforderungen, bemerkung: p.bemerkung ?? '', einheit: p.einheit || 'Stk',
-  mengen: [...p.mengen], roh: p.roh ? { ...p.roh } : null, laenge: p.roh?.laenge ?? 0, breite: p.roh?.breite ?? 0,
+  mengen: [...p.mengen], liefertermin: p.liefertermin || '', roh: p.roh ? { ...p.roh } : null, laenge: p.roh?.laenge ?? 0, breite: p.roh?.breite ?? 0,
   orig: { teilId: p.teilId, agId: p.agId, agName: p.agName, teil: { teilenummer: p.teil.teilenummer, zeichnungsnr: p.teil.zeichnungsnr } },
+  teilId: '',
 });
+// Bezug zu einem Bauteil des Angebots (nur aus der Workbench): Teilenummer und Zeichnung gehen mit, Bezeichnung als Vorschlag
+const teilVon = (p) => props.teile.find((t) => t.id === p.teilId) ?? null;
+function teilWaehlen(p, id) {
+  const vorher = teilVon(p);
+  p.teilId = id;
+  const t = teilVon(p);
+  p.orig = t ? { teilId: t.id, teil: { teilenummer: t.teilenummer || '', zeichnungsnr: t.zeichnungsnr || '' } } : null;
+  if (t && (!p.name.trim() || p.name === vorher?.name)) p.name = t.name || '';
+  if (t && !p.material.trim() && t.material) p.material = t.material;
+}
+const ohneTeilenummer = (p) => !!teilVon(p) && !teilVon(p).teilenummer;
 const ws = useWerkstoff();
 
 // Material: Rohmaterial aus dem Baum wählen statt frei schreiben; Werkstoff, Abmessung und Anforderungen ergeben sich daraus
@@ -89,7 +106,7 @@ const bereit = computed(() => auswahl.value.length && gueltig.value.length === p
 const ausgabe = (p) => ({
   ...(p.orig ?? {}),
   teil: { ...(p.orig?.teil ?? {}), name: p.name.trim(), material: p.material.trim() },
-  abmessung: p.abmessung.trim(), anforderungen: p.anforderungen, bemerkung: (p.bemerkung ?? '').trim(), einheit: p.einheit, mengen: sauber(p),
+  abmessung: p.abmessung.trim(), anforderungen: p.anforderungen, bemerkung: (p.bemerkung ?? '').trim(), einheit: p.einheit, mengen: sauber(p), liefertermin: p.liefertermin || '',
   roh: p.roh ? { ...p.roh, laenge: Number(p.laenge) || 0, breite: Number(p.breite) || 0 } : null,
 });
 
@@ -104,7 +121,7 @@ async function anlegen() {
   if (speichert.value || !bereit.value) return;
   speichert.value = true;
   const daten = { lieferanten: auswahl.value, art: art.value, notiz: notiz.value, positionen: positionen.map(ausgabe) };
-  const neu = erste ? await anfragen.aendern({ ...daten, vorgang: erste.vorgang, grund: grund.value }) : await anfragen.freiAnlegen(daten);
+  const neu = erste ? await anfragen.aendern({ ...daten, vorgang: erste.vorgang, grund: grund.value }) : await anfragen.freiAnlegen({ ...daten, angebotId: props.angebotId, frei: !!props.angebotId });
   speichert.value = false;
   if (neu) emit('angelegt', neu);
 }
@@ -117,6 +134,7 @@ async function anlegen() {
         <div class="card flex max-h-[94vh] w-[min(1240px,97vw)] flex-col overflow-hidden shadow-2xl">
           <header class="flex items-center justify-between border-b border-line px-6 py-4">
             <div v-if="erste"><h2 class="flex items-center gap-2 text-base font-semibold"><PencilLine :size="16" class="text-accent" /> Anfrage {{ erste.vorgang }} ändern</h2><p class="text-xs text-mute">Es entsteht eine neue Fassung mit -1, -2 … Die bisherige Anfrage bleibt mit Mails und Antworten erhalten und gilt als ersetzt.</p></div>
+            <div v-else-if="angebotId"><h2 class="text-base font-semibold">Freie Lieferantenanfrage zu {{ angebotId }}</h2><p class="text-xs text-mute">Ohne Fremd-Arbeitsgang oder Rohmaterial aus dem Baum: je Position frei beschreiben. Eine Nummer für alle Lieferanten (BCC), Antworten und Vergleich wie gewohnt.</p></div>
             <div v-else><h2 class="text-base font-semibold">Neue Lieferantenanfrage</h2><p class="text-xs text-mute">Frei erfasst, z. B. für Material. Eine Anfrage pro Lieferant.</p></div>
             <button class="grid h-8 w-8 place-items-center rounded-lg text-mute hover:bg-surface2" @click="emit('schliessen')"><X :size="18" /></button>
           </header>
@@ -159,13 +177,23 @@ async function anlegen() {
                           </div>
                         </template>
                         <template v-else>
-                          <input v-model="p.name" class="field" placeholder="Bezeichnung der Leistung" />
+                          <label v-if="teile.length" class="flex flex-wrap items-center gap-2">
+                            <span class="label">Bauteil</span>
+                            <PartImage v-if="teilVon(p)" :teil="teilVon(p)" :groesse="28" />
+                            <select :value="p.teilId" class="field !w-auto min-w-[220px] flex-1 !py-1.5 text-sm" @change="teilWaehlen(p, $event.target.value)">
+                              <option value="">– ohne Bezug zu einem Bauteil –</option>
+                              <option v-for="t in teile" :key="t.id" :value="t.id">{{ [t.teilenummer, t.name].filter(Boolean).join(' · ') || 'Bauteil ohne Namen' }}</option>
+                            </select>
+                            <span v-if="ohneTeilenummer(p)" class="w-full text-[11px] text-warn">Ohne Teilenummer gibt es kein Bauteil im Stamm, die Zeichnung kann dann nicht mit.</span>
+                            <span v-else-if="teilVon(p)" class="w-full text-[11px] text-mute"><Package :size="10" class="inline" /> Teilenummer steht in der Mail; die geschwärzte Zeichnung lässt sich beim Senden anhängen.</span>
+                          </label>
+                          <input v-model="p.name" class="field" placeholder="Was wird angefragt? z. B. Gewindeeinsätze setzen, Sonderschraube, Prüfung …" />
                           <div class="grid gap-2 sm:grid-cols-2">
                             <input v-model="p.material" class="field" list="freie-anfrage-werkstoffe" placeholder="Werkstoff, z. B. 1.4305" />
                             <input v-model="p.abmessung" class="field" placeholder="Abmessung, z. B. Ø 50 x 3000 mm" />
                           </div>
                         </template>
-                        <label class="block"><span class="label mb-1 block">Bemerkung (eigene Spalte in der Mail)</span><input v-model="p.bemerkung" class="field" placeholder="z. B. gesägt auf Fixlänge, Toleranz +0,5 mm …" /></label>
+                        <label class="block"><span class="label mb-1 block">Freitext zur Position (Spalte „Bemerkung“ in der Mail)</span><textarea v-model="p.bemerkung" rows="2" class="field resize-y" placeholder="z. B. gesägt auf Fixlänge, Toleranz +0,5 mm, mit Zeugnis, Verpackung einzeln …" /></label>
                       </div>
                       <button v-if="positionen.length > 1" class="mt-1.5 grid h-7 w-7 place-items-center rounded-lg text-mute hover:bg-surface2 hover:text-ink" title="Position entfernen" @click="positionen.splice(n, 1)"><Trash2 :size="15" /></button>
                     </div>
@@ -177,6 +205,7 @@ async function anlegen() {
                         <button v-if="p.mengen.length > 1" class="absolute -right-1.5 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-line text-mute hover:bg-accent hover:text-white" @click="mengeWeg(p, i)"><X :size="10" /></button>
                       </div>
                       <button class="btn !px-2.5" title="Weitere Menge (Staffel) anfragen" @click="mengeHinzu(p)"><Plus :size="15" /></button>
+                      <label class="ml-auto block w-44"><span class="label mb-1 block">Wunschtermin</span><DatumFeld v-model="p.liefertermin" klein /></label>
                     </div>
                   </div>
                 </div>

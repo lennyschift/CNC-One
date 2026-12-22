@@ -10,6 +10,7 @@ import Toggle from './Toggle.vue';
 import { benutzer } from '../data/repo.js';
 import { useMail } from '../stores/mail.js';
 import { useUi } from '../stores/ui.js';
+import MailFeld from './MailFeld.vue';
 
 const props = defineProps({
   anfrage: { type: Object, required: true },
@@ -115,8 +116,8 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
             </p>
             <p v-if="v.antwortAuf && modus !== 'weiterleiten'" class="flex items-center gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-sm"><Reply :size="15" class="shrink-0 text-accent" /> Antwort auf die Mail von <strong>{{ v.antwortAuf.vonName }}</strong> vom {{ zeit(v.antwortAuf.datum) }}, im selben Verlauf</p>
             <div class="grid grid-cols-[70px_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-              <span class="label">An</span><input v-model="v.an" class="field" placeholder="name@firma.de, mehrere mit Komma" :autofocus="modus === 'weiterleiten'" />
-              <span class="label">CC</span><input v-model="v.cc" class="field" placeholder="mehrere mit Komma trennen" />
+              <span class="label">An</span><MailFeld v-model="v.an" :bezug="[v.cc]" placeholder="name@firma.de, mehrere mit Komma" :autofocus="modus === 'weiterleiten'" />
+              <span class="label">CC</span><MailFeld v-model="v.cc" :bezug="[v.an]" placeholder="mehrere mit Komma trennen" />
               <span class="label">Betreff</span><input v-model="v.betreff" class="field" />
             </div>
             <textarea ref="textfeld" v-model="v.text" rows="14" class="field min-h-[260px] resize-y font-[inherit] leading-relaxed" />

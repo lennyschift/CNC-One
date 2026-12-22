@@ -15,6 +15,7 @@ import { repo, stammdatenRoh } from '../data/repo.js';
 import { eur } from '../lib/format.js';
 import { useUi } from '../stores/ui.js';
 import DatumFeld from '../components/DatumFeld.vue';
+import MailFeld from '../components/MailFeld.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -170,7 +171,7 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
               <label class="block"><span class="label mb-1 block">PLZ</span><input v-model="neuerLieferant.plz" class="field tnum" /></label>
               <label class="block sm:col-span-2"><span class="label mb-1 block">Ort</span><input v-model="neuerLieferant.ort" class="field" /></label>
               <label class="block sm:col-span-2"><span class="label mb-1 block">USt-IdNr.</span><input v-model="neuerLieferant.ust_id" class="field tnum" /></label>
-              <label class="block sm:col-span-2"><span class="label mb-1 block">E-Mail</span><input v-model="neuerLieferant.email" class="field" /></label>
+              <label class="block sm:col-span-2"><span class="label mb-1 block">E-Mail</span><MailFeld v-model="neuerLieferant.email" einzeln bevorzugt="Lieferant" /></label>
               <label class="block sm:col-span-2"><span class="label mb-1 block">Telefon</span><input v-model="neuerLieferant.telefon" class="field tnum" /></label>
             </div>
             <p class="mt-2 text-[11px] text-mute">Aus der Rechnung gelesen, bitte prüfen. Die USt-IdNr. und die Absenderadresse der Mail ordnen künftige Rechnungen von selbst zu.</p>

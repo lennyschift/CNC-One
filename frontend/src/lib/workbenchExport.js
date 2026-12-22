@@ -4,7 +4,7 @@
 // Stückpreis, wie in der Workbench. Gerechnet wird mit calc.js, der Server schreibt nur die Datei (api/export.py).
 // Zeilen: { stil: titel|kopf|abschnitt|normal|leise|summe|preis|leer, werte: [...], arten?: [...] } – arten je Zelle
 // (text, eur, eurh, min, h, kg, prozent, zahl), sonst gilt die Art der Spalte.
-import { kostenTabelle, berechne, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts, agRuest, agStueck, einfachRuest, einfachStueck, materialProStueck, num, r2 } from './calc.js';
+import { kostenTabelle, berechne, ZUSATZKOSTEN, zusatzText, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts, agRuest, agStueck, einfachRuest, einfachStueck, materialProStueck, num, r2 } from './calc.js';
 import { rohText } from './rohmaterial.js';
 import { zahl } from './format.js';
 
@@ -90,7 +90,7 @@ function block(t, pos, erg, w, satzVorgabe) {
   }
 
   // Einmalige Kosten
-  const einmalig = [['mess', 'messkosten', 'Messkosten'], ['sonder', 'sonderkosten', 'Sonderkosten'], ['express', 'expresskosten', 'Expresskosten']].filter(([, f]) => num(t[f]) > 0);
+  const einmalig = ZUSATZKOSTEN.filter((z) => num(t[z.feld]) > 0).map((z) => [z.key, z.feld, zusatzText(t, z)]);
   if (einmalig.length) {
     rows.push(zeile('abschnitt', 'Einmalige Kosten', null, null, null, ks.map(() => null)));
     for (const [key, feld, label] of einmalig) {

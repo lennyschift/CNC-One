@@ -39,3 +39,32 @@ export const bereich = (start, menge) => {
   const m = Math.max(0, Math.floor(Number(menge) || 0));
   return von > 0 && m > 0 ? { von, bis: von + m - 1 } : null;
 };
+
+// Erste Nummer ab `von` (höchstens `bis`), die in keinem der belegten Bereiche liegt, sonst null.
+// Beispiel: im Auftrag 0081–0090, geliefert 0081–0083 und 0086 → nächste freie 0084.
+export function naechsteFreie(von, bis, belegt = []) {
+  if (!von || !bis) return null;
+  let n = von;
+  let weiter = true;
+  while (weiter && n <= bis) {
+    weiter = false;
+    for (const b of belegt) if (b && b.von <= n && n <= b.bis) { n = b.bis + 1; weiter = true; }
+  }
+  return n <= bis ? n : null;
+}
+
+// Der erste belegte Bereich, mit dem sich `br` mindestens eine Nummer teilt, sonst null.
+export const ueberschneidung = (br, belegt = []) => (br ? belegt.find((b) => b && b.von <= br.bis && br.von <= b.bis) ?? null : null);
+
+// Nummernliste kompakt zum Lesen: [81, 82, 83, 85, 90] → „0081–0083, 0085, 0090“.
+export function listeText(nummern = [], stellen = STANDARD_STELLEN) {
+  const n = [...new Set(nummern.map(Number).filter((x) => x > 0))].sort((a, b) => a - b);
+  const teile = [];
+  for (let i = 0; i < n.length; i++) {
+    let j = i;
+    while (j + 1 < n.length && n[j + 1] === n[j] + 1) j++;
+    teile.push(bereichText(n[i], n[j], stellen));
+    i = j;
+  }
+  return teile.join(', ');
+}

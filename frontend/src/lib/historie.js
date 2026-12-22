@@ -2,10 +2,11 @@
 // den Belegen (api/historie.py), hier wird nur übernommen: die ganze Kalkulation eines früheren Angebots oder nur dessen
 // Stückpreis(e) als festen Preis.
 
-// Felder der Kalkulation; Bezeichnung, Nummern, Dateien, Menge und Notizen des aktuellen Bauteils bleiben
+// Felder der Kalkulation; Bezeichnung, Nummern, Dateien, Menge und Notizen des aktuellen Bauteils bleiben. Einmalkosten
+// (z. B. Entwicklung) fallen nur einmal an und werden nicht übernommen.
 export const KALKULATION = [
   'maschine', 'satzRuest', 'satzStueck', 'ruestMin', 'stueckMin', 'ruestBetrag', 'stueckBetrag', 'material', 'materialPreisKg', 'materialPreisArt', 'materialStueckFest', 'gewichtKg', 'aufmass',
-  'pauschalMaterial', 'pauschalAlsZeile', 'messkosten', 'sonderkosten', 'expresskosten', 'inStueckpreis', 'preisart',
+  'pauschalMaterial', 'pauschalAlsZeile', 'messkosten', 'sonderkosten', 'sonderkostenText', 'expresskosten', 'inStueckpreis', 'preisart',
   'festpreis', 'staffel', 'arbeitsgaenge', 'roh',
 ];
 

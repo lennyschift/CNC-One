@@ -1,13 +1,15 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { useRoute } from 'vue-router';
-import { ArrowLeft, Printer, PackageCheck, XCircle, PenLine, FileType, Download } from '@lucide/vue';
+import { ArrowLeft, Printer, PackageCheck, XCircle, PenLine, FileType, Download, Hash, Pencil } from '@lucide/vue';
 import { useUi } from '../stores/ui.js';
 import BelegPdf from '../components/BelegPdf.vue';
 import BelegEditor from '../components/BelegEditor.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
 import { belegPdfUrl, pdfDrucken, pdfHerunterladen } from '../lib/belegpdf.js';
 import StatusBadge from '../components/StatusBadge.vue';
+import SerienFeld from '../components/SerienFeld.vue';
+import { bereichText, formatNr } from '../lib/serien.js';
 import { useLieferung } from '../stores/lieferung.js';
 import { useRechnung } from '../stores/rechnung.js';
 
@@ -41,6 +43,15 @@ async function herunterladen(name) {
 async function drucken() {
   await editor.value?.alleSpeichern();
   try { await pdfDrucken(pdfUrl.value); } catch (e) { ui.toast(e.message, 'warn'); }
+}
+// Seriennummern je Position: stehen auf dem Lieferschein, solange er bereit ist auch zu ändern
+const serienPos = computed(() => (ls.value?.positionen ?? []).filter((p) => p.mitSerien || p.serienVon));
+const serienEdit = ref(null); // { idx, start }
+function serienAendern(p) { serienEdit.value = { idx: p.idx, start: p.serienVon ? formatNr(p.serienVon, p.serienStellen) : '' }; }
+async function serienSpeichern() {
+  await editor.value?.alleSpeichern();
+  const rec = await l.serienSetzen(ls.value.id, serienEdit.value.idx, serienEdit.value.start);
+  if (rec) { serienEdit.value = null; geladen.value = Date.now(); }
 }
 async function geliefert() {
   await editor.value?.alleSpeichern();
@@ -77,6 +88,25 @@ async function geliefert() {
         <p v-if="ls.status === 'Bereit'" class="mt-3 text-xs text-mute">Hinweise zu den Positionen und allgemeine Angaben schreibst du direkt im Blatt, auch fett, größer oder farbig. Mit „geliefert“ wird der Lieferschein festgeschrieben.</p>
         <p v-if="ls.status === 'Bereit'" class="mt-2 text-xs text-mute">Die Menge ist im Fertigbauteil Lager schon abgebucht. Ist noch nicht alles gefertigt, steht dort ein Minus, das mit der Fertigung ausgeglichen wird.</p>
         <p v-if="ls.status === 'Storniert'" class="mt-3 text-xs text-mute">Storniert: die Menge ist ins Lager zurückgebucht und im Auftrag wieder frei.</p>
+      </section>
+      <section v-if="serienPos.length" class="card p-5">
+        <h3 class="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Hash :size="15" class="text-accent" /> Seriennummern</h3>
+        <ul class="space-y-2 text-sm">
+          <li v-for="p in serienPos" :key="p.idx" class="border-t border-line pt-2 first:border-0 first:pt-0">
+            <div class="text-xs text-mute">{{ p.teil.teilenummer || p.teil.name }} · {{ p.menge }} Stk</div>
+            <div v-if="serienEdit?.idx === p.idx" class="mt-1 flex items-end gap-2">
+              <SerienFeld v-model="serienEdit.start" :stellen="p.serienStellen" label="ab" class="w-28" />
+              <span v-if="serienEdit.start" class="pb-2 text-xs text-mute tnum">bis {{ formatNr(Number(serienEdit.start) + p.menge - 1, p.serienStellen) }}</span>
+              <button class="btn btn-primary ml-auto !py-1 text-xs" @click="serienSpeichern">Speichern</button>
+              <button class="btn !py-1 text-xs" @click="serienEdit = null">Abbrechen</button>
+            </div>
+            <div v-else class="flex items-center gap-2">
+              <span class="font-semibold tnum">{{ p.serienVon ? bereichText(p.serienVon, p.serienBis, p.serienStellen) : 'ohne Nummern' }}</span>
+              <button v-if="bearbeitbar" class="ml-auto inline-flex items-center gap-1 text-xs text-mute hover:text-accent" title="Seriennummern dieser Position ändern" @click="serienAendern(p)"><Pencil :size="12" /> ändern</button>
+            </div>
+          </li>
+        </ul>
+        <p v-if="bearbeitbar" class="mt-2 text-xs text-mute">Die Nummern laufen ab der ersten fortlaufend für die Liefermenge. Schon gelieferte Nummern lassen sich nicht noch einmal vergeben.</p>
       </section>
       <section v-if="ls.rechnungen?.length" class="card p-5">
         <h3 class="mb-2 text-sm font-semibold">Berechnet in</h3>

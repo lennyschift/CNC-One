@@ -28,6 +28,12 @@
   "versandt_am",
   "nachgefasst_am",
   "nachfass_anzahl",
+  "sb_absage",
+  "absagegrund",
+  "absagegrund_text",
+  "absage_notiz",
+  "abgesagt_am",
+  "abgesagt_von",
   "sb_pos",
   "positionen"
  ],
@@ -191,6 +197,44 @@
    "read_only": 1
   },
   {
+   "fieldname": "sb_absage",
+   "fieldtype": "Section Break",
+   "label": "Kein Auftrag"
+  },
+  {
+   "fieldname": "absagegrund",
+   "fieldtype": "Data",
+   "label": "Absagegrund (Kennung)",
+   "read_only": 1,
+   "description": "Kennung aus der Liste in Vertrieb Einstellungen"
+  },
+  {
+   "fieldname": "absagegrund_text",
+   "fieldtype": "Data",
+   "label": "Absagegrund",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "Bezeichnung des Grundes beim Kennzeichnen (bleibt, auch wenn der Grund später umbenannt wird)"
+  },
+  {
+   "fieldname": "absage_notiz",
+   "fieldtype": "Small Text",
+   "label": "Notiz zur Absage",
+   "description": "intern, z. B. Preis des Mitbewerbers"
+  },
+  {
+   "fieldname": "abgesagt_am",
+   "fieldtype": "Datetime",
+   "label": "Abgesagt am",
+   "read_only": 1
+  },
+  {
+   "fieldname": "abgesagt_von",
+   "fieldtype": "Data",
+   "label": "Abgesagt von",
+   "read_only": 1
+  },
+  {
    "fieldname": "sb_pos",
    "fieldtype": "Section Break",
    "label": "Positionen"
@@ -203,7 +247,7 @@
   }
  ],
  "links": [],
- "modified": "2026-12-08 12:00:00.000000",
+ "modified": "2026-10-18 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Angebot",

@@ -105,7 +105,7 @@ def _mengen(werte):
 
 
 @frappe.whitelist(methods=["POST"])
-def anlegen(angebot="", lieferanten=None, positionen=None, notiz="", art=""):
+def anlegen(angebot="", lieferanten=None, positionen=None, notiz="", art="", frei=0):
 	"""Eine Anfrage (eine Nummer, der Vorgang) an alle gewählten Lieferanten. Intern bekommt jeder Lieferant einen eigenen
 	Datensatz (für seine Antwort und Preise): der erste trägt die Nummer, die weiteren dieselbe mit .2, .3 … Liefert die
 	neuen Anfragen.
@@ -113,12 +113,15 @@ def anlegen(angebot="", lieferanten=None, positionen=None, notiz="", art=""):
 	Mit `angebot` (aus der Workbench): `positionen` = [{ teilId, teil: {name, teilenummer, zeichnungsnr, material}, agId, agName, mengen }].
 	Ohne `angebot` (freie Anfrage, z. B. Material): [{ teil: {name, material}, agName, abmessung, anforderungen, einheit, mengen }].
 	Material zu einem Angebot (art = Material, aus der Workbench): wie die freie Anfrage, aber mit Bezug zum Angebot.
+	Freie Anfrage aus der Workbench (`frei`, mit `angebot`): Positionen wie die freie Anfrage (Freitext, Menge, Einheit,
+	Termin), ohne Fremd-Arbeitsgang oder Rohmaterial aus dem Baum; mit `teilId` + Teilenummer optional Bezug zu einem
+	Bauteil des Angebots (dann kann die geschwärzte Zeichnung mit).
 	"""
 	nur_cnc()
 	lieferanten, positionen = _eingabe(lieferanten, positionen)
 	ang = frappe.get_doc("Angebot", angebot) if angebot else None
 	art = art if art in ARTEN else ("Fremdvergabe" if ang else "Material")
-	zeilen = _zeilen(ang, art, positionen)
+	zeilen = _zeilen(ang, art, positionen, frei=bool(frappe.utils.cint(frei)))
 
 	neu = []
 	vorgang = None  # alle Anfragen dieses Aufrufs gehören zusammen: Nummer der ersten
@@ -207,21 +210,28 @@ def liefertermine(vorgang, termine=None, alle=""):
 	return [anfrage_ui(d) for d in docs]
 
 
-def _zeilen(ang, art, positionen):
+def ist_frei(doc):
+	"""Freie Anfrage (aus der Workbench oder dem Modul Anfragen): Positionen mit Schlüssel frei:1, frei:2 …"""
+	return bool(doc.positionen) and all((p.position_key or "").startswith("frei:") for p in doc.positionen)
+
+
+def _zeilen(ang, art, positionen, frei=False):
 	zeilen = []
 	for i, p in enumerate(positionen, 1):
 		teil = p.get("teil") or {}
 		mengen = _mengen(p.get("mengen"))
 		if not mengen:
 			frappe.throw(_("Jede Position braucht mindestens eine Menge."))
-		material = art == "Material"
-		if (not ang or material) and not (teil.get("name") or "").strip():
+		material = art == "Material" and not frei
+		if (not ang or material or frei) and not (teil.get("name") or "").strip():
 			frappe.throw(_("Position {0} braucht eine Bezeichnung.").format(i))
 		einheit = (p.get("einheit") or "Stk").strip()[:20] or "Stk"
+		# Bezug zum Bauteil: Fremdvergabe immer, freie Position nur, wenn ein Bauteil des Angebots gewählt ist
+		mit_bauteil = ang and (not material if not frei else bool(p.get("teilId")))
 		zeilen.append({
-			"position_key": f"mat:{i}" if ang and material else f"{p.get('teilId') or ''}:{p.get('agId') or ''}" if ang else f"frei:{i}",
+			"position_key": f"frei:{i}" if frei or not ang else f"mat:{i}" if material else f"{p.get('teilId') or ''}:{p.get('agId') or ''}",
 			"teil_id": p.get("teilId") or "",
-			"bauteil": bauteil_api.finden(ang.kunde, teil.get("teilenummer")) if ang and not material else None,
+			"bauteil": bauteil_api.finden(ang.kunde, teil.get("teilenummer")) if mit_bauteil else None,
 			"teilenummer": (teil.get("teilenummer") or "").strip(),
 			"bezeichnung": (teil.get("name") or "").strip(),
 			"zeichnungsnr": (teil.get("zeichnungsnr") or "").strip(),
@@ -254,7 +264,7 @@ def aendern(vorgang, lieferanten=None, positionen=None, notiz="", grund=""):
 	lieferanten, positionen = _eingabe(lieferanten, positionen)
 	erste = alte[0]
 	ang = frappe.get_doc("Angebot", erste.angebot) if erste.angebot else None
-	zeilen = _zeilen(ang, erste.art, positionen)
+	zeilen = _zeilen(ang, erste.art, positionen, frei=ist_frei(erste))
 	wurzel = erste.ursprung or vorgang_stamm(erste.vorgang or erste.name)
 	nr = int(frappe.db.sql("select coalesce(max(fassung), 0) from `tabLieferantenanfrage` where ursprung = %s", (wurzel,))[0][0] or 0) + 1
 	neuer_vorgang = f"{wurzel}-{nr}"

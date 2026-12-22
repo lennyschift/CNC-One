@@ -5,6 +5,7 @@ import { ref, onMounted } from 'vue';
 import { X, Send, Loader, AlertTriangle, Mail } from '@lucide/vue';
 import { call } from '../../data/api.js';
 import { useUi } from '../../stores/ui.js';
+import MailFeld from '../MailFeld.vue';
 
 const props = defineProps({ lauf: { type: Object, required: true } });
 const emit = defineEmits(['schliessen']);
@@ -43,8 +44,8 @@ async function senden() {
         <div v-else class="space-y-3 overflow-auto px-6 py-5">
           <p v-if="!v.bereit" class="flex items-center gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" /> Die Mail-Anbindung ist noch nicht eingerichtet (Stammdaten → Mail).</p>
           <div class="grid grid-cols-[70px_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
-            <span class="label">An</span><input v-model="v.an" class="field" placeholder="name@firma.de, mehrere mit Komma" />
-            <span class="label">CC</span><input v-model="v.cc" class="field" />
+            <span class="label">An</span><MailFeld v-model="v.an" bevorzugt="Kunde" :bezug="[v.cc]" placeholder="name@firma.de, mehrere mit Komma" />
+            <span class="label">CC</span><MailFeld v-model="v.cc" bevorzugt="Kunde" :bezug="[v.an]" />
             <span class="label">Betreff</span><input v-model="v.betreff" class="field" />
           </div>
           <textarea v-model="v.text" rows="9" class="field resize-y leading-relaxed" />

@@ -336,6 +336,8 @@ DOCTYPES += [
         Money("netto", "Netto", read_only=1, in_list_view=1),
         Json("kalkulation", "Kalkulation (Eingaben)"),
         Json("ergebnis", "Ergebnis (vom Server berechnet)", read_only=1),
+        Data("absagegrund", "Absagegrund (Kennung)", read_only=1, description="Kennung aus Vertrieb Einstellungen; leer = wie am Angebot"),
+        Data("absagegrund_text", "Absagegrund", read_only=1, description="Grund dieser Position, auch wenn er vom Angebot abweicht (für die Auswertung)"),
     ]),
     dict(name="Angebot", autoname="ANG-.YYYY.-.####", rechte=stamm_rechte(("CNC Vertrieb",)), icon="file-text", extra={"search_fields": "kunde_name,anfrage_nr,projekt"}, fields=[
         Link("kunde", "Kunde", "Kunde", in_list_view=1, in_standard_filter=1),
@@ -362,6 +364,12 @@ DOCTYPES += [
         F("versandt_am", "Datetime", "Gesendet am", read_only=1),
         F("nachgefasst_am", "Datetime", "Zuletzt nachgefasst am", read_only=1),
         Int("nachfass_anzahl", "Wie oft nachgefasst", read_only=1),
+        Section("sb_absage", "Kein Auftrag"),
+        Data("absagegrund", "Absagegrund (Kennung)", read_only=1, description="Kennung aus der Liste in Vertrieb Einstellungen"),
+        Data("absagegrund_text", "Absagegrund", read_only=1, in_standard_filter=1, description="Bezeichnung des Grundes beim Kennzeichnen (bleibt, auch wenn der Grund später umbenannt wird)"),
+        Text("absage_notiz", "Notiz zur Absage", description="intern, z. B. Preis des Mitbewerbers"),
+        F("abgesagt_am", "Datetime", "Abgesagt am", read_only=1),
+        Data("abgesagt_von", "Abgesagt von", read_only=1),
         Section("sb_pos", "Positionen"),
         Table("positionen", "Angebotsposition", "Positionen"),
     ]),
@@ -937,6 +945,9 @@ DOCTYPES += [
         Select("art", DOKUMENT_ARTEN, "Dokumentart", reqd=1, in_list_view=1),
         Int("jahre", "Jahre", in_list_view=1, description="0 = keine Aufbewahrungspflicht"),
         Data("grundlage", "Grundlage", in_list_view=1),
+    ]),
+    dict(name="Vertrieb Einstellungen", rechte=[recht("System Manager", *ALLE), recht("CNC Admin", *ALLE), recht("CNC Vertrieb", "read", "write"), recht("CNC Fertigung", "read"), recht("CNC Buchhaltung", "read")], icon="handshake", extra={"issingle": 1}, fields=[
+        Json("absagegruende", "Gründe, warum aus einem Angebot kein Auftrag wurde", description="[{ id, text, aktiv }]; leer = Standardliste (api/angebot.py)"),
     ]),
     dict(name="Fertigung Einstellungen", rechte=[recht("System Manager", *ALLE), recht("CNC Admin", *ALLE), recht("CNC Fertigung", "read", "write"), recht("CNC Vertrieb", "read"), recht("CNC Buchhaltung", "read")], icon="list-checks", extra={"issingle": 1}, fields=[
         Json("checkliste", "Checkliste vor dem Fertigungsstart", description="Feste Punkte für jedes Fertigungsbauteil: [{ id, text, hinweis, pflicht, aktiv }]"),

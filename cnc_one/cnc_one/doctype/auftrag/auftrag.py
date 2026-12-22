@@ -33,6 +33,11 @@ class Auftrag(Document):
 
 		for p in self.positionen:
 			termin_an_fertigung(self.name, p.position_key, p.liefertermin)
+		# kommt doch ein Auftrag, entfällt die Absage am Angebot („Kein Auftrag“)
+		if self.status != "Storniert":
+			from cnc_one.api.angebot import absage_aufheben_fuer_auftrag
+
+			absage_aufheben_fuer_auftrag(self)
 
 	def on_trash(self):
 		if frappe.db.exists("Fertigungsbauteil", {"auftrag": self.name}):

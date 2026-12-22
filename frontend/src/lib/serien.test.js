@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { bereichText, erledigt, offen, bereich, formatNr, hoechste } from './serien.js';
+import { bereichText, erledigt, offen, bereich, formatNr, hoechste, naechsteFreie, ueberschneidung, listeText } from './serien.js';
 
 describe('Seriennummern', () => {
   it('Nummern haben immer führende Nullen', () => {
@@ -37,4 +37,25 @@ describe('Seriennummern', () => {
   });
   it('Überproduktion bekommt keine Nummer', () => expect(erledigt(1001, 1010, 12)).toEqual({ von: 1001, bis: 1010 }));
   it('ohne Bereich nichts', () => { expect(erledigt(null, null, 3)).toBeNull(); expect(offen(undefined, undefined, 3)).toBeNull(); });
+});
+
+describe('Seriennummern frei wählen und prüfen', () => {
+  it('nächste freie Nummer überspringt gelieferte Bereiche, auch durcheinander', () => {
+    expect(naechsteFreie(81, 90, [])).toBe(81);
+    expect(naechsteFreie(81, 90, [{ von: 81, bis: 83 }])).toBe(84);
+    expect(naechsteFreie(81, 90, [{ von: 84, bis: 85 }, { von: 81, bis: 83 }])).toBe(86);
+    expect(naechsteFreie(81, 90, [{ von: 81, bis: 90 }])).toBeNull();
+    expect(naechsteFreie(null, null, [])).toBeNull();
+  });
+  it('Überschneidung mit belegten Nummern', () => {
+    const belegt = [{ von: 1, bis: 10, auftrag: 'A1' }, { von: 21, bis: 30, auftrag: 'A2' }];
+    expect(ueberschneidung({ von: 11, bis: 20 }, belegt)).toBeNull();
+    expect(ueberschneidung({ von: 18, bis: 22 }, belegt)?.auftrag).toBe('A2');
+    expect(ueberschneidung(null, belegt)).toBeNull();
+  });
+  it('Nummernliste kompakt', () => {
+    expect(listeText([85, 81, 82, 83, 90, 82])).toBe('0081–0083, 0085, 0090');
+    expect(listeText([7], 2)).toBe('07');
+    expect(listeText([])).toBe('');
+  });
 });

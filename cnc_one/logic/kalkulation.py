@@ -9,7 +9,7 @@ einfachen Felder: Beträge (ruestBetrag, stueckBetrag), aus älteren Kalkulation
 (ruestMin, stueckMin, satzRuest, satzStueck).
 
 Rabatt/Aufschlag je Bauteil (aufschlagProzent, negativ = Rabatt) gilt für alles Kalkulierte: Material, Fertigung und
-Fremdvergabe, auch als eigene Zeile. Mess-, Sonder- und Expresskosten bleiben; beim festen Stückpreis zählt er nicht.
+Fremdvergabe, auch als eigene Zeile. Einmal-, Mess-, Sonder- und Expresskosten bleiben; beim festen Stückpreis zählt er nicht.
 Fremdvergabe mit eigenen Kosten: eigenProzent auf den Lieferantenpreis je Stück, eigenEinmal (z. B. Fahrt) im Stückpreis.
 """
 
@@ -110,24 +110,39 @@ def material_pro_stueck(p):
 	return r2(num(p.get("gewichtKg")) * num(p.get("materialPreisKg")))
 
 
+# Einmalige Zusatzkosten je Position, wie ZUSATZKOSTEN in calc.js: (key, Feld, Art, Textfeld, Vorgabe). Der Text des Benutzers
+# steht im Angebot als "Art: Text", leer gilt die Vorgabe.
+ZUSATZKOSTEN = (
+	("einmal", "einmalkosten", "Einmalkosten", "einmalkostenText", "Entwicklungskosten"),
+	("mess", "messkosten", "Messkosten", None, None),
+	("sonder", "sonderkosten", "Sonderkosten", "sonderkostenText", None),
+	("express", "expresskosten", "Expresskosten", None, None),
+)
+
+
+def zusatz_text(p, label, textfeld, vorgabe):
+	# Bezeichnung im Angebot: "Art: Beschreibung"; ohne eigene Beschreibung nur die Art.
+	text = (str(p.get(textfeld) or "").strip() if textfeld else "") or vorgabe or label
+	return label if text == label else f"{label}: {text}"
+
+
 def _basis(p):
-	return {
+	out = {
 		"setup": ruest_kosten(p),
 		"unit": r2(stueck_kosten(p) + fremd_pro_stueck(p)),
 		"mat": material_pro_stueck(p),
 		"pauschal": r2(p.get("pauschalMaterial")),
-		"mess": r2(p.get("messkosten")),
-		"sonder": r2(p.get("sonderkosten")),
-		"express": r2(p.get("expresskosten")),
 	}
+	for key, feld, _l, _t, _v in ZUSATZKOSTEN:
+		out[key] = r2(p.get(feld))
+	return out
 
 
 def _extras(p, b, k=1):
 	f = p.get("inStueckpreis") or {}
 	liste = [
-		{"key": "mess", "label": "Messkosten", "betrag": b["mess"], "eingerechnet": bool(f.get("mess"))},
-		{"key": "sonder", "label": "Sonderkosten", "betrag": b["sonder"], "eingerechnet": bool(f.get("sonder"))},
-		{"key": "express", "label": "Expresskosten", "betrag": b["express"], "eingerechnet": bool(f.get("express"))},
+		{"key": key, "label": zusatz_text(p, label, textfeld, vorgabe), "betrag": b[key], "eingerechnet": bool(f.get(key))}
+		for key, _feld, label, textfeld, vorgabe in ZUSATZKOSTEN
 	]
 	for a in _fremd(p):
 		if num(a.get("fremdEinmal")) > 0:
@@ -185,12 +200,12 @@ def berechne(p):
 		]
 
 	if fester_preis(p):
-		# fester Stückpreis: nur Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu
+		# fester Stückpreis: nur Einmal-, Mess-, Sonder- und Expresskosten kommen als eigene Zeilen dazu
 		preis = r2(p.get("festpreis"))
 		zusatz = [
-			{"typ": "kosten", "label": label, "menge": 1, "betrag": betrag}
-			for label, betrag in (("Messkosten", b["mess"]), ("Sonderkosten", b["sonder"]), ("Expresskosten", b["express"]))
-			if betrag > 0
+			{"typ": "kosten", "label": zusatz_text(p, label, textfeld, vorgabe), "menge": 1, "betrag": b[key]}
+			for key, _feld, label, textfeld, vorgabe in ZUSATZKOSTEN
+			if b[key] > 0
 		]
 		zusatz_summe = _summe(z["betrag"] for z in zusatz)
 		if (p.get("staffel") or {}).get("aktiv"):

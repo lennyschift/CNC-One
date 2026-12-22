@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 
 import frappe
 from frappe import _
@@ -92,7 +93,20 @@ def angebot_ui(d):
 		"nachfassFaellig": nachfassen_faellig(d),
 		# eine Überarbeitung gehört zur Mail-Anfrage des ursprünglichen Angebots
 		"mailAnfrage": mail_api.zu_angebot(d.name) or (mail_api.zu_angebot(d.ursprung) if d.ursprung else None),
+		"absage": absage_ui(d),
 		**fassung_ui(d),
+	}
+
+
+def absage_ui(d):
+	"""Kein Auftrag: Grund (Kennung und Text beim Kennzeichnen), Notiz, wann und von wem; je Position der Grund,
+	wenn er vom Angebot abweicht. None, solange das Angebot nicht abgelehnt ist."""
+	if d.status != "Abgelehnt" and not d.get("absagegrund_text"):
+		return None
+	return {
+		"grund": d.get("absagegrund") or "", "text": d.get("absagegrund_text") or "", "notiz": d.get("absage_notiz") or "",
+		"am": _iso(d.get("abgesagt_am")), "von": d.get("abgesagt_von") or "",
+		"positionen": {z.position_key: {"grund": z.absagegrund, "text": z.absagegrund_text or ""} for z in d.positionen if z.get("absagegrund")},
 	}
 
 
@@ -312,18 +326,144 @@ def beauftragt(name):
 		where p.angebot = %s and a.status != 'Storniert' limit 1""", (name,)))
 
 
+# ----------------------------------------------------------------- Kein Auftrag: Absage mit Grund
+# Standardliste, solange in den Vertrieb Einstellungen nichts gespeichert ist. Die Kennung bleibt, auch wenn der Text
+# geändert wird; am Angebot steht zusätzlich der Text beim Kennzeichnen.
+ABSAGE_STANDARD = (
+	("zu-teuer", "Zu teuer"),
+	("liefertermin", "Liefertermin zu spät"),
+	("fertigt-selbst", "Kunde fertigt selbst"),
+	("projekt-gestoppt", "Projekt gestoppt"),
+	("keine-rueckmeldung", "Keine Rückmeldung"),
+	("sonstiges", "Sonstiges"),
+)
+ABSAGE_ROLLEN = ("CNC Admin", "CNC Vertrieb", "System Manager")
+
+
+def _kennung(text):
+	k = text.lower().translate(str.maketrans({"ä": "ae", "ö": "oe", "ü": "ue", "ß": "ss"}))
+	return re.sub(r"[^a-z0-9]+", "-", k).strip("-")[:40] or "grund"
+
+
+def absagegruende_bereinigt(liste):
+	"""[{id, text, aktiv}] ohne leere Texte und doppelte Kennungen; neue Einträge bekommen eine Kennung aus dem Text."""
+	out, ids = [], set()
+	for g in liste or []:
+		if not isinstance(g, dict):
+			continue
+		text = " ".join(str(g.get("text") or "").split())[:80]
+		if not text:
+			continue
+		basis = _kennung(str(g.get("id") or "")) if g.get("id") else _kennung(text)
+		gid, n = basis, 2
+		while gid in ids:
+			gid, n = f"{basis}-{n}", n + 1
+		ids.add(gid)
+		out.append({"id": gid, "text": text, "aktiv": bool(g.get("aktiv", True))})
+	return out
+
+
+def absagegruende():
+	roh = frappe.db.get_single_value("Vertrieb Einstellungen", "absagegruende")
+	liste = (json.loads(roh) if isinstance(roh, str) else roh) if roh else None
+	if not liste:
+		return [{"id": i, "text": t, "aktiv": True} for i, t in ABSAGE_STANDARD]
+	return absagegruende_bereinigt(liste)
+
+
 @frappe.whitelist(methods=["POST"])
-def ablehnen(id):
+def absagegruende_liste():
+	"""Die Gründe für „Kein Auftrag“ (auch die deaktivierten, die an alten Angeboten noch stehen)."""
+	nur_cnc()
+	return {
+		"gruende": absagegruende(), "standard": [{"id": i, "text": t, "aktiv": True} for i, t in ABSAGE_STANDARD],
+		"darf": bool(set(frappe.get_roles()) & set(ABSAGE_ROLLEN)),
+	}
+
+
+@frappe.whitelist(methods=["POST"])
+def absagegruende_speichern(gruende):
+	"""Liste der Gründe ändern (Text, aktiv, Reihenfolge). Entfernte Gründe bleiben an den Angeboten als Text stehen."""
+	frappe.only_for(ABSAGE_ROLLEN)
+	if isinstance(gruende, str):
+		gruende = frappe.parse_json(gruende)
+	sauber = absagegruende_bereinigt(gruende)
+	if not any(g["aktiv"] for g in sauber):
+		frappe.throw(_("Mindestens ein Grund muss aktiv sein."))
+	frappe.db.set_single_value("Vertrieb Einstellungen", "absagegruende", json.dumps(sauber, ensure_ascii=False))
+	return absagegruende_liste()
+
+
+def _absagegrund(gid):
+	g = next((x for x in absagegruende() if x["id"] == gid), None)
+	if not g:
+		frappe.throw(_("Bitte einen Grund aus der Liste wählen."))
+	return g
+
+
+@frappe.whitelist(methods=["POST"])
+def ablehnen(id, grund="", notiz="", positionen=None):
+	"""Kein Auftrag: das gesendete Angebot als abgelehnt kennzeichnen, mit Grund aus der Liste und optionaler Notiz.
+	`positionen` = {positionKey: grundId} für Positionen mit anderem Grund (z. B. eine Position zu teuer, der Rest
+	Projekt gestoppt). Bei einem schon abgelehnten Angebot lassen sich Grund und Notiz so ändern."""
 	nur_cnc()
 	doc = _geladen(id)
-	if doc.status != "Gesendet":
+	if doc.status not in ("Gesendet", "Abgelehnt"):
 		frappe.throw(_("Nur ein gesendetes Angebot lässt sich als abgelehnt markieren."))
 	if beauftragt(doc.name):
 		frappe.throw(_("Zu diesem Angebot gibt es schon einen Auftrag, es lässt sich nicht mehr ablehnen."))
+	g = _absagegrund(grund)
+	if isinstance(positionen, str):
+		positionen = frappe.parse_json(positionen)
+	positionen = positionen or {}
 	doc.flags.status_wechsel = True
 	doc.status = "Abgelehnt"
+	doc.absagegrund, doc.absagegrund_text = g["id"], g["text"]
+	doc.absage_notiz = (notiz or "").strip()[:1000]
+	if not doc.abgesagt_am:
+		doc.abgesagt_am = now_datetime()
+		doc.abgesagt_von = frappe.utils.get_fullname(frappe.session.user)
+	for z in doc.positionen:
+		abw = positionen.get(z.position_key)
+		pg = _absagegrund(abw) if abw and abw != g["id"] else None
+		z.absagegrund = pg["id"] if pg else ""
+		z.absagegrund_text = (pg or g)["text"]
 	doc.save()
 	return angebot_ui(doc)
+
+
+def _absage_weg(doc):
+	doc.flags.status_wechsel = True
+	doc.status = "Gesendet"
+	for f in ("absagegrund", "absagegrund_text", "absage_notiz", "abgesagt_am", "abgesagt_von"):
+		doc.set(f, None)
+	for z in doc.positionen:
+		z.absagegrund = ""
+		z.absagegrund_text = ""
+
+
+@frappe.whitelist(methods=["POST"])
+def absage_aufheben(id):
+	"""Kennzeichnung „Kein Auftrag“ zurücknehmen: das Angebot ist wieder gesendet und offen."""
+	nur_cnc()
+	doc = _geladen(id)
+	if doc.status != "Abgelehnt":
+		frappe.throw(_("Das Angebot ist nicht als abgelehnt gekennzeichnet."))
+	if doc.ersetzt_durch:
+		frappe.throw(_("Dieses Angebot ist schon durch {0} ersetzt.").format(doc.ersetzt_durch))
+	_absage_weg(doc)
+	doc.save()
+	return angebot_ui(doc)
+
+
+def absage_aufheben_fuer_auftrag(auftrag):
+	"""Wird aus einem abgelehnten Angebot doch ein Auftrag, gilt die Absage nicht mehr (aus Auftrag.on_update)."""
+	namen = {auftrag.get("angebot")} | {p.get("angebot") for p in auftrag.get("positionen") or []}
+	for n in filter(None, namen):
+		if frappe.db.get_value("Angebot", n, "status") == "Abgelehnt":
+			doc = frappe.get_doc("Angebot", n)
+			_absage_weg(doc)
+			doc.save(ignore_permissions=True)
 
 
 @frappe.whitelist(methods=["POST"])

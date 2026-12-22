@@ -55,6 +55,13 @@ export const useLieferung = defineStore('lieferung', () => {
     return rec;
   }
 
+  // Seriennummern einer Position ändern, solange der Lieferschein bereit ist (leer = ohne Nummern)
+  async function serienSetzen(id, idx, start) {
+    const rec = await sicher(() => call('cnc_one.api.lieferschein.serien_setzen', { id, idx, start }));
+    if (rec) { einsetzen(rec); ui.toast('Seriennummern geändert', 'ok'); }
+    return rec;
+  }
+
   async function stornieren(id) {
     const rec = await sicher(() => call('cnc_one.api.lieferschein.stornieren', { id }));
     if (rec) { einsetzen(rec); await sicher(nachLieferung); ui.toast(`${id} storniert, Menge zurück im Lager`); }
@@ -75,5 +82,5 @@ export const useLieferung = defineStore('lieferung', () => {
     return r;
   }
 
-  return { lieferscheine, lager, lieferschein, fuerAuftrag, neuLaden, vorschlag, anlegen, geliefertSetzen, stornieren, lagerLaden, buchungen, korrigieren };
+  return { lieferscheine, lager, lieferschein, fuerAuftrag, neuLaden, vorschlag, anlegen, geliefertSetzen, serienSetzen, stornieren, lagerLaden, buchungen, korrigieren };
 });

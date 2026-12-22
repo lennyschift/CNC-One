@@ -39,9 +39,24 @@ QUELLEN = {
 	"angebot": {
 		"label": "Angebote", "doctype": "Angebot",
 		"from": "`tabAngebot` t", "basis": "t.status != 'Ersetzt'",
-		"datum": {"erstellt": _q("Angelegt", "date(t.creation)"), "versandt": _q("Versandt", "t.versandt_am")},
+		"datum": {"erstellt": _q("Angelegt", "date(t.creation)"), "versandt": _q("Versandt", "t.versandt_am"), "abgesagt": _q("Abgesagt am", "t.abgesagt_am")},
 		"werte": {"netto": _w("Angebotswert netto", "t.netto", True)},
-		"gruppen": {"kunde": _q("Kunde", "t.kunde_name"), "status": _q("Status", "t.status"), "projekt": _q("Projekt", "t.projekt"), "ansprechpartner": _q("Ansprechpartner", "t.kontakt_name")},
+		"gruppen": {
+			"kunde": _q("Kunde", "t.kunde_name"), "status": _q("Status", "t.status"), "projekt": _q("Projekt", "t.projekt"), "ansprechpartner": _q("Ansprechpartner", "t.kontakt_name"),
+			"absagegrund": _q("Absagegrund", "if(t.status = 'Abgelehnt', ifnull(nullif(t.absagegrund_text, ''), 'ohne Grund'), '')"),
+		},
+	},
+	# Kein Auftrag je Position: mit dem abweichenden Grund einer Position, sonst dem des Angebots; Wert = kleinste Staffel
+	"absage": {
+		"label": "Verlorene Angebotspositionen", "doctype": "Angebot",
+		"from": "`tabAngebotsposition` c join `tabAngebot` t on t.name = c.parent and c.parenttype = 'Angebot'",
+		"basis": "t.status = 'Abgelehnt'",
+		"datum": {"abgesagt": _q("Abgesagt am", "ifnull(t.abgesagt_am, t.modified)"), "versandt": _q("Versandt", "t.versandt_am")},
+		"werte": {"netto": _w("Positionswert netto", "c.netto", True), "menge": _w("Stückzahl", "c.menge", einheit="Stk")},
+		"gruppen": {
+			"grund": _q("Absagegrund", "ifnull(nullif(c.absagegrund_text, ''), ifnull(nullif(t.absagegrund_text, ''), 'ohne Grund'))"),
+			"kunde": _q("Kunde", "t.kunde_name"), "bauteil": _q("Bauteil", "c.bezeichnung"), "material": _q("Material", "c.material"),
+		},
 	},
 	"auftrag": {
 		"label": "Aufträge", "doctype": "Auftrag",

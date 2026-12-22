@@ -1,8 +1,10 @@
 <script setup>
 import { ref, computed, onMounted, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { Pencil, Send, Printer, ShoppingCart, XCircle, Trash2, ArrowLeft, Mail, Inbox, ClipboardList, Calculator, FilePen, History, ArrowRight, BellRing, Download } from '@lucide/vue';
+import { Pencil, Send, Printer, ShoppingCart, XCircle, Trash2, ArrowLeft, Mail, Inbox, ClipboardList, Calculator, FilePen, History, ArrowRight, BellRing, Download, ThumbsDown, Undo2 } from '@lucide/vue';
 import AngebotMailDialog from '../components/AngebotMailDialog.vue';
+import AbsageDialog from '../components/AbsageDialog.vue';
+import { positionsGrund } from '../lib/absage.js';
 import { useUi } from '../stores/ui.js';
 import BelegPdf from '../components/BelegPdf.vue';
 import BilderSchalter from '../components/BilderSchalter.vue';
@@ -41,6 +43,9 @@ const kannNachfassen = computed(() => angebot.value?.status === 'Gesendet' && !b
 // sobald das Angebot geladen ist (auch wenn es erst nachkommt)
 watch(kannNachfassen, (ja) => { if (ja && nachfassenGewuenscht.value) { nachfassenGewuenscht.value = false; nachfassDialog.value = true; } }, { immediate: true });
 const auftraegeDazu = computed(() => b.auftraege.filter((x) => x.angebotId === angebot.value?.id && x.status !== 'Storniert'));
+// Kein Auftrag: Absage mit Grund (Dialog), zurücknehmen; kommt doch ein Auftrag, entfällt sie
+const absageDialog = ref(false);
+const abweichendePositionen = computed(() => (angebot.value?.positionen ?? []).filter((p) => angebot.value.absage?.positionen?.[p.key]));
 
 // Angezeigt und gedruckt wird das PDF, wie es verschickt wird (beim Entwurf frisch erzeugt, nach dem Senden das verschickte)
 const geladen = ref(Date.now()); // neu laden, wenn z. B. die Bauteilbilder umgeschaltet werden
@@ -102,6 +107,18 @@ function angelegt(auftrag) {
           <div class="flex items-center gap-2"><FilePen :size="14" class="shrink-0 text-accent" /> Fassung {{ angebot.fassung }}, ersetzt <RouterLink :to="`/angebote/${angebot.vorgaenger}`" class="tnum text-accent hover:underline">{{ angebot.vorgaenger }}</RouterLink></div>
           <div v-if="angebot.aenderungsgrund" class="mt-1 text-mute">Grund: {{ angebot.aenderungsgrund }}</div>
         </div>
+        <div v-if="angebot.status === 'Abgelehnt'" class="mt-4 rounded-xl border border-accent/30 bg-accent-soft/40 px-3 py-2.5 text-xs">
+          <div class="flex items-center gap-2 text-sm font-medium"><ThumbsDown :size="14" class="shrink-0 text-accent" /> Kein Auftrag: {{ angebot.absage?.text || 'ohne Grund' }}</div>
+          <ul v-if="abweichendePositionen.length" class="mt-1.5 space-y-0.5 pl-6">
+            <li v-for="p in abweichendePositionen" :key="p.key" class="[overflow-wrap:anywhere]">{{ p.teil.name || p.teil.teilenummer || 'Position' }}: <strong>{{ positionsGrund(angebot, p.key) }}</strong></li>
+          </ul>
+          <p v-if="angebot.absage?.notiz" class="mt-1.5 whitespace-pre-line pl-6 text-ink">{{ angebot.absage.notiz }}</p>
+          <p v-if="angebot.absage?.am" class="mt-1 pl-6 text-mute">{{ de(angebot.absage.am) }}<template v-if="angebot.absage.von">, {{ angebot.absage.von }}</template></p>
+          <div v-if="!angebot.ersetztDurch" class="mt-2 flex flex-wrap gap-2 pl-6">
+            <button class="btn !px-2.5 !py-1 text-xs" @click="absageDialog = true"><Pencil :size="13" /> Grund ändern</button>
+            <button class="btn !px-2.5 !py-1 text-xs" title="Das Angebot ist danach wieder gesendet und offen" @click="b.absageAufheben(angebot.id)"><Undo2 :size="13" /> Zurücknehmen</button>
+          </div>
+        </div>
         <RouterLink v-if="angebot.mailAnfrage" :to="`/posteingang/${angebot.mailAnfrage.id}`" class="mt-4 flex items-center gap-2 rounded-xl bg-surface2 px-3 py-2 text-xs hover:text-accent">
           <Inbox :size="14" class="shrink-0 text-accent" /><span class="truncate">Anfrage per Mail von {{ angebot.mailAnfrage.vonName || angebot.mailAnfrage.vonEmail }}</span>
         </RouterLink>
@@ -118,6 +135,7 @@ function angelegt(auftrag) {
             <p v-if="angebot.nachgefasst" class="text-center text-xs text-mute">{{ angebot.nachfassAnzahl }}× nachgefasst, zuletzt am {{ de(angebot.nachgefasst) }}</p>
             <button class="btn w-full justify-center" @click="mailDialog = true"><Mail :size="16" /> Erneut per Mail senden</button>
           </template>
+          <button v-if="angebot.status === 'Abgelehnt' && !angebot.ersetztDurch" class="btn w-full justify-center" title="Doch noch bestellt: Auftrag anlegen, die Absage entfällt damit" @click="dialog = true"><ShoppingCart :size="16" /> Doch Auftrag erhalten …</button>
           <!-- Nachverhandlung, Position entfällt …: neue Fassung statt das gesendete Angebot zu ändern -->
           <template v-if="['Gesendet', 'Abgelehnt'].includes(angebot.status) && !beauftragt && !angebot.ersetztDurch">
             <RouterLink v-if="offeneFassung" :to="`/angebote/${offeneFassung.id}`" class="btn w-full justify-center"><FilePen :size="16" /> Überarbeitung {{ offeneFassung.id }} öffnen</RouterLink>
@@ -139,7 +157,7 @@ function angelegt(auftrag) {
           <button v-if="angebot.status !== 'Entwurf'" class="btn w-full justify-center" title="Kalkulation, Zeichnung und 3D-Modell in der Workbench ansehen (ohne Änderungen)" @click="bearbeiten"><Calculator :size="16" /> In Workbench ansehen</button>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
           <button class="btn w-full justify-center" @click="herunterladen(`Angebot ${angebot.id}.pdf`)"><Download :size="16" /> PDF herunterladen</button>
-          <button v-if="angebot.status === 'Gesendet' && !beauftragt" class="btn w-full justify-center !text-mute" @click="b.angebotAblehnen(angebot.id)"><XCircle :size="16" /> Als abgelehnt markieren</button>
+          <button v-if="angebot.status === 'Gesendet' && !beauftragt && !angebot.ersetztDurch" class="btn w-full justify-center !text-mute" title="Aus dem Angebot wird nichts: mit Grund (zu teuer, Termin …) für die Übersicht" @click="absageDialog = true"><XCircle :size="16" /> Kein Auftrag (Grund angeben) …</button>
           <button v-if="angebot.status === 'Entwurf'" class="btn w-full justify-center !text-mute" @click="loeschen"><Trash2 :size="16" /> Entwurf löschen</button>
         </div>
       </section>
@@ -178,6 +196,7 @@ function angelegt(auftrag) {
     <AngebotMailDialog v-if="nachfassDialog" :angebot="angebot" nachfassen @schliessen="nachfassDialog = false" @gesendet="nachfassDialog = false" />
     <AngebotMailDialog v-if="mailDialog" :angebot="angebot" @schliessen="mailDialog = false" @gesendet="mailDialog = false" @bilder="geladen = Date.now()" />
     <AuftragDialog v-if="dialog" :angebot="angebot" @schliessen="dialog = false" @angelegt="angelegt" />
+    <AbsageDialog v-if="absageDialog" :angebot="angebot" @schliessen="absageDialog = false" @gespeichert="absageDialog = false" />
   </div>
 
   <div v-else class="card mx-auto grid max-w-lg place-items-center p-14 text-center">

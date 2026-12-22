@@ -13,6 +13,7 @@ import { useAnfragen } from '../stores/anfragen.js';
 import { useUi } from '../stores/ui.js';
 import DatumFeld from './DatumFeld.vue';
 import TabelleAnpassenDialog from './TabelleAnpassenDialog.vue';
+import MailFeld from './MailFeld.vue';
 
 const props = defineProps({ vorgang: { type: String, required: true } });
 const emit = defineEmits(['schliessen', 'gesendet']);
@@ -132,12 +133,12 @@ const bereit = () => v.value && v.value.bereit && (v.value.an.trim() || v.value.
               <span>Ohne Mail-Adresse: {{ v.ohneAdresse.join(', ') }}. Bitte unten in BCC ergänzen oder beim Lieferanten in den Stammdaten eintragen.</span>
             </p>
             <div class="grid gap-3 sm:grid-cols-2">
-              <label class="block"><span class="label mb-1 block">An</span><input v-model="v.an" class="field" placeholder="z. B. unsere eigene Adresse" /></label>
-              <label class="block"><span class="label mb-1 block">CC</span><input v-model="v.cc" class="field" placeholder="mehrere mit Komma trennen" /></label>
+              <label class="block"><span class="label mb-1 block">An</span><MailFeld v-model="v.an" bevorzugt="Lieferant" :bezug="[v.cc, v.bcc]" placeholder="z. B. unsere eigene Adresse" /></label>
+              <label class="block"><span class="label mb-1 block">CC</span><MailFeld v-model="v.cc" bevorzugt="Lieferant" :bezug="[v.an, v.bcc]" placeholder="mehrere mit Komma trennen" /></label>
             </div>
             <label class="block">
               <span class="label mb-1 flex items-center gap-1.5"><EyeOff :size="12" /> BCC – die Lieferanten (sehen sich nicht gegenseitig)</span>
-              <input v-model="v.bcc" class="field" />
+              <MailFeld v-model="v.bcc" bevorzugt="Lieferant" :bezug="[v.an, v.cc]" />
             </label>
             <label class="block"><span class="label mb-1 block">Betreff</span><input v-model="v.betreff" class="field" /></label>
             <section v-if="v.positionen?.length" class="rounded-xl border border-line px-3 py-2.5">

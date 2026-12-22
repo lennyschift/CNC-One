@@ -11,7 +11,7 @@ import NumField from './NumField.vue';
 import CustomerCombobox from './CustomerCombobox.vue';
 import SerienFeld from './SerienFeld.vue';
 import { call } from '../data/api.js';
-import { bereich, bereichText, hoechste } from '../lib/serien.js';
+import { bereich, bereichText, hoechste, formatNr, ueberschneidung } from '../lib/serien.js';
 import { useBelege } from '../stores/belege.js';
 import { useLieferung } from '../stores/lieferung.js';
 import DatumFeld from './DatumFeld.vue';
@@ -43,7 +43,10 @@ onMounted(async () => {
           key: p.auftragPosKey, aktiv: p.vorschlag > 0, bauteilId: p.bauteilId, teil: p.teil,
           menge: p.vorschlag > 0 ? p.vorschlag : p.offen, auftrag: props.auftragId, auftragsposition: p.auftragPosKey,
           bestellt: p.bestellt, gefertigt: p.gefertigt, geliefert: p.geliefert, offen: p.offen,
-          serienVon: p.serienVon, serienBis: p.serienBis, serienStellen: p.serienStellen, serienStart: '',
+          serienVon: p.serienVon, serienBis: p.serienBis, serienAuftragVon: p.serienAuftragVon, serienStellen: p.serienStellen,
+          mitSerien: !!p.mitSerien, serienGeliefert: p.serienGeliefert ?? [],
+          // vorbelegt mit der nächsten ungelieferten Nummer des Auftrags, jederzeit von Hand änderbar
+          serienStart: p.serienVon ? formatNr(p.serienVon, p.serienStellen) : '',
         });
       }
     }
@@ -83,7 +86,9 @@ function auftragWahl(z, wert) {
   z.offen = o?.offen ?? null;
   z.serienVon = o?.pos.serienVon ? o.pos.serienVon + (o.pos.geliefert ?? 0) : null;
   z.serienBis = o?.pos.serienBis ?? null;
+  z.serienAuftragVon = o?.pos.serienVon ?? null;
   z.serienStellen = o?.pos.serienStellen ?? z.serienStellen;
+  if (z.serienVon) { z.mitSerien = true; z.serienStart = formatNr(z.serienVon, z.serienStellen); }
 }
 function hinzu(x) {
   zeilen.push({
@@ -96,18 +101,27 @@ function hinzu(x) {
 const sicht = computed(() => zeilen.map((z) => {
   const menge = Math.floor(Number(z.menge) || 0);
   const fehler = !z.aktiv ? '' : menge <= 0 ? 'Menge eingeben' : z.offen !== null && menge > z.offen ? `Es sind nur noch ${z.offen} Stk offen` : '';
-  // Seriennummern: aus dem Auftrag der nächste ungelieferte Bereich, sonst von Hand
+  // Seriennummern: vorbelegt der nächste ungelieferte Bereich des Auftrags, von Hand jede andere Startnummer
   let serien = null;
-  if (z.serienVon) serien = menge > 0 ? { von: z.serienVon, bis: z.serienVon + menge - 1 } : null;
-  else if (z.mitSerien && String(z.serienStart || '').trim()) {
+  let serienFehler = '';
+  let serienHinweis = '';
+  if (z.mitSerien && String(z.serienStart || '').trim()) {
     const br = bereich(z.serienStart, menge);
     serien = br && br.bis <= hoechste(z.serienStellen) ? br : null;
+    if (z.aktiv && !serien) serienFehler = 'Seriennummern passen nicht in die Stellenzahl';
+    // dieselbe Nummer darf nicht zweimal rausgehen (auch nicht in zwei Zeilen dieses Lieferscheins)
+    const andere = zeilen.filter((x) => x !== z && x.aktiv && x.bauteilId === z.bauteilId && x.mitSerien)
+      .map((x) => bereich(x.serienStart, Math.floor(Number(x.menge) || 0))).filter(Boolean);
+    const doppelt = z.aktiv && serien ? ueberschneidung(serien, [...(z.serienGeliefert ?? []), ...andere]) : null;
+    if (doppelt) serienFehler = `Nummern ${bereichText(doppelt.von, doppelt.bis, z.serienStellen)} sind schon ${doppelt.lieferschein ? `mit ${doppelt.lieferschein} ` : 'in einer anderen Zeile '}geliefert`;
+    if (serien && z.serienAuftragVon && z.serienBis && (serien.von < z.serienAuftragVon || serien.bis > z.serienBis)) {
+      serienHinweis = `Liegt außerhalb der Nummern des Auftrags (${bereichText(z.serienAuftragVon, z.serienBis, z.serienStellen)}).`;
+    }
   }
-  const serienFehler = z.aktiv && z.mitSerien && !z.serienVon && String(z.serienStart || '').trim() && !serien ? 'Seriennummern passen nicht in die Stellenzahl' : '';
   // Minusbuchung: wie viel ist noch nicht gefertigt bzw. nicht auf Lager?
   const verfuegbarMenge = z.auftragsposition && z.gefertigt !== undefined ? z.gefertigt - z.geliefert : bestandVon(z.bauteilId);
   const minus = z.aktiv && z.bauteilId ? Math.max(0, menge - Math.max(0, verfuegbarMenge)) : 0;
-  return { z, menge, fehler: fehler || serienFehler, serien, minus, verfuegbarMenge };
+  return { z, menge, fehler: fehler || serienFehler, serien, serienHinweis, minus, verfuegbarMenge };
 }));
 const aktive = computed(() => sicht.value.filter((s) => s.z.aktiv));
 const gueltig = computed(() => !!kundeId.value && aktive.value.length > 0 && aktive.value.every((s) => !s.fehler));
@@ -122,7 +136,7 @@ async function anlegen() {
     bemerkung: kopf.bemerkung,
     positionen: aktive.value.map((s) => ({
       bauteilId: s.z.bauteilId, menge: s.menge, auftrag: s.z.auftrag || null, auftragsposition: s.z.auftragsposition || null,
-      serienStart: !s.z.serienVon && s.z.mitSerien ? String(s.z.serienStart || '') : '',
+      serienStart: s.z.mitSerien ? String(s.z.serienStart || '') : '',
     })),
   });
   speichert.value = false;
@@ -165,10 +179,12 @@ async function anlegen() {
                   <label v-else-if="!auftragId && auftragsOptionen(s.z).length" class="block"><span class="label mb-1 block">Zu Auftrag</span>
                     <select class="field !w-auto" :value="s.z.auftrag ? `${s.z.auftrag}|${s.z.auftragsposition}` : ''" @change="auftragWahl(s.z, $event.target.value)"><option value="">ohne Auftrag</option><option v-for="o in auftragsOptionen(s.z)" :key="o.wert" :value="o.wert">{{ o.label }}</option></select>
                   </label>
-                  <SerienFeld v-if="s.z.mitSerien && !s.z.serienVon" v-model="s.z.serienStart" :stellen="s.z.serienStellen" label="Seriennummern ab (optional)" class="w-44" />
+                  <SerienFeld v-if="s.z.mitSerien" v-model="s.z.serienStart" :stellen="s.z.serienStellen" :label="s.z.serienVon ? 'Seriennummern ab' : 'Seriennummern ab (optional)'" class="w-44" />
                   <div v-if="s.serien" class="pb-2 text-sm"><Hash :size="14" class="mr-1 inline text-accent" />Nummern <span class="font-semibold tnum">{{ bereichText(s.serien.von, s.serien.bis, s.z.serienStellen) }}</span></div>
+                  <button v-if="s.z.mitSerien && s.z.serienVon && s.z.serienStart !== formatNr(s.z.serienVon, s.z.serienStellen)" type="button" class="pb-2 text-xs text-accent hover:underline" @click="s.z.serienStart = formatNr(s.z.serienVon, s.z.serienStellen)">wie im Auftrag ({{ formatNr(s.z.serienVon, s.z.serienStellen) }})</button>
                 </div>
                 <p v-if="s.fehler" class="mt-1.5 flex items-center gap-1.5 text-xs text-accent"><AlertTriangle :size="13" /> {{ s.fehler }}</p>
+                <p v-else-if="s.z.aktiv && s.serienHinweis" class="mt-1.5 flex items-center gap-1.5 text-xs text-warn"><AlertTriangle :size="13" /> {{ s.serienHinweis }}</p>
                 <p v-else-if="s.z.aktiv && s.minus > 0" class="mt-1.5 flex items-center gap-1.5 text-xs text-warn"><AlertTriangle :size="13" /> {{ s.minus }} Stk noch nicht fertig: im Lager entsteht eine Minusbuchung, die mit der Fertigung ausgeglichen wird.</p>
               </div>
             </div>

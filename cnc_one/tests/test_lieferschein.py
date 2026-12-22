@@ -189,6 +189,44 @@ class TestLieferschein(IntegrationTestCase):
 		l2 = self.liefern(auf, 6)
 		self.assertEqual((l2["positionen"][0]["serienVon"], l2["positionen"][0]["serienBis"]), (1005, 1010))
 
+	def test_seriennummern_von_hand_abweichend_vom_auftrag(self):
+		auf = self.auftrag(10, serien=True, serienStart=81)
+		# der Kunde will die 0086 bis 0088 zuerst: von Hand
+		l1 = self.liefern(auf, 3, serienStart="0086")
+		self.assertEqual((l1["positionen"][0]["serienVon"], l1["positionen"][0]["serienBis"]), (86, 88))
+		# danach schlägt der Auftrag die erste freie vor, Lücken zählen mit
+		self.assertEqual(lieferschein.vorschlag(auf["id"])["positionen"][0]["serienVon"], 81)
+		l2 = self.liefern(auf, 5)
+		self.assertEqual((l2["positionen"][0]["serienVon"], l2["positionen"][0]["serienBis"]), (81, 85))
+		self.assertEqual(lieferschein.vorschlag(auf["id"])["positionen"][0]["serienVon"], 89)
+		# schon gelieferte Nummern gehen nicht ein zweites Mal raus
+		with self.assertRaises(frappe.ValidationError):
+			self.liefern(auf, 2, serienStart="0085")
+
+	def test_seriennummern_im_bereiten_lieferschein_aendern(self):
+		auf = self.auftrag(10, serien=True, serienStart=1)
+		l1 = self.liefern(auf, 4)
+		l2 = self.liefern(auf, 2)
+		idx = l2["positionen"][0]["idx"]
+		neu = lieferschein.serien_setzen(l2["id"], idx, "0020")
+		self.assertEqual((neu["positionen"][0]["serienVon"], neu["positionen"][0]["serienBis"]), (20, 21))
+		with self.assertRaises(frappe.ValidationError):
+			lieferschein.serien_setzen(l2["id"], idx, "0003")  # 0001 bis 0004 sind mit dem ersten Lieferschein raus
+		ohne = lieferschein.serien_setzen(l2["id"], idx, "")
+		self.assertIsNone(ohne["positionen"][0]["serienVon"])
+		lieferschein.geliefert_setzen(l1["id"])
+		with self.assertRaises(frappe.ValidationError):
+			lieferschein.serien_setzen(l1["id"], l1["positionen"][0]["idx"], "0050")
+
+	def test_auftrag_ohne_nummern_aber_bauteil_mit_seriennummern(self):
+		auf = self.auftrag(5, serien=False)
+		frappe.db.set_value("Bauteil", bauteil.finden(self.kunde, "ZZ-L1"), "seriennummern", 1)
+		v = lieferschein.vorschlag(auf["id"])["positionen"][0]
+		self.assertTrue(v["mitSerien"])
+		self.assertIsNone(v["serienVon"])
+		ls = self.liefern(auf, 2, serienStart="0007")
+		self.assertEqual((ls["positionen"][0]["serienVon"], ls["positionen"][0]["serienBis"]), (7, 8))
+
 	def test_pdf_offen_neu_beim_liefern_festgeschrieben(self):
 		import io
 

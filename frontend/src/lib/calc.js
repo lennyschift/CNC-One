@@ -59,27 +59,36 @@ const faktorVon = (p) => 1 + aufschlagProzent(p) / 100;
 export const materialAusKg = (p) => r2(num(p.gewichtKg) * num(p.materialPreisKg));
 export const materialProStueck = (p) => (p.materialPreisArt === 'stueck' ? r2(num(p.materialStueckFest)) : materialAusKg(p));
 
+// Einmalige Zusatzkosten je Position (Reihenfolge = Reihenfolge im Angebot). Mit `textFeld` beschreibt der Benutzer die
+// Kosten selbst; im Angebot steht „Art: Text“, leer gilt `vorgabe`. Gleiche Liste in kalkulation.py.
+export const ZUSATZKOSTEN = [
+  { key: 'einmal', feld: 'einmalkosten', label: 'Einmalkosten', textFeld: 'einmalkostenText', vorgabe: 'Entwicklungskosten' },
+  { key: 'mess', feld: 'messkosten', label: 'Messkosten' },
+  { key: 'sonder', feld: 'sonderkosten', label: 'Sonderkosten', textFeld: 'sonderkostenText', vorgabe: 'Sonderkosten' },
+  { key: 'express', feld: 'expresskosten', label: 'Expresskosten' },
+];
+// Bezeichnung im Angebot: „Art: Beschreibung“, z. B. „Einmalkosten: Entwicklungskosten“; ohne eigene Beschreibung nur die Art.
+export const zusatzText = (p, k) => {
+  const text = (k.textFeld ? String(p[k.textFeld] ?? '').trim() : '') || k.vorgabe || k.label;
+  return text === k.label ? k.label : `${k.label}: ${text}`;
+};
+
 function basis(p) {
-  return {
+  const out = {
     setup: ruestKosten(p),
     unit: r2(stueckKosten(p) + fremdProStueck(p)),
     mat: materialProStueck(p),
     pauschal: r2(p.pauschalMaterial),
-    mess: r2(p.messkosten),
-    sonder: r2(p.sonderkosten),
-    express: r2(p.expresskosten),
   };
+  for (const k of ZUSATZKOSTEN) out[k.key] = r2(p[k.feld]);
+  return out;
 }
 
 // Einmalige Zusatzkosten. `eingerechnet`: wird durch die Menge geteilt und steckt im Stückpreis. k = Faktor aus
-// Rabatt/Aufschlag (gilt für die Fremdvergabe, nicht für Mess-, Sonder- und Expresskosten).
+// Rabatt/Aufschlag (gilt für die Fremdvergabe, nicht für Einmal-, Mess-, Sonder- und Expresskosten).
 function extras(p, b, k = 1) {
   const f = p.inStueckpreis || {};
-  const liste = [
-    { key: 'mess', label: 'Messkosten', betrag: b.mess, eingerechnet: !!f.mess },
-    { key: 'sonder', label: 'Sonderkosten', betrag: b.sonder, eingerechnet: !!f.sonder },
-    { key: 'express', label: 'Expresskosten', betrag: b.express, eingerechnet: !!f.express },
-  ];
+  const liste = ZUSATZKOSTEN.map((z) => ({ key: z.key, label: zusatzText(p, z), betrag: b[z.key], eingerechnet: !!f[z.key] }));
   for (const a of fremdAg(p)) {
     if (num(a.fremdEinmal) > 0) {
       liste.push({ key: 'fremd-' + (a.id ?? a.name), label: `Fremdvergabe ${a.name || ''}`.trim(), betrag: r2(num(a.fremdEinmal) * k), eingerechnet: false });
@@ -130,7 +139,7 @@ export function berechne(p) {
 
   if (festerPreis(p)) {
     const preis = r2(p.festpreis);
-    const zusatz = [['Messkosten', b.mess], ['Sonderkosten', b.sonder], ['Expresskosten', b.express]]
+    const zusatz = ZUSATZKOSTEN.map((z) => [zusatzText(p, z), b[z.key]])
       .filter(([, betrag]) => betrag > 0)
       .map(([label, betrag]) => ({ typ: 'kosten', label, menge: 1, betrag }));
     const einzeln = zusatz.reduce((s, z) => s + z.betrag, 0);
@@ -206,7 +215,7 @@ export function kostenTabelle(p, ergebnis = berechne(p)) {
     zeilen.fertigung = zeile(einfachStueck(p), einfachRuest(p), ruestIn);
     for (const a of fremdAg(p)) zeilen[`ag-${a.id}`] = fremdZeile(a);
   }
-  for (const [key, feld] of [['mess', 'messkosten'], ['sonder', 'sonderkosten'], ['express', 'expresskosten']]) {
+  for (const { key, feld } of ZUSATZKOSTEN) {
     zeilen[key] = fest ? zeile(0, num(p[feld]), false) : zeile(0, num(p[feld]), !!f[key]);
   }
   const werte = Object.values(zeilen);
@@ -221,7 +230,7 @@ export function kostenTabelle(p, ergebnis = berechne(p)) {
     };
   }
   const einzelnKalk = r2(Object.values(zeilen).reduce((s, z) => s + z.einzeln, 0));
-  const einzelnFest = r2(num(p.messkosten) + num(p.sonderkosten) + num(p.expresskosten));
+  const einzelnFest = r2(ZUSATZKOSTEN.reduce((s, z) => s + num(p[z.feld]), 0));
   const stufe = (s) => ergebnis.stufen.find((x) => x.menge === s.menge && x.extra === s.extra);
   const teilZeile = ergebnis.zeilen.find((z) => z.typ === 'teil');
   const stueckpreis = spalten.map((s, k) => {

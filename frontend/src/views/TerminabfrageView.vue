@@ -16,6 +16,7 @@ import { useMail } from '../stores/mail.js';
 import { useUi } from '../stores/ui.js';
 import { gruppeStand, summe, abweichung } from '../lib/terminabfrage.js';
 import DatumFeld from '../components/DatumFeld.vue';
+import MailFeld from '../components/MailFeld.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -379,8 +380,8 @@ watch(() => route.params.id, (id, alt) => { if (id && alt && id !== alt) { t.val
             <div class="min-h-0 space-y-3 overflow-auto px-6 py-5">
               <p class="flex items-center gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-sm"><Reply :size="15" class="shrink-0 text-accent" /> Antwort auf die Mail von <strong>{{ t.nachricht.vonName }}</strong>, im selben Verlauf</p>
               <p v-if="!dialog.bereit" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /> Die Mail-Anbindung ist noch nicht eingerichtet (SMTP-Server, Benutzer, Passwort).</p>
-              <label class="block"><span class="label mb-1 block">An</span><input v-model="dialog.an" class="field" /></label>
-              <label class="block"><span class="label mb-1 block">CC</span><input v-model="dialog.cc" class="field" placeholder="mehrere mit Komma trennen" /></label>
+              <label class="block"><span class="label mb-1 block">An</span><MailFeld v-model="dialog.an" bevorzugt="Kunde" :bezug="[dialog.cc]" /></label>
+              <label class="block"><span class="label mb-1 block">CC</span><MailFeld v-model="dialog.cc" bevorzugt="Kunde" :bezug="[dialog.an]" placeholder="mehrere mit Komma trennen" /></label>
               <label class="block"><span class="label mb-1 block">Betreff</span><input v-model="dialog.betreff" class="field" /></label>
               <label class="block"><span class="label mb-1 block">Text</span><textarea v-model="dialog.text" rows="12" class="field font-[inherit] leading-relaxed" /><span class="mt-1 block text-xs text-mute">„[Tabelle]“ ist die Stelle, an der die ausgefüllte Tabelle steht. Darunter folgt die Mail des Kunden als Zitat.</span></label>
               <div class="rounded-xl border border-line p-3">

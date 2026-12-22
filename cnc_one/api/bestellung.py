@@ -124,6 +124,19 @@ def _bauteil_kurz(name):
 	}
 
 
+def _serien_belegt(bauteil, ausser=None):
+	"""Seriennummern, die für dieses Bauteil schon in Aufträgen stehen (nicht storniert): [{von, bis, auftrag}].
+	`ausser`: (Auftrag, Positionsschlüssel), die beim Koppeln selbst nicht zählt."""
+	if not bauteil:
+		return []
+	zeilen = frappe.db.sql(
+		"""select p.serien_von, p.serien_bis, p.parent, p.position_key from `tabAuftragsposition` p join `tabAuftrag` a on a.name = p.parent
+		where p.bauteil = %s and p.serien_von > 0 and a.status != 'Storniert' order by p.serien_von""",
+		(bauteil,),
+	)
+	return [{"von": v, "bis": b, "auftrag": a} for v, b, a, k in zeilen if not ausser or (a, k) != tuple(ausser)]
+
+
 def _position(kunde, p, prozent, auftrag=None):
 	menge = max(0, int(num(p.get("menge"))))
 	preis = num(p.get("preis")) or None
@@ -140,12 +153,14 @@ def _position(kunde, p, prozent, auftrag=None):
 			out["auftragKey"] = z.position_key
 			out["erwartet"] = erwartet
 			out["serienAuftrag"] = {"von": z.serien_von, "bis": z.serien_bis, "stellen": z.serien_stellen or 4} if z.serien_von else None
+			out["serienBelegt"] = _serien_belegt(z.bauteil or bauteil, (auftrag.name, z.position_key))
 			out["abgleich"] = bestellabgleich.vergleichen(erwartet, menge or z.menge, preis, kosten_bestellt, prozent)
 			out["mengeAuftrag"] = z.menge
 		else:
 			out["auftragKey"] = ""
 			out["abgleich"] = {"status": bestellabgleich.OHNE_VERGLEICH, "hinweis": _("Keine passende Position im Auftrag")}
 		return out
+	out["serienBelegt"] = _serien_belegt(bauteil)
 	quellen = _angebotsquellen(kunde, bauteil, teilenummer, menge, preis, kosten_bestellt, prozent)
 	out["quellen"] = quellen
 	out["quelle"] = _beste(quellen)
@@ -301,7 +316,7 @@ def _serien_koppeln(doc, z, p, hinweise):
 		)
 		for von, bis, auftrag in belegt:
 			if von <= sb["bis"] and sb["von"] <= bis:
-				frappe.throw(_("Die Seriennummern {0} der Bestellung überschneiden sich mit {1} ({2} bis {3}).").format(text, auftrag, von, bis))
+				frappe.throw(_("Die Seriennummern {0} überschneiden sich mit {1} ({2} bis {3}).").format(text, auftrag, von, bis))
 		auftrag_api.serien_aktivieren(z.bauteil, sb["stellen"], hinweise)
 		letzte = frappe.db.get_value("Bauteil", z.bauteil, "letzte_seriennummer") or 0
 		if sb["bis"] > letzte:
@@ -309,7 +324,7 @@ def _serien_koppeln(doc, z, p, hinweise):
 	z.serien_von, z.serien_bis, z.serien_stellen = sb["von"], sb["bis"], sb["stellen"]
 	for fb in frappe.get_all("Fertigungsbauteil", filters={"auftrag": doc.name, "auftragsposition_key": z.position_key}, pluck="name"):
 		frappe.db.set_value("Fertigungsbauteil", fb, {"serien_von": sb["von"], "serien_bis": sb["bis"], "serien_stellen": sb["stellen"]})
-	hinweise.append(_("{0}: Seriennummern {1} laut Bestellung übernommen.").format(z.teilenummer, text))
+	hinweise.append(_("{0}: Seriennummern {1} übernommen.").format(z.teilenummer, text))
 
 
 @frappe.whitelist(methods=["POST"])

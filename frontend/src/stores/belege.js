@@ -66,10 +66,26 @@ export const useBelege = defineStore('belege', () => {
     return rec;
   }
 
-  async function angebotAblehnen(id) {
-    const rec = await sicher(() => call('cnc_one.api.angebot.ablehnen', { id }));
-    if (rec) { einsetzen(rec); ui.toast(`${rec.id} als abgelehnt markiert`); }
+  // Kein Auftrag: Grund aus der Liste (Stammdaten), Notiz, je Position abweichender Grund { key: grundId }
+  async function angebotAblehnen(id, { grund, notiz = '', positionen = {} } = {}) {
+    const rec = await sicher(() => call('cnc_one.api.angebot.ablehnen', { id, grund, notiz, positionen }));
+    if (rec) { einsetzen(rec); ui.toast(`${rec.id}: kein Auftrag (${rec.absage?.text ?? ''})`); }
     return rec;
+  }
+
+  async function absageAufheben(id) {
+    const rec = await sicher(() => call('cnc_one.api.angebot.absage_aufheben', { id }));
+    if (rec) { einsetzen(rec); ui.toast(`${rec.id} ist wieder offen`, 'ok'); }
+    return rec;
+  }
+
+  // Gründe für „Kein Auftrag“ (Stammdaten › Absagegründe); einmal geladen, nach dem Speichern neu
+  const absagegruende = ref([]);
+  async function absagegruendeLaden(neu = false) {
+    if (absagegruende.value.length && !neu) return absagegruende.value;
+    const r = await sicher(() => call('cnc_one.api.angebot.absagegruende_liste'));
+    if (r) absagegruende.value = r.gruende;
+    return absagegruende.value;
   }
 
   // Neue Fassung eines gesendeten Angebots (gleiche Nummer mit -1, -2 …); das Original bleibt unverändert
@@ -93,6 +109,9 @@ export const useBelege = defineStore('belege', () => {
     const rec = await sicher(() => call('cnc_one.api.auftrag.aus_angebot', { angebot: angebotId, kundenbestellnr, positionen }));
     if (!rec) return null;
     auftraege.value.unshift(rec);
+    // der Server hebt eine Absage am Angebot auf, sobald doch ein Auftrag kommt
+    const ang = angebot(angebotId);
+    if (ang?.status === 'Abgelehnt') Object.assign(ang, { status: 'Gesendet', absage: null });
     ui.toast(`${rec.id} angelegt`, 'ok');
     for (const h of rec.hinweise ?? []) ui.toast(h, 'warn');
     return rec;
@@ -138,5 +157,5 @@ export const useBelege = defineStore('belege', () => {
     if (a && status) a.status = status;
   }
 
-  return { angebote, auftraege, bestelltFuer, statusVon, angebot, auftrag, einsetzen, angebotSpeichern, angebotSenden, angebotAblehnen, angebotUeberarbeiten, angebotLoeschen, auftragAnlegen, auftragEinsetzen, auftragStatusSetzen, projektSetzen, bestellnrSetzen, kundenSerialnrSetzen, auftraegeNeuLaden };
+  return { angebote, auftraege, bestelltFuer, statusVon, angebot, auftrag, einsetzen, angebotSpeichern, angebotSenden, angebotAblehnen, absageAufheben, absagegruende, absagegruendeLaden, angebotUeberarbeiten, angebotLoeschen, auftragAnlegen, auftragEinsetzen, auftragStatusSetzen, projektSetzen, bestellnrSetzen, kundenSerialnrSetzen, auftraegeNeuLaden };
 });

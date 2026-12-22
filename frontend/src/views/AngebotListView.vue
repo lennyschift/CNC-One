@@ -3,7 +3,9 @@ import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { Plus, FileText, Send, Search, BellRing } from '@lucide/vue';
+import { Plus, FileText, Send, Search, BellRing, ThumbsDown, X } from '@lucide/vue';
+import AbsageAuswertung from '../components/AbsageAuswertung.vue';
+import { positionsGrund, abweichend } from '../lib/absage.js';
 import PartImage from '../components/PartImage.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjektMarke from '../components/ProjektMarke.vue';
@@ -22,18 +24,22 @@ const anfragenZu = (x) => anfragen.fuerAngebot({ angebotId: x.id });
 const filter = ref('Alle');
 // „Alle“ ohne ersetzte Fassungen (die gelten nicht mehr); die stehen unter „Ersetzt“
 // „Nachfassen“: gesendet, ohne Auftrag, Frist aus den Mail-Einstellungen abgelaufen (Angebotsverfolgung)
-const filterListe = ['Alle', 'Entwurf', 'Gesendet', 'Nachfassen', 'Bestellt', 'Ersetzt'];
+// „Abgelehnt“: kein Auftrag (mit Grund); darüber die Auswertung je Grund, Klick auf einen Grund filtert
+const filterListe = ['Alle', 'Entwurf', 'Gesendet', 'Nachfassen', 'Bestellt', 'Abgelehnt', 'Ersetzt'];
+const grundFilter = ref('');
+const hatGrund = (x, g) => !g || x.positionen.some((p) => positionsGrund(x, p.key) === g) || (!x.positionen.length && x.absage?.text === g);
 const nachfassen = (x) => x.anzeige === 'Gesendet' && x.nachfassFaellig;
 const suche = ref('');
 const ansprechpartner = (x) => x.kopf.kontaktName || x.mailAnfrage?.vonName || x.mailAnfrage?.vonEmail || '';
 // Filter (anpassbar, siehe FilterLeiste): erst die Schnellfilter oben, dann die gespeicherten/angehefteten Filter
 const zeilen = ref([]);
-const beschriftungen = {'status': 'Status', 'kopf.kundeName': 'Kunde', 'kopf.projekt': 'Projekt', 'kopf.anfrageNr': 'Anfragenummer des Kunden', 'kopf.angebotsfrist': 'Angebotsfrist', 'kopf.kontaktName': 'Ansprechpartner', 'netto': 'Netto', 'datum': 'Datum', 'teile.name': 'Bauteil', 'teile.teilenummer': 'Teilenummer', 'teile.material': 'Werkstoff'};
+const beschriftungen = {'absage.text': 'Absagegrund', 'status': 'Status', 'kopf.kundeName': 'Kunde', 'kopf.projekt': 'Projekt', 'kopf.anfrageNr': 'Anfragenummer des Kunden', 'kopf.angebotsfrist': 'Angebotsfrist', 'kopf.kontaktName': 'Ansprechpartner', 'netto': 'Netto', 'datum': 'Datum', 'teile.name': 'Bauteil', 'teile.teilenummer': 'Teilenummer', 'teile.material': 'Werkstoff'};
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
   return b.angebote
     .map((x) => ({ ...x, anzeige: b.statusVon(x) }))
     .filter((x) => (filter.value === 'Nachfassen' ? nachfassen(x) : filter.value === 'Alle' ? x.status !== 'Ersetzt' : x.anzeige.includes(filter.value)) || (filter.value === 'Bestellt' && x.anzeige === 'Teilweise bestellt'))
+    .filter((x) => filter.value !== 'Abgelehnt' || hatGrund(x, grundFilter.value))
     .filter((x) => !q || `${x.id} ${x.kopf.projekt} ${x.kopf.kundeName} ${ansprechpartner(x)} ${x.kopf.anfrageNr} ${x.positionen.map((p) => `${p.teil.name} ${p.teil.teilenummer}`).join(' ')}`.toLowerCase().includes(q));
 });
 
@@ -70,6 +76,10 @@ const SPALTEN = [
       <button class="btn btn-primary" @click="neu"><Plus :size="16" /> Neues Angebot</button>
     </div>
 
+    <template v-if="filter === 'Abgelehnt'">
+      <AbsageAuswertung :angebote="b.angebote.filter((x) => x.status === 'Abgelehnt')" @grund="grundFilter = $event" />
+      <button v-if="grundFilter" class="mb-3 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent" @click="grundFilter = ''">Grund: {{ grundFilter }} <X :size="12" /></button>
+    </template>
     <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="angebote" :beschriftungen="beschriftungen" :standard-angeheftet="['kopf.kundeName']" />
     <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(x) => `/angebote/${x.id}`" min-breite="1050px">
       <template #id="{ x }"><span class="font-semibold tnum">{{ x.id }}</span>
@@ -89,6 +99,7 @@ const SPALTEN = [
       <template #status="{ x }"><StatusBadge :status="x.anzeige" />
         <div v-if="nachfassen(x)" class="mt-1 inline-flex items-center gap-1 rounded-full bg-warn/15 px-2 py-0.5 text-[11px] font-medium text-warn" title="Gesendet, noch kein Auftrag: beim Kunden nachfragen"><BellRing :size="11" /> nachfassen</div>
         <div v-if="x.nachgefasst" class="mt-0.5 text-[11px] text-mute tnum">{{ x.nachfassAnzahl }}× nachgefasst, zuletzt {{ de(x.nachgefasst) }}</div>
+        <div v-if="x.status === 'Abgelehnt'" class="mt-1 flex items-start gap-1 text-[11px] text-ink" :title="x.absage?.notiz || ''"><ThumbsDown :size="11" class="mt-0.5 shrink-0 text-accent" /><span class="[overflow-wrap:anywhere]">{{ x.absage?.text || 'ohne Grund' }}<template v-if="abweichend(x)"> (+ andere je Position)</template></span></div>
       </template>
       <template #leer>
         <div class="grid place-items-center px-6 py-16 text-center">

@@ -50,9 +50,10 @@ export const useAnfragen = defineStore('anfragen', () => {
   }
 
   // Freie Anfrage ohne Angebot (z. B. Material): positionen = [{ teil: { name, material }, abmessung, einheit, mengen }]
-  async function freiAnlegen({ lieferanten, positionen, notiz, art, angebotId = '' }) {
+  // frei: Freitext-Positionen zu einem Angebot (aus der Workbench), ohne Fremd-Arbeitsgang oder Rohmaterial
+  async function freiAnlegen({ lieferanten, positionen, notiz, art, angebotId = '', frei = false }) {
     const neu = await sicher(() => call('cnc_one.api.anfrage.anlegen', {
-      angebot: angebotId, art, notiz: notiz || '', lieferanten: lieferanten.map((l) => l.name), positionen: kopie(positionen),
+      angebot: angebotId, art, notiz: notiz || '', lieferanten: lieferanten.map((l) => l.name), positionen: kopie(positionen), frei: frei ? 1 : 0,
     }));
     if (!neu) return null;
     for (const x of neu) einsetzen(x);

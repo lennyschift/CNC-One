@@ -13,6 +13,7 @@ import AngelerntAnzeige from '../components/AngelerntAnzeige.vue';
 import KundeErkennung from '../components/KundeErkennung.vue';
 import { useStammdaten } from '../stores/stammdaten.js';
 import { useFirma } from '../stores/firma.js';
+import MailFeld from '../components/MailFeld.vue';
 
 const firma = useFirma();
 
@@ -182,7 +183,7 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
         <label class="block"><span class="label mb-1 block">Anfang der Bestellnummern</span><input v-model="k.bestellPraefix" class="field tnum" placeholder="z. B. 60000" />
           <span class="mt-1 block text-[11px] text-mute">Steht beim Eintragen einer Bestellnummer dieses Kunden schon im Feld.</span>
         </label>
-        <label class="block"><span class="label mb-1 block">E-Mail für Rechnungen</span><input v-model="k.rechnungEmail" type="text" class="field" placeholder="z. B. rechnung@kunde.de" />
+        <label class="block"><span class="label mb-1 block">E-Mail für Rechnungen</span><MailFeld v-model="k.rechnungEmail" bevorzugt="Kunde" placeholder="z. B. rechnung@kunde.de" />
           <span class="mt-1 block text-[11px] text-mute">Rechnungen gehen per Mail hierhin, mehrere mit Komma. Leer = Rechnungskontakt.</span>
         </label>
       </div>
@@ -275,7 +276,7 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
                 <input v-model="c.vorname" class="field" placeholder="Vorname" />
                 <input v-model="c.nachname" class="field" placeholder="Nachname" />
                 <span class="hidden sm:block" />
-                <input v-model="c.email" class="field sm:col-span-2" placeholder="E-Mail" />
+                <MailFeld v-model="c.email" einzeln class="sm:col-span-2" placeholder="E-Mail" />
                 <span class="hidden sm:block" />
                 <label class="flex items-center gap-2 text-xs text-mute">Abteilung<input v-model="c.abteilung" class="field" placeholder="z. B. TE-3" /></label>
                 <label class="flex items-center gap-2 text-xs text-mute">Bereich

@@ -1,7 +1,9 @@
 <script setup>
 import { ref, computed } from 'vue';
 import { useRouter } from 'vue-router';
-import { MapPin, UserRound, Hash, Eye, FilePlus2, Send, Check, Loader, AlertTriangle, Inbox, Lock, ClipboardList, LogOut, Layers, ShoppingCart, FileText, Paperclip, FileSpreadsheet } from '@lucide/vue';
+import { MapPin, UserRound, Hash, Eye, FilePlus2, Send, Check, Loader, AlertTriangle, Inbox, Lock, ClipboardList, LogOut, Layers, ShoppingCart, FileText, Paperclip, FileSpreadsheet, MailPlus } from '@lucide/vue';
+import FreieAnfrageDialog from '../components/FreieAnfrageDialog.vue';
+import AnfrageMailDialog from '../components/AnfrageMailDialog.vue';
 import { useBelege } from '../stores/belege.js';
 import AnfrageDialog from '../components/AnfrageDialog.vue';
 import MaterialAnfrageDialog from '../components/MaterialAnfrageDialog.vue';
@@ -62,6 +64,18 @@ async function materialOeffnen() {
   await a.speichern();
   if (!a.angebotId) { ui.toast('Das Angebot konnte nicht gespeichert werden', 'warn'); return; }
   materialOffen.value = true;
+}
+// Freie Lieferantenanfrage zum Angebot: Freitext je Position, ohne Fremd-Arbeitsgang oder Rohmaterial; danach gleich die Mail
+const freiOffen = ref(false);
+const freiMail = ref('');
+async function freiOeffnen() {
+  await a.speichern();
+  if (!a.angebotId) { ui.toast('Das Angebot konnte nicht gespeichert werden', 'warn'); return; }
+  freiOffen.value = true;
+}
+function freiAngelegt(neu) {
+  freiOffen.value = false;
+  if (neu?.length) freiMail.value = neu[0].vorgang;
 }
 async function neuesAngebot() {
   await a.neu();
@@ -187,6 +201,7 @@ async function ansichtVerlassen() {
           </div>
           <button v-if="anzahlFremd && !a.nurAnsicht" class="btn mt-4 w-full justify-center !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" @click="anfrageOeffnen()"><Send :size="15" /> Lieferantenanfrage ({{ anzahlFremd }} Fremdvergabe{{ anzahlFremd === 1 ? '' : 'n' }}<template v-if="anzahlAnfragen">, {{ anzahlAnfragen }} gesendet</template>)</button>
           <button v-if="anzahlMaterial && !a.nurAnsicht" class="btn mt-2 w-full justify-center !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" title="Rohmaterial aller Positionen mit Lagerabgleich anfragen" @click="materialOeffnen"><Layers :size="15" /> Material anfragen ({{ anzahlMaterial }} Artikel)</button>
+          <button v-if="!a.nurAnsicht" class="btn mt-2 w-full justify-center !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" title="Frei formulierte Anfrage an Lieferanten: Freitext je Position, Menge, Wunschtermin, optional mit Bauteil und geschwärzter Zeichnung – ohne Fremd-Arbeitsgang oder Rohmaterial aus dem Baum" @click="freiOeffnen"><MailPlus :size="15" /> Freie Lieferantenanfrage</button>
           <button v-if="!a.nurAnsicht && !a.kopf.bestellung" class="btn mt-2 w-full justify-center !border-white/20 !bg-white/10 !text-bg hover:!bg-white/20" title="Bestellung des Kunden mit Zeichnungen und STEP-Modellen einlesen: Wiederholteile mit ihrer Kalkulation, Preise wie bestellt" @click="bestellungOffen = true"><ShoppingCart :size="15" /> Bestellung einlesen</button>
           <div v-if="!a.nurAnsicht" class="mt-2 flex gap-2">
             <button v-if="a.kopf.bestellung" class="btn btn-primary flex-1 justify-center" @click="auftragOeffnen"><ClipboardList :size="16" /> Auftrag anlegen</button>
@@ -223,6 +238,8 @@ async function ansichtVerlassen() {
     <BestellungImportDialog v-if="bestellungOffen" @schliessen="bestellungOffen = false" />
     <AuftragDialog v-if="auftragOffen && angebotRecord" :angebot="angebotRecord" @schliessen="auftragOffen = false" @angelegt="auftragAngelegt" />
     <MaterialAnfrageDialog v-if="materialOffen" :teile="a.teile" :angebot-id="a.angebotId" @schliessen="materialOffen = false" />
+    <FreieAnfrageDialog v-if="freiOffen" :angebot-id="a.angebotId" :teile="a.teile" @schliessen="freiOffen = false" @angelegt="freiAngelegt" />
+    <AnfrageMailDialog v-if="freiMail" :vorgang="freiMail" @schliessen="freiMail = ''" @gesendet="freiMail = ''" />
     <WorkbenchExportDialog v-if="exportOffen" :teile="a.teile" :ergebnisse="a.ergebnisse" :info="exportInfo" @schliessen="exportOffen = false" />
   </div>
 </template>

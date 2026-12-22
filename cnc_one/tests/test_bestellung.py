@@ -220,6 +220,27 @@ class TestBestellung(IntegrationTestCase):
 		f = next(x for x in fertigung.alle_ui() if x["id"] == fb["id"])
 		self.assertEqual(f["serienBestellung"]["von"], 101)
 
+	def test_seriennummern_eigene_statt_falscher_bestellung(self):
+		sn = {"von": 81, "bis": 90, "stellen": 4, "nummern": list(range(81, 91))}
+		a = self.gesendet([teil("t1", teilenummer="ZZ-SN2")])
+		auf = auftrag.aus_angebot(a["id"], "", [{"angebotKey": "t1", "menge": 10, "serienBestellung": sn}])
+		bt = auf["positionen"][0]["teil"]["bauteilId"]
+		# die nächste Bestellung nennt wieder 0081 bis 0085 (falsch): der Vorschlag zeigt, was schon vergeben ist
+		v = bestellung.vorschlag(self.kunde, [{"teilenummer": "ZZ-SN2", "menge": 5, "preis": 1}])
+		self.assertEqual([(x["von"], x["bis"], x["auftrag"]) for x in v["positionen"][0]["serienBelegt"]], [(81, 90, auf["id"])])
+		falsch = {**sn, "bis": 85, "nummern": list(range(81, 86))}
+		with self.assertRaises(frappe.ValidationError):
+			bestellung.auftrag_anlegen(self.kunde, [{"bauteil": bt, "menge": 5, "bestellpreis": 1, "serienStart": "0081", "serienBestellung": falsch}])
+		# übernommen wird, was in der Maske gewählt ist (hier die nächsten laut CNC One); die Bestellung bleibt als Angabe
+		r = bestellung.auftrag_anlegen(self.kunde, [{"bauteil": bt, "menge": 5, "bestellpreis": 1, "serienStart": "0091", "serienBestellung": falsch, "bestellung": {"serien": falsch}}])
+		pos = r["positionen"][0]
+		self.assertEqual((pos["serienVon"], pos["serienBis"]), (91, 95))
+		self.assertEqual(pos["bestellung"]["serien"]["von"], 81)
+		self.assertEqual(frappe.db.get_value("Bauteil", bt, "letzte_seriennummer"), 95)
+		# koppeln mit eigenen Nummern statt der im Auftrag
+		r = bestellung.koppeln(r["id"], [{"auftragKey": pos["key"], "serien": {"von": 201, "bis": 205, "stellen": 4}, "serienUebernehmen": 1}])
+		self.assertEqual((r["positionen"][0]["serienVon"], r["positionen"][0]["serienBis"]), (201, 205))
+
 	def test_interne_chargennummer(self):
 		from cnc_one.api import werkstoff
 

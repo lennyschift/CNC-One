@@ -121,7 +121,8 @@ class TestBauteilDateien(IntegrationTestCase):
 		self.assertEqual(bauteil.vorschau(None), "")
 
 	def test_bild_ohne_teilenummer_kommt_aus_dem_angebot(self):
-		"""Ohne Teilenummer entsteht kein Bauteil; das Bild aus dem 3D-Modell erscheint trotzdem in Auftrag und Folgebelegen."""
+		"""Ohne Teilenummer entsteht kein Bauteil und kein neuer Auftrag; in Aufträgen von früher (ohne Teilenummer) erscheint
+		das Bild aus dem 3D-Modell des Angebots trotzdem, auch in Folgebelegen."""
 		from cnc_one.api import auftrag
 
 		t = teil("t1", "Flansch", "")
@@ -131,7 +132,11 @@ class TestBauteilDateien(IntegrationTestCase):
 		angebot.entwurf_speichern({"id": a["id"], "kopf": {"kundeId": self.kunde}, "teile": [t]})
 		self.assertFalse(frappe.db.get_value("Angebotsposition", {"parent": a["id"]}, "bauteil"))
 		angebot.senden(a["id"])
-		r = auftrag.aus_angebot(a["id"], "PO-ZZ", [{"angebotKey": "t1", "menge": 5, "termin": "2026-12-01"}])
+		with self.assertRaises(frappe.ValidationError):
+			auftrag.aus_angebot(a["id"], "PO-ZZ", [{"angebotKey": "t1", "menge": 5, "termin": "2026-12-01"}])
+		r = auftrag.auftrag_ui(frappe.get_doc({"doctype": "Auftrag", "kunde": self.kunde, "angebot": a["id"], "status": "Offen", "positionen": [
+			{"position_key": "p1", "angebot": a["id"], "angebot_position_key": "t1", "bezeichnung": "Flansch", "menge": 5, "einzelpreis": 1},
+		]}).insert())
 		self.assertEqual(r["positionen"][0]["teil"]["vorschaubild"], bild)
 		self.assertEqual(bauteil.bild_zur_auftragsposition(r["id"], r["positionen"][0]["key"]), bild)
 		self.assertEqual(bauteil.bild_zur_auftragsposition(None, None), "")

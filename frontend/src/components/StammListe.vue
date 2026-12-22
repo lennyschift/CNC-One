@@ -6,6 +6,7 @@ import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { Plus, Search } from '@lucide/vue';
 import StammNav from './StammNav.vue';
 import StammDialog from './StammDialog.vue';
+import MailFeld from './MailFeld.vue';
 import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import FilterLeiste from './FilterLeiste.vue';
@@ -119,6 +120,7 @@ const kopf = (key) => (props.kopfnamen[key] ?? (key === 'name' ? 'Name' : props.
             </div>
           </div>
           <label v-else-if="f.typ === 'text-lang'" class="block sm:col-span-2"><span class="label mb-1 block">{{ f.label }}</span><textarea v-model="bearbeitet[f.key]" rows="2" class="field resize-y" :disabled="!darf" /></label>
+          <label v-else-if="f.typ === 'mail'" class="block"><span class="label mb-1 block">{{ f.label }}</span><MailFeld v-model="bearbeitet[f.key]" einzeln bevorzugt="Lieferant" :placeholder="f.hinweis" :disabled="!darf" /></label>
           <label v-else class="block"><span class="label mb-1 block">{{ f.label }}</span><input v-model="bearbeitet[f.key]" class="field" :placeholder="f.hinweis" :disabled="!darf" /></label>
         </template>
       </div>

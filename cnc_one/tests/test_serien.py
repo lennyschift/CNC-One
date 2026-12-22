@@ -2,7 +2,7 @@ import frappe
 from frappe.tests import IntegrationTestCase, UnitTestCase
 
 from cnc_one.api import angebot, auftrag, bauteil, fertigung, stamm
-from cnc_one.logic.serien import bereich, erledigt, formatiert, hoechste, offen, ueberschneidet
+from cnc_one.logic.serien import bereich, erledigt, formatiert, hoechste, naechste_freie, offen, ueberschneidet
 from cnc_one.api import stammdaten as stamm_pflege
 from cnc_one.tests.test_angebot import teil
 
@@ -24,6 +24,13 @@ class TestSerienLogik(UnitTestCase):
 		self.assertTrue(ueberschneidet((1, 10), (10, 20)))
 		self.assertTrue(ueberschneidet((5, 6), (1, 10)))
 		self.assertFalse(ueberschneidet((1, 10), (11, 20)))
+
+	def test_naechste_freie_nummer(self):
+		self.assertEqual(naechste_freie(81, 90, []), 81)
+		self.assertEqual(naechste_freie(81, 90, [(81, 83)]), 84)
+		self.assertEqual(naechste_freie(81, 90, [(84, 85), (81, 83)]), 86)
+		self.assertIsNone(naechste_freie(81, 90, [(81, 90)]))
+		self.assertIsNone(naechste_freie(None, None, []))
 
 	def test_die_ersten_gebuchten_nummern_sind_erledigt(self):
 		self.assertEqual(erledigt(1001, 1010, 5), (1001, 1005))

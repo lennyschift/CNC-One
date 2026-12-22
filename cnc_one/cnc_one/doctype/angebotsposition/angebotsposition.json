@@ -15,7 +15,9 @@
   "menge",
   "netto",
   "kalkulation",
-  "ergebnis"
+  "ergebnis",
+  "absagegrund",
+  "absagegrund_text"
  ],
  "fields": [
   {
@@ -95,6 +97,20 @@
    "fieldtype": "JSON",
    "label": "Ergebnis (vom Server berechnet)",
    "read_only": 1
+  },
+  {
+   "fieldname": "absagegrund",
+   "fieldtype": "Data",
+   "label": "Absagegrund (Kennung)",
+   "read_only": 1,
+   "description": "Kennung aus Vertrieb Einstellungen; leer = wie am Angebot"
+  },
+  {
+   "fieldname": "absagegrund_text",
+   "fieldtype": "Data",
+   "label": "Absagegrund",
+   "read_only": 1,
+   "description": "Grund dieser Position, auch wenn er vom Angebot abweicht (für die Auswertung)"
   }
  ],
  "links": [],

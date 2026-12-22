@@ -2,11 +2,12 @@
 import { Truck, UserRound, Plus, Trash2, Send } from '@lucide/vue';
 import StammListe from '../components/StammListe.vue';
 import LieferantLeistungen from '../components/LieferantLeistungen.vue';
+import MailFeld from '../components/MailFeld.vue';
 
 const felder = [
   { key: 'leistung', label: 'Leistung (Kurztext für Listen)', hinweis: 'z. B. Härten, Eloxieren' },
   { key: 'kuerzel', label: 'Kürzel', hinweis: 'z. B. BIK – für die interne Chargennummer im Rohmaterial-Lager' },
-  { key: 'email', label: 'E-Mail', hinweis: 'allgemeine Adresse, z. B. verkauf@…' },
+  { key: 'email', label: 'E-Mail', typ: 'mail', hinweis: 'allgemeine Adresse, z. B. verkauf@…' },
   { key: 'weitereEmails', label: 'Weitere E-Mail-Adressen', typ: 'text-lang', hinweis: 'eine je Zeile, z. B. rechnung@… – Mails von dort kommen in den Posteingang' },
   { key: 'ustId', label: 'USt-IdNr.', hinweis: 'ordnet E-Rechnungen dem Lieferanten zu' },
   { key: 'telefon', label: 'Telefon' },
@@ -36,7 +37,7 @@ const leistungen = (x) => (x.leistungen ??= { behandlungen: [], iso: [], werksto
               <input v-model="c.funktion" class="field" placeholder="Funktion, z. B. Verkauf" :disabled="!darf" />
             </div>
             <div class="mt-2 grid gap-2 sm:grid-cols-[1.4fr_1fr_1fr]">
-              <input v-model="c.email" type="email" class="field" placeholder="E-Mail" :disabled="!darf" />
+              <MailFeld v-model="c.email" einzeln bevorzugt="Lieferant" placeholder="E-Mail" :disabled="!darf" />
               <input v-model="c.telefon" class="field" placeholder="Telefon" :disabled="!darf" />
               <input v-model="c.mobil" class="field" placeholder="Mobil" :disabled="!darf" />
             </div>

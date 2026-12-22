@@ -41,3 +41,17 @@ def offen(von, bis, gebucht):
 		return None
 	n = min(max(0, int(gebucht or 0)), bis - von + 1)
 	return (von + n, bis) if von + n <= bis else None
+
+
+def naechste_freie(von, bis, belegt):
+	"""Erste Nummer ab `von` (höchstens `bis`), die in keinem der belegten Bereiche (von, bis) liegt, sonst None.
+	Beispiel: im Auftrag 81 bis 90, geliefert 81 bis 83 und 86 → 84."""
+	if not (von and bis):
+		return None
+	n, weiter = von, True
+	while weiter and n <= bis:
+		weiter = False
+		for b in belegt:
+			if b[0] <= n <= b[1]:
+				n, weiter = b[1] + 1, True
+	return n if n <= bis else None

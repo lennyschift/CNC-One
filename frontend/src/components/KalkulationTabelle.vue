@@ -14,7 +14,7 @@ import FremdAngebote from './FremdAngebote.vue';
 import EigenschaftenWahl from './EigenschaftenWahl.vue';
 import VorlageSpeichern from './VorlageSpeichern.vue';
 import { eur, zahl } from '../lib/format.js';
-import { kostenTabelle, festerPreis, num, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts } from '../lib/calc.js';
+import { kostenTabelle, ZUSATZKOSTEN, festerPreis, num, hatPlan, materialProStueck, materialAusKg, ruestKosten, zielpreisVon, zielSatzVon, zielMinVon, rueckwaerts } from '../lib/calc.js';
 import { useArbeitsplan } from '../lib/arbeitsplan.js';
 import { vorgaenge } from '../lib/vergleich.js';
 
@@ -81,11 +81,8 @@ const lieferantWahl = reactive({});
 const hauptMenge = computed(() => Number(t.value.spalten[t.value.haupt]?.menge) || Number(props.teil.menge) || 1);
 const angeboteAnzahl = (ag) => anfragenZu(ag).filter((a) => a.antwort).length + (ag.angebote?.length ?? 0);
 
-const KOSTEN = [
-  { key: 'mess', feld: 'messkosten', label: 'Messkosten' },
-  { key: 'sonder', feld: 'sonderkosten', label: 'Sonderkosten' },
-  { key: 'express', feld: 'expresskosten', label: 'Expresskosten' },
-];
+// Einmal-, Mess-, Sonder- und Expresskosten (calc.js); Einmal- und Sonderkosten mit eigener Bezeichnung fürs Angebot
+const KOSTEN = ZUSATZKOSTEN;
 const imStueckpreis = (k) => !fest.value && !!props.teil.inStueckpreis?.[k];
 const wert = (v) => (Math.abs(v) < 0.005 ? '–' : eur(v));
 const einzelnGesamt = computed(() => t.value.einzeln.some((v) => v > 0));
@@ -393,7 +390,10 @@ function bedarfText(menge) {
 
           <div class="abschnitt"><Receipt :size="13" /> Einmalige Kosten</div>
           <div v-for="k in KOSTEN" :key="k.key" class="zeile">
-            <div class="pl-1 text-sm">{{ k.label }}</div>
+            <div class="pl-1 text-sm">
+              {{ k.label }}
+              <input v-if="k.textFeld" v-model="teil[k.textFeld]" class="field mt-1 !py-1 text-xs" :placeholder="k.vorgabe" :title="`Steht so im Angebot (leer: ${k.vorgabe})`" />
+            </div>
             <div><NumField v-model="teil[k.feld]" unit="€" class="klein" /></div>
             <div><Toggle v-model="teil.inStueckpreis[k.key]" klein label="im Stückpreis" :class="fest ? 'pointer-events-none opacity-40' : ''" /></div>
             <div v-for="(v, s) in t.zeilen[k.key].je" :key="s" class="wert" :class="s === t.haupt && staffel ? 'haupt' : ''">

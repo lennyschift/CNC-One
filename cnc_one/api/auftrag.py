@@ -114,7 +114,8 @@ def aus_angebot(angebot, kundenbestellnr="", positionen=None):
 	bestellung = als_json(ang.bestellung) if ang.bestellung else {}
 	# Workbench aus einer Bestellung des Kunden: der Entwurf wird nie gesendet, er wird mit dem Auftrag „Bestellt“
 	aus_bestellung = ang.status == "Entwurf" and bool(bestellung)
-	if ang.status != "Gesendet" and not aus_bestellung:
+	# auch aus einem abgelehnten: kommt doch ein Auftrag, entfällt die Absage (Auftrag.on_update)
+	if ang.status not in ("Gesendet", "Abgelehnt") and not aus_bestellung:
 		frappe.throw(_("Nur aus einem gesendeten Angebot lässt sich ein Auftrag anlegen."))
 	if aus_bestellung:
 		if not ang.kunde:
@@ -529,7 +530,7 @@ def aendern(id, grund="", positionen=None, neu=None):
 	neue_keys = []
 	for w in neu:
 		ang = frappe.get_doc("Angebot", w.get("angebotId") or d.angebot)
-		if ang.status != "Gesendet" or ang.kunde != d.kunde:
+		if ang.status not in ("Gesendet", "Abgelehnt") or ang.kunde != d.kunde:
 			frappe.throw(_("Neue Positionen kommen aus einem gesendeten Angebot desselben Kunden."))
 		ap = next((z for z in ang.positionen if z.position_key == w.get("angebotKey")), None)
 		if not ap:

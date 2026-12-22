@@ -15,6 +15,7 @@ import { useBelege } from '../stores/belege.js';
 import { belegPdfUrl } from '../lib/belegpdf.js';
 import { useMail } from '../stores/mail.js';
 import { useUi } from '../stores/ui.js';
+import MailFeld from './MailFeld.vue';
 
 const props = defineProps({ angebot: { type: Object, default: null }, auftrag: { type: Object, default: null }, rechnung: { type: Object, default: null }, nachfassen: { type: Boolean, default: false } });
 const emit = defineEmits(['schliessen', 'gesendet', 'bilder']);
@@ -132,8 +133,8 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
               <AlertTriangle :size="15" class="mt-0.5 shrink-0" />
               <span>Die Mail-Anbindung ist noch nicht eingerichtet (SMTP-Server, Benutzer, Passwort).<RouterLink v-if="istAdmin" to="/stammdaten/mail" class="ml-1 underline" @click="emit('schliessen')">Jetzt einrichten</RouterLink></span>
             </p>
-            <label class="block"><span class="label mb-1 block">An</span><input v-model="v.an" class="field" placeholder="kunde@firma.de" /></label>
-            <label class="block"><span class="label mb-1 block">CC</span><input v-model="v.cc" class="field" placeholder="mehrere mit Komma trennen" /></label>
+            <label class="block"><span class="label mb-1 block">An</span><MailFeld v-model="v.an" bevorzugt="Kunde" :bezug="[v.cc]" placeholder="kunde@firma.de" /></label>
+            <label class="block"><span class="label mb-1 block">CC</span><MailFeld v-model="v.cc" bevorzugt="Kunde" :bezug="[v.an]" placeholder="mehrere mit Komma trennen" /></label>
             <label class="block"><span class="label mb-1 block">Betreff</span><input v-model="v.betreff" class="field" /></label>
             <label class="block"><span class="label mb-1 block">Text</span><textarea v-model="v.text" rows="12" class="field font-[inherit] leading-relaxed" /></label>
             <div v-if="v.zitat" class="rounded-xl border border-line p-3">

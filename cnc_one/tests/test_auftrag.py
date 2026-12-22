@@ -97,7 +97,7 @@ class TestAuftrag(IntegrationTestCase):
 		auftrag.aus_angebot(a["id"], "", [{"angebotKey": "t1", "menge": 4}])
 		self.assertTrue(angebot.beauftragt(a["id"]))
 		with self.assertRaises(frappe.ValidationError) as fehler:
-			angebot.ablehnen(a["id"])
+			angebot.ablehnen(a["id"], "zu-teuer")
 		self.assertIn("schon einen Auftrag", str(fehler.exception))
 		with self.assertRaises(frappe.ValidationError) as fehler:
 			mail_api.angebot_senden(a["id"], "einkauf@zz-kunde.invalid")
