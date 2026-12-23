@@ -6,6 +6,7 @@ from frappe import _
 
 from cnc_one.api import auftrag as auftrag_api
 from cnc_one.api import bauteil as bauteil_api
+from cnc_one.api import lieferschein_extern as extern
 from cnc_one.api import programm as programm_api
 from cnc_one.api.werkstoff import roh_angaben
 from cnc_one.api.stamm import ag_eigenschaften, arbeitsgang_ui, arbeitsgang_zeile, ist_serienart, nur_cnc, serienart_namen, typ_db, typ_ui
@@ -44,7 +45,7 @@ def fb_ui(d):
 			"sendungen": [
 				{
 					"id": s.name, "menge": s.menge, "datumWeg": datum(s.datum_weg), "datumZurueck": datum(s.datum_zurueck),
-					"abgehakt": bool(s.abgehakt),
+					"abgehakt": bool(s.abgehakt), "lieferschein": s.lieferschein or "",
 				}
 				for s in d.sendungen if s.ag_id == a.ag_id
 			],
@@ -638,6 +639,7 @@ def vorlage_anwenden(id, vorlage):
 @frappe.whitelist(methods=["POST"])
 def arbeitsgang_weg(id, ag_id):
 	doc = _laden(id)
+	extern.entfernen_pruefen(doc.sendungen_von(ag_id))
 	doc.arbeitsgang_weg(ag_id)
 	doc.save()
 	programm_api.arbeitsgang_entfernt(doc.name, ag_id)
@@ -680,6 +682,8 @@ def sendung_anlegen(id, ag_id, menge=None):
 @frappe.whitelist(methods=["POST"])
 def sendung_weg(id, ag_id, sendung):
 	doc = _laden(id)
+	if extern.vor_buchung(doc, ag_id, sendung):
+		doc = _laden(id)
 	doc.sendung_weg(ag_id, sendung)
 	doc.save()
 	return _antwort(doc)
@@ -688,6 +692,8 @@ def sendung_weg(id, ag_id, sendung):
 @frappe.whitelist(methods=["POST"])
 def sendung_zurueck(id, ag_id, sendung):
 	doc = _laden(id)
+	if extern.vor_buchung(doc, ag_id, sendung):
+		doc = _laden(id)
 	doc.sendung_zurueck(ag_id, sendung)
 	doc.save()
 	return _antwort(doc)
@@ -696,6 +702,7 @@ def sendung_zurueck(id, ag_id, sendung):
 @frappe.whitelist(methods=["POST"])
 def sendung_loeschen(id, ag_id, sendung):
 	doc = _laden(id)
+	extern.entfernen_pruefen([doc._sendung(ag_id, sendung)])
 	doc.sendung_loeschen(ag_id, sendung)
 	doc.save()
 	return _antwort(doc)

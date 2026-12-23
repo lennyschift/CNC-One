@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { call } from '../data/api.js';
 import { stammdatenRoh } from '../data/repo.js';
 import { useBelege } from './belege.js';
+import { useFertigung } from './fertigung.js';
 import { useUi } from './ui.js';
 
 const kopie = (o) => JSON.parse(JSON.stringify(o));
@@ -49,9 +50,24 @@ export const useLieferung = defineStore('lieferung', () => {
     return rec;
   }
 
+  // Warenausgang zum Lieferanten (Fremdvergabe): hängt an den Sendungen der Fertigung, ändert weder Lager noch Lieferstand
+  const externVorschlaege = (auftrag = '') => sicher(() => call('cnc_one.api.lieferschein_extern.vorschlaege', { auftrag }));
+  async function externAnlegen(werte) {
+    const rec = await sicher(() => call('cnc_one.api.lieferschein_extern.anlegen', werte));
+    if (!rec) return null;
+    einsetzen(rec);
+    await useFertigung().neuLaden();
+    ui.toast(`${rec.id} an ${rec.empfaenger} angelegt`, 'ok');
+    return rec;
+  }
+
   async function geliefertSetzen(id) {
     const rec = await sicher(() => call('cnc_one.api.lieferschein.geliefert_setzen', { id }));
-    if (rec) { einsetzen(rec); ui.toast(`${id} als geliefert markiert`, 'ok'); }
+    if (rec) {
+      einsetzen(rec);
+      if (rec.art === 'Lieferant') await useFertigung().neuLaden();
+      ui.toast(rec.art === 'Lieferant' ? `${id}: Ware ist raus` : `${id} als geliefert markiert`, 'ok');
+    }
     return rec;
   }
 
@@ -64,7 +80,12 @@ export const useLieferung = defineStore('lieferung', () => {
 
   async function stornieren(id) {
     const rec = await sicher(() => call('cnc_one.api.lieferschein.stornieren', { id }));
-    if (rec) { einsetzen(rec); await sicher(nachLieferung); ui.toast(`${id} storniert, Menge zurück im Lager`); }
+    if (rec) {
+      einsetzen(rec);
+      if (rec.art === 'Lieferant') await useFertigung().neuLaden();
+      else await sicher(nachLieferung);
+      ui.toast(rec.art === 'Lieferant' ? `${id} storniert, die Sendung ist aus der Fertigung genommen` : `${id} storniert, Menge zurück im Lager`);
+    }
     return rec;
   }
 
@@ -82,5 +103,5 @@ export const useLieferung = defineStore('lieferung', () => {
     return r;
   }
 
-  return { lieferscheine, lager, lieferschein, fuerAuftrag, neuLaden, vorschlag, anlegen, geliefertSetzen, serienSetzen, stornieren, lagerLaden, buchungen, korrigieren };
+  return { lieferscheine, lager, lieferschein, fuerAuftrag, neuLaden, vorschlag, anlegen, externVorschlaege, externAnlegen, geliefertSetzen, serienSetzen, stornieren, lagerLaden, buchungen, korrigieren };
 });

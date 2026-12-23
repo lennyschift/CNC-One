@@ -46,6 +46,7 @@ def anfrage_ui(d):
 		**_zuschlag_fuer(d),
 		"nachrichten": [
 			{
+				"id": n.name, "hinweis": n.hinweis or "",
 				"richtung": n.richtung, "datum": iso(n.datum) if n.datum else "", "vonEmail": n.von_email or "", "vonName": n.von_name or "",
 				"an": n.an or "", "betreff": n.betreff or "", "text": n.text or "", "html": n.html or "",
 				"anhaenge": als_json(n.anhaenge) if n.anhaenge else [],

@@ -7,6 +7,7 @@ import BestellungDialog from '../components/BestellungDialog.vue';
 import VersandBeleg from '../components/VersandBeleg.vue';
 import { useRouter } from 'vue-router';
 import LieferscheinDialog from '../components/LieferscheinDialog.vue';
+import ExternLieferscheinDialog from '../components/ExternLieferscheinDialog.vue';
 import RechnungDialog from '../components/RechnungDialog.vue';
 import AngebotMailDialog from '../components/AngebotMailDialog.vue';
 import PdfVorschauDialog from '../components/PdfVorschauDialog.vue';
@@ -29,7 +30,7 @@ import { datumMitKw } from '../lib/kw.js';
 import { useBelege } from '../stores/belege.js';
 import { useAngebot } from '../stores/angebot.js';
 import { useFertigung } from '../stores/fertigung.js';
-import { produziert, fortschritt } from '../lib/fertigung.js';
+import { produziert, fortschritt, nochNichtGesendet } from '../lib/fertigung.js';
 import { eur } from '../lib/format.js';
 
 const route = useRoute();
@@ -53,6 +54,11 @@ const wahlVergleich = ref(null);
 const wahlOeffnen = (p) => { wahlVergleich.value = { titel: p.teil.name, bauteilId: p.teil.bauteilId ?? '', neu: { titel: `bestellt: Rev. ${p.teil.revision || '–'}`, revision: p.teil.revision || '', zeichnung: p.teil.zeichnung || '', stepDatei: p.teil.stepDatei || '' } }; };
 const parallelZu = (p) => (p.entfallen || !['Offen', 'In Fertigung'].includes(auftrag.value?.status) ? [] : anderswo(laufend.value, p.teil.bauteilId, auftrag.value.id, p.key));
 const lieferDialog = ref(false);
+// Fremdvergabe je Position (aus der Fertigung): Stand der Sendungen und Lieferschein an den Lieferanten
+const externDialog = ref(null);
+const externe = (key) => (fbZu(key)?.arbeitsgaenge ?? []).filter((a) => a.typ === 'fremd');
+const externStueck = (ag, fn) => (ag.sendungen ?? []).filter(fn).reduce((n, s) => n + s.menge, 0);
+function externOeffnen(p, ag) { externDialog.value = { fertigungId: fbZu(p.key).id, agId: ag.id, lieferant: ag.lieferant || '' }; }
 // Bestellnummer des Kunden: auch bei laufendem Auftrag änderbar
 const bestellnrEdit = ref(false);
 const bestellnrWert = ref('');
@@ -107,7 +113,7 @@ async function inWorkbench(posKey = '', ang = angebotDazu.value) {
   router.push('/workbench');
 }
 // Bestellung des Kunden (PDF) an den Auftrag koppeln und abgleichen
-const bestellungDialog = ref(false);
+const bestellungDialog = ref(''); // 'koppeln' | 'aenderung' (nachverhandelt: der Kunde bestellt geändert)
 </script>
 
 <template>
@@ -133,8 +139,9 @@ const bestellungDialog = ref(false);
             <button v-if="auftrag.status !== 'Storniert'" class="btn" title="Menge, Preis, Liefertermin oder Kosten ändern, Positionen streichen oder dazunehmen (Nachverhandlung)" @click="aendernDialog = true"><PencilLine :size="15" /> Auftrag ändern</button>
           </div>
           <div class="mt-2 flex flex-wrap items-center gap-2 text-sm">
-            <a v-if="auftrag.bestellungDatei" :href="auftrag.bestellungDatei" target="_blank" rel="noopener" class="btn"><ShoppingCart :size="15" /> Bestellung des Kunden</a>
-            <button v-if="auftrag.status !== 'Storniert'" class="btn" title="PDF der Bestellung einlesen: Bestellnummer, Positionen und Liefertermine übernehmen und die Preise abgleichen" @click="bestellungDialog = true"><FileUp :size="15" /> {{ auftrag.bestellungDatei ? 'Bestellung erneut abgleichen' : 'Bestellung (PDF) koppeln' }}</button>
+            <a v-for="(x, i) in auftrag.bestellungen" :key="x.url" :href="x.url" target="_blank" rel="noopener" class="btn" :title="[x.name, x.datum ? `abgelegt am ${zeitpunkt(x.datum)}` : ''].filter(Boolean).join(', ')"><ShoppingCart :size="15" /> {{ x.aenderung ? `Änderungsbestellung${x.datum ? ` vom ${de(x.datum)}` : ''}` : i ? `Bestellung vom ${de(x.datum)}` : 'Bestellung des Kunden' }}</a>
+            <button v-if="auftrag.status !== 'Storniert'" class="btn" title="PDF der Bestellung einlesen: Bestellnummer, Positionen und Liefertermine übernehmen und die Preise abgleichen" @click="bestellungDialog = 'koppeln'"><FileUp :size="15" /> {{ auftrag.bestellungDatei ? 'Bestellung erneut abgleichen' : 'Bestellung (PDF) koppeln' }}</button>
+            <button v-if="auftrag.status !== 'Storniert'" class="btn" title="Nachverhandelt: Der Kunde schickt eine geänderte Bestellung, auch nur mit den geänderten Positionen. Alt und neu vergleichen, dann in den Auftrag übernehmen." @click="bestellungDialog = 'aenderung'"><PencilLine :size="15" /> Änderungsbestellung einlesen</button>
           </div>
           <button v-if="!fbs.length" class="btn btn-primary mt-4" @click="f.ausAuftrag(auftrag.id)"><Factory :size="16" /> Fertigung starten</button>
           <RouterLink v-else :to="{ path: '/fertigung', query: { auftrag: auftrag.id } }" class="btn mt-4" title="Fertigung mit allen Positionen dieses Auftrags"><Factory :size="16" /> Zur Fertigung</RouterLink>
@@ -222,6 +229,12 @@ const bestellungDialog = ref(false);
             <span class="ml-auto text-xs text-mute tnum">{{ produziert(fbZu(p.key)) }} / {{ fbZu(p.key).menge }} Stk</span>
             <span class="h-1.5 w-24 overflow-hidden rounded-full bg-line"><span class="block h-full rounded-full" :class="fortschritt(fbZu(p.key)) >= 1 ? 'bg-ok' : 'bg-accent'" :style="{ width: fortschritt(fbZu(p.key)) * 100 + '%' }" /></span>
           </RouterLink>
+          <div v-for="ag in externe(p.key)" :key="ag.id" class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-3.5 py-2 text-xs">
+            <span class="font-medium">{{ ag.name }}</span><span class="text-mute">{{ ag.lieferant || 'noch kein Lieferant' }}</span>
+            <span class="text-mute tnum">gesendet {{ externStueck(ag, (s) => s.datumWeg) }} · zurück {{ externStueck(ag, (s) => s.datumZurueck) }} von {{ fbZu(p.key).menge }}</span>
+            <RouterLink v-for="ls in new Set((ag.sendungen ?? []).map((s) => s.lieferschein).filter(Boolean))" :key="ls" :to="`/lieferscheine/${ls}`" class="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-accent hover:underline tnum"><Truck :size="12" /> {{ ls }}</RouterLink>
+            <button v-if="nochNichtGesendet(fbZu(p.key), ag) > 0" type="button" class="btn ml-auto !py-1 text-xs" @click="externOeffnen(p, ag)"><Truck :size="13" /> Lieferschein an Lieferanten</button>
+          </div>
         </div>
       </div>
     </section>
@@ -240,11 +253,12 @@ const bestellungDialog = ref(false);
     <AuftragAendernDialog v-if="aendernDialog" :auftrag="auftrag" @schliessen="aendernDialog = false" @geaendert="aendernDialog = false" />
     <VergleichWahlDialog v-if="wahlVergleich" :kunde-id="auftrag?.kunde?.id ?? ''" :titel="wahlVergleich.titel" :bauteil-id="wahlVergleich.bauteilId" :neu="wahlVergleich.neu" @schliessen="wahlVergleich = null" />
     <RevisionVergleichDialog v-if="revVergleich" :kunde-id="auftrag?.kunde?.id ?? ''" :titel="revVergleich.titel" :alt="revVergleich.alt" :neu="revVergleich.neu" @schliessen="revVergleich = null" />
-    <BestellungDialog v-if="bestellungDialog" :auftrag="auftrag" @schliessen="bestellungDialog = false" @fertig="bestellungDialog = false" />
+    <BestellungDialog v-if="bestellungDialog" :auftrag="auftrag" :aenderung="bestellungDialog === 'aenderung'" @schliessen="bestellungDialog = ''" @fertig="bestellungDialog = ''" />
     <AngebotMailDialog v-if="abDialog" :auftrag="auftrag" @schliessen="abDialog = false" @gesendet="abDialog = false" />
     <PdfVorschauDialog v-if="abPdf" :url="abPdf.url" :name="abPdf.name" doctype="Auftrag" :beleg-id="auftrag.id" @schliessen="abPdf = null" />
     <RechnungDialog v-if="rechnungDialog" :auftrag-id="auftrag.id" @schliessen="rechnungDialog = false" @angelegt="rechnungAngelegt" />
     <LieferscheinDialog v-if="lieferDialog" :auftrag-id="auftrag.id" @schliessen="lieferDialog = false" @angelegt="lieferscheinAngelegt" />
+    <ExternLieferscheinDialog v-if="externDialog" :auftrag-id="auftrag.id" v-bind="externDialog" @schliessen="externDialog = null" @angelegt="lieferscheinAngelegt" />
   </div>
   <div v-else class="card mx-auto grid max-w-lg place-items-center p-14 text-center">
     <p class="font-medium">Auftrag nicht gefunden</p>

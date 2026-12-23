@@ -116,7 +116,7 @@ QUELLEN = {
 	},
 	"lieferschein": {
 		"label": "Lieferscheine", "doctype": "Lieferschein",
-		"from": "`tabLieferschein` t", "basis": "t.status != 'Storniert'",
+		"from": "`tabLieferschein` t", "basis": "t.status != 'Storniert' and ifnull(t.art, '') != 'Lieferant'",
 		"datum": {"lieferdatum": _q("Lieferdatum", "ifnull(t.geliefert_am, t.lieferdatum)")},
 		"werte": {},
 		"gruppen": {"kunde": _q("Kunde", "t.kunde_name"), "status": _q("Status", "t.status")},

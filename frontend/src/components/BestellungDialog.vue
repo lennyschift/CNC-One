@@ -1,7 +1,9 @@
 <script setup>
 // Bestellung des Kunden (PDF) einlesen und prüfen. Ohne `auftrag`: daraus einen Auftrag anlegen (aus dem passenden
 // Angebot, einem früheren Angebot oder nur mit dem Preis der Bestellung). Mit `auftrag`: die Bestellung an diesen Auftrag
-// koppeln und abgleichen. Gelesen wird im Browser (lib/bestellung.js), abgeglichen auf dem Server (api/bestellung.py).
+// koppeln und abgleichen. Mit `auftrag` und `aenderung`: Änderungsbestellung (Nachverhandlung) übernehmen, je Position alt und
+// neu nebeneinander (lib/aenderungsbestellung.js); Positionen, die nicht in der Bestellung stehen, bleiben. Aus „Auftrag anlegen“
+// lässt sich dahin umschalten, wenn es den Auftrag schon gibt. Gelesen wird im Browser (lib/bestellung.js), abgeglichen auf dem Server (api/bestellung.py).
 // Alles Erkannte lässt sich vor dem Anlegen ändern. Links steht das PDF, rechts was daraus gelesen wurde; alle Spalten
 // der Bestellung bleiben an der Auftragsposition gespeichert (bestellung).
 // Dateien werden erst GESAMMELT (Bestell-PDF, Zeichnungen, 3D-Modelle, auch ZIP, auch nacheinander) und erst mit „Einlesen“
@@ -9,7 +11,7 @@
 // abgelegt werden, nimmt der Dialog selbst an (nie die Workbench dahinter).
 import { mitZip } from '../lib/zipUi.js';
 import { ref, computed, watch, onBeforeUnmount, defineAsyncComponent } from 'vue';
-import { X, FileUp, AlertTriangle, CheckCircle2, CircleHelp, ShoppingCart, Link2, Columns3, Save, Plus, Trash2, Hash, FileText, Box, ScanText, Loader } from '@lucide/vue';
+import { X, FileUp, AlertTriangle, CheckCircle2, CircleHelp, ShoppingCart, Link2, Columns3, Save, Plus, Trash2, Hash, FileText, Box, ScanText, Loader, PencilLine } from '@lucide/vue';
 import PartImage from './PartImage.vue';
 import ParallelHinweis from './ParallelHinweis.vue';
 import { laufendeTeile, anderswo } from '../lib/parallel.js';
@@ -26,12 +28,15 @@ import { bestellungFinden, dateienZuordnen } from '../lib/bestellimport.js';
 import { formatNr, bereichText, listeText } from '../lib/serien.js';
 import { serienAbgleich, standardStart } from '../lib/serienAbgleich.js';
 import { eur } from '../lib/format.js';
+import { aenderung as aenderungRechnen, aenderungFuerServer } from '../lib/aenderungsbestellung.js';
 import { useBelege } from '../stores/belege.js';
+import { useFertigung } from '../stores/fertigung.js';
 import { useUi } from '../stores/ui.js';
 import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({
   auftrag: { type: Object, default: null }, // Bestellung an diesen Auftrag koppeln
+  aenderung: { type: Boolean, default: false }, // die Bestellung ändert den Auftrag (Nachverhandlung)
   kundeId: { type: String, default: '' },
   datei: { type: Object, default: null }, // schon gewählte Datei (z. B. per Drag & Drop)
   dateien: { type: Array, default: () => [] }, // mehrere Dateien auf einmal (z. B. alle Anhänge einer Mail): erst sammeln
@@ -40,11 +45,15 @@ const emit = defineEmits(['schliessen', 'fertig']);
 const DrawingViewer = defineAsyncComponent(() => import('./DrawingViewer.vue'));
 const b = useBelege();
 const ui = useUi();
+const fertigung = useFertigung();
 
+// Der Auftrag, zu dem die Bestellung gehört (leer: daraus einen neuen anlegen) und ob sie ihn ändert
+const ziel = ref(props.auftrag);
+const alsAenderung = ref(!!props.auftrag && props.aenderung);
 const schritt = ref('datei'); // datei | lesen | pruefen
 const pdf = ref(null);
 const fehler = ref('');
-const kunde = ref(props.auftrag?.kunde?.id ?? props.kundeId);
+const kunde = ref(ziel.value?.kunde?.id ?? props.kundeId);
 const kopf = ref({ bestellnr: '', datum: '', email: '' });
 const vorlage = ref({});
 const spalten = ref([]);
@@ -54,7 +63,7 @@ const pos = ref([]); // Positionen mit Abgleich vom Server und der Auswahl hier
 const vorhanden = ref([]);
 // Läuft das Bauteil schon in einem offenen Auftrag (z. B. frühere Bestellung desselben Kunden)? Dann zusammen fertigen.
 const laufend = computed(() => laufendeTeile(b.auftraege));
-const laeuftSchon = (p) => (p.bauteil?.id ? anderswo(laufend.value, p.bauteil.id, props.auftrag?.id ?? '') : []);
+const laeuftSchon = (p) => (p.bauteil?.id ? anderswo(laufend.value, p.bauteil.id, ziel.value?.id ?? '') : []);
 const toleranz = ref(0.5);
 const spaltenOffen = ref(false);
 const arbeitet = ref(false);
@@ -195,6 +204,7 @@ function neuePosition(p) {
     einheit: p.einheit ?? '', zeichnungsdatum: p.zeichnungsdatum ?? '', zeichnungsnr: p.zeichnungsnr ?? '', index: p.index ?? '', angaben: p.angaben ?? [],
     serien: p.serien ?? null, serienAuftrag: null, serienBelegt: [], serienEntschieden: false, serienManuell: false,
     bauteil: null, quellen: [], quelle: -1, abgleich: null, letzterAuftrag: null, preisform: '', auftragKey: '', erwartet: null,
+    auftragWahl: '', mengeGelesen: p.menge !== undefined && p.menge !== null, wahl: {}, // Änderungsbestellung: gewählte Position, was übernommen wird
     // Seriennummern laut Bestellung haben Vorrang vor der nächsten Nummer am Bauteil
     serienStart: p.serien ? formatNr(p.serien.von, p.serien.stellen) : '',
   };
@@ -216,10 +226,10 @@ async function spaltenMerken() {
 // ------------------------------------------------------------------ Abgleich
 let lauf = 0;
 async function abgleichen() {
-  if (!kunde.value && !props.auftrag) return;
+  if (!kunde.value && !ziel.value) return;
   const nr = ++lauf;
-  const anfrage = pos.value.map((p) => ({ bestellposition: p.bestellposition, teilenummer: p.teilenummer, text: `${p.bezeichnung}\n${p.text}`, menge: p.menge, preis: p.preis, termin: p.termin }));
-  const r = await call('cnc_one.api.bestellung.vorschlag', { kunde: kunde.value, positionen: anfrage, kundenbestellnr: kopf.value.bestellnr, auftrag: props.auftrag?.id ?? '' });
+  const anfrage = pos.value.map((p) => ({ bestellposition: p.bestellposition, teilenummer: p.teilenummer, text: `${p.bezeichnung}\n${p.text}`, menge: p.menge, preis: p.preis, termin: p.termin, auftragWahl: ziel.value ? p.auftragWahl : '' }));
+  const r = await call('cnc_one.api.bestellung.vorschlag', { kunde: kunde.value, positionen: anfrage, kundenbestellnr: kopf.value.bestellnr, auftrag: ziel.value?.id ?? '' });
   if (nr !== lauf) return;
   toleranz.value = r.toleranz;
   vorhanden.value = r.vorhanden;
@@ -237,6 +247,8 @@ async function abgleichen() {
     p.abgleich = s.abgleich ?? null;
     if (!p.preisform) p.preisform = vorschlagPreisform(p);
     serienVorbelegen(p);
+    // steht in der Änderungsbestellung keine Menge, gilt die des Auftrags (nicht 1 Stück)
+    if (alsAenderung.value && !p.mengeGelesen && altZu(p)) { p.menge = altZu(p).menge; p.mengeGelesen = true; }
   });
 }
 let warten = null;
@@ -276,10 +288,10 @@ const bestellungVon = (p) => ({
 // ------------------------------------------------------------------ Seriennummern
 // Bestellung und CNC One nebeneinander, die erste Nummer frei wählbar (Kundennummern sind manchmal falsch oder durcheinander)
 const snText = (von, bis, stellen) => bereichText(von, bis, stellen);
-const mitSerien = (p) => !!(p.serien || p.serienManuell || p.serienAuftrag || (!props.auftrag && p.bauteil?.seriennummern));
-const serienMengeVon = (p) => (props.auftrag ? (p.erwartet?.menge ?? p.menge) : p.menge);
+const mitSerien = (p) => !alsAenderung.value && !!(p.serien || p.serienManuell || p.serienAuftrag || (!ziel.value && p.bauteil?.seriennummern));
+const serienMengeVon = (p) => (ziel.value ? (p.erwartet?.menge ?? p.menge) : p.menge);
 function serienEingabe(p) {
-  return { bestellung: p.serien, serienAuftrag: p.serienAuftrag, bauteil: p.bauteil, belegt: p.serienBelegt ?? [], menge: serienMengeVon(p), koppeln: !!props.auftrag };
+  return { bestellung: p.serien, serienAuftrag: p.serienAuftrag, bauteil: p.bauteil, belegt: p.serienBelegt ?? [], menge: serienMengeVon(p), koppeln: !!ziel.value };
 }
 function serienVorbelegen(p) {
   if (p.serienEntschieden || !mitSerien(p)) return;
@@ -312,7 +324,7 @@ function serienProblem(p) {
   const name = p.bestellposition ? `Position ${p.bestellposition}` : p.teilenummer || p.bauteil?.teilenummer || 'Eine Position';
   const s = serienSicht(p);
   if (s.meldungen.some((m) => m.art === 'fehler')) return `${name}: Seriennummern prüfen.`;
-  if (!s.gewaehlt && !props.auftrag) return `${name}: bitte die erste Seriennummer eingeben.`;
+  if (!s.gewaehlt && !ziel.value) return `${name}: bitte die erste Seriennummer eingeben.`;
   if (s.entscheiden) return `${name}: Seriennummern weichen ab, bitte Bestellung, CNC One oder eigene Nummer wählen.`;
   return '';
 }
@@ -326,24 +338,87 @@ const summe = computed(() => aktive.value.reduce((s, p) => {
   return s + (p.preis || 0) * (p.menge || 0);
 }, 0));
 const abweichungen = computed(() => aktive.value.filter((p) => abgleichVon(p)?.status === 'abweichend').length);
+
+// ------------------------------------------------------------------ Änderungsbestellung
+const altZu = (p) => ziel.value?.positionen.find((x) => x.key === p.auftragKey) ?? null;
+const aenderungVon = (p) => (alsAenderung.value && altZu(p) ? aenderungRechnen(p, altZu(p), p.wahl) : null);
+// Zeilen, die auf dieselbe Position des Auftrags zeigen (z. B. geteilte Liefertermine): nicht eindeutig
+const doppelt = (p) => aktive.value.some((x) => x !== p && x.auftragKey && x.auftragKey === p.auftragKey);
+const bleibt = computed(() => (alsAenderung.value ? ziel.value.positionen.filter((x) => !x.entfallen && !aktive.value.some((p) => p.auftragKey === x.key)) : []));
+const geaenderte = computed(() => aktive.value.map(aenderungVon).filter((a) => a?.anders).length);
+const nettoNeu = computed(() => aktive.value.map(aenderungVon).filter(Boolean).reduce((s, a) => s + a.betragNeu - a.betragAlt, ziel.value?.netto ?? 0));
+const grundEingabe = ref(null); // null: der Vorschlag gilt
+const grundText = computed({
+  get: () => grundEingabe.value ?? ['Änderungsbestellung', kopf.value.bestellnr, kopf.value.datum ? `vom ${de(kopf.value.datum)}` : ''].filter(Boolean).join(' '),
+  set: (v) => { grundEingabe.value = v; },
+});
+// Eigene Nummer der Änderungsbestellung: ersetzt die des Auftrags nur auf Wunsch
+const nrAnders = computed(() => !!kopf.value.bestellnr.trim() && !!ziel.value && kopf.value.bestellnr.trim() !== (ziel.value.kundenbestellnr ?? '').trim());
+const nrErsetzen = ref(false);
+const posName = (x) => [x.bestellposition ? `Pos. ${x.bestellposition}` : '', x.teil.teilenummer || x.teil.name, `${x.menge} Stk`].filter(Boolean).join(' · ');
+function positionWaehlen(p, key) { p.auftragWahl = key; p.wahl = {}; abgleichen(); }
+// laufende Aufträge des Kunden, zu denen die Bestellung eine Änderung sein kann
+const moeglicheAuftraege = computed(() => (kunde.value && !ziel.value ? b.auftraege.filter((a) => a.kunde?.id === kunde.value && a.status !== 'Storniert' && a.lieferung?.status !== 'Geliefert') : []));
+async function zurAenderung(id) {
+  if (!id || arbeitet.value) return;
+  arbeitet.value = true;
+  try {
+    await b.auftraegeNeuLaden();
+    const a = b.auftrag(id);
+    if (!a) { ui.toast(`Der Auftrag ${id} ist nicht zu finden.`, 'warn'); return; }
+    ziel.value = a;
+    alsAenderung.value = true;
+    for (const p of pos.value) Object.assign(p, { auftragWahl: '', wahl: {} });
+    await abgleichen();
+  } catch (e) { ui.toast(e?.message ?? 'Der Auftrag ließ sich nicht laden.', 'warn'); } finally { arbeitet.value = false; }
+}
+const aenderungFehlt = computed(() => {
+  if (!alsAenderung.value) return '';
+  const mit = aktive.value.filter((p) => p.auftragKey);
+  if (!mit.length) return 'Keine Zeile der Bestellung gehört zu einer Position des Auftrags.';
+  const name = (p) => (p.bestellposition ? `Position ${p.bestellposition}` : p.teilenummer || 'Eine Position');
+  const zwei = mit.find(doppelt);
+  if (zwei) return `${name(zwei)}: Zwei Zeilen gehören zur selben Position des Auftrags. Bitte eine abwählen oder anders zuordnen.`;
+  const p = mit.find((x) => aenderungVon(x)?.problem);
+  if (p) return `${name(p)}: ${aenderungVon(p).problem}`;
+  if (geaenderte.value && !grundText.value.trim()) return 'Bitte den Grund der Änderung angeben.';
+  return '';
+});
+async function aendern() {
+  if (arbeitet.value || aenderungFehlt.value) return;
+  arbeitet.value = true;
+  try {
+    const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, bestellpreis: p.preis, bestellung: bestellungVon(p), ...aenderungFuerServer(aenderungVon(p)) }));
+    let rec = await call('cnc_one.api.bestellung.aenderung_uebernehmen', { auftrag: ziel.value.id, positionen, grund: grundText.value, kundenbestellnr: nrAnders.value && (nrErsetzen.value || !ziel.value.kundenbestellnr) ? kopf.value.bestellnr : '' });
+    const geaendert = rec.geaendert;
+    try { rec = (await pdfAblegen(rec.id)) ?? rec; } catch { ui.toast('Die Änderung ist übernommen, das PDF ließ sich aber nicht ablegen.', 'warn'); }
+    await zusatzAblegen(rec, (z) => (z.pos >= 0 && pos.value[z.pos]?.aktiv ? pos.value[z.pos].auftragKey : ''));
+    b.auftragEinsetzen(rec);
+    if (geaendert) await fertigung.neuLaden();
+    ui.toast(geaendert ? `Änderung ${rec.aenderungNr} übernommen – bitte die geänderte Auftragsbestätigung senden` : 'Keine Abweichung zum Auftrag, die Änderungsbestellung ist abgelegt', 'ok');
+    emit('fertig', rec);
+  } catch (e) {
+    ui.toast(e?.message ?? 'Die Änderungsbestellung ließ sich nicht übernehmen.', 'warn');
+  } finally { arbeitet.value = false; }
+}
 const fehlt = computed(() => {
   if (!kunde.value) return 'Bitte den Kunden wählen.';
   if (!aktive.value.length) return 'Keine Position gewählt.';
-  if (props.auftrag) return aktive.value.some((p) => !p.auftragKey) ? 'Nicht jede Position passt zu einer Position des Auftrags (sie wird übersprungen).' : '';
+  if (ziel.value) return aktive.value.some((p) => !p.auftragKey) ? 'Nicht jede Zeile gehört zu einer Position des Auftrags, diese werden übersprungen.' : '';
   const ohne = aktive.value.find((p) => p.quelle < 0 && !(p.preis > 0));
   if (ohne) return `Position ${ohne.bestellposition || ohne.teilenummer || ''}: ohne Angebot braucht es den Stückpreis der Bestellung.`;
   const ohneTeil = aktive.value.find((p) => p.quelle < 0 && !p.bauteil && !p.teilenummer.trim());
   if (ohneTeil) return 'Jede Position braucht eine Teilenummer oder ein Angebot.';
   return '';
 });
-const serienFehlt = computed(() => aktive.value.filter((p) => !props.auftrag || p.auftragKey).map(serienProblem).find(Boolean) ?? '');
-const blockiert = computed(() => (!!fehlt.value && !props.auftrag) || !!serienFehlt.value);
+const serienFehlt = computed(() => aktive.value.filter((p) => !ziel.value || p.auftragKey).map(serienProblem).find(Boolean) ?? '');
+const blockiert = computed(() => (!!fehlt.value && !ziel.value) || !!serienFehlt.value);
 
 // ------------------------------------------------------------------ Anlegen / Koppeln
 async function pdfAblegen(auftragId) {
   if (!pdf.value) return null;
-  const f = await hochladen(pdf.value, { doctype: 'Auftrag', docname: auftragId, name: `Bestellung ${(kopf.value.bestellnr || auftragId).replace(/[\\/:*?"<>|]+/g, '-')}.pdf` });
-  return call('cnc_one.api.bestellung.datei_setzen', { auftrag: auftragId, datei: f.file_url });
+  const f = await hochladen(pdf.value, { doctype: 'Auftrag', docname: auftragId, name: `${alsAenderung.value ? 'Änderungsbestellung' : 'Bestellung'} ${(kopf.value.bestellnr || auftragId).replace(/[\\/:*?"<>|]+/g, '-')}.pdf` });
+  return call('cnc_one.api.bestellung.datei_setzen', { auftrag: auftragId, datei: f.file_url, aenderung: alsAenderung.value ? 1 : 0 });
 }
 
 // Zeichnungen und Modelle an die Bauteile der Positionen (über den Auftrag hochgeladen); key je Datei
@@ -395,7 +470,7 @@ async function koppeln() {
   try {
     // gewählte Nummern gelten; stehen sie schon so im Auftrag, ändert sich nichts
     const positionen = aktive.value.filter((p) => p.auftragKey).map((p) => ({ auftragKey: p.auftragKey, bestellposition: p.bestellposition, kundenSerialnr: p.kundenSerialnr, bestellpreis: p.preis, termin: p.termin, bestellung: bestellungVon(p), serien: serienGewaehlt(p), serienUebernehmen: !!serienGewaehlt(p) }));
-    let rec = await call('cnc_one.api.bestellung.koppeln', { auftrag: props.auftrag.id, positionen, kundenbestellnr: kopf.value.bestellnr, bestelldatum: kopf.value.datum || '' });
+    let rec = await call('cnc_one.api.bestellung.koppeln', { auftrag: ziel.value.id, positionen, kundenbestellnr: kopf.value.bestellnr, bestelldatum: kopf.value.datum || '' });
     try { rec = (await pdfAblegen(rec.id)) ?? rec; } catch { ui.toast('Die Angaben sind übernommen, das PDF ließ sich aber nicht ablegen.', 'warn'); }
     await zusatzAblegen(rec, (z) => (z.pos >= 0 && pos.value[z.pos]?.aktiv ? pos.value[z.pos].auftragKey : ''));
     b.auftragEinsetzen(rec);
@@ -418,8 +493,8 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
         <div class="card flex max-h-[95vh] flex-col overflow-hidden shadow-2xl" :class="schritt === 'pruefen' && pdfUrl ? 'h-[95vh] w-[min(1700px,98vw)]' : 'w-[min(1080px,97vw)]'">
           <header class="flex items-center justify-between border-b border-line px-6 py-4">
             <div>
-              <h2 class="text-base font-semibold">{{ auftrag ? 'Bestellung an den Auftrag koppeln' : 'Auftrag aus Bestellung' }}</h2>
-              <p class="text-xs text-mute">{{ auftrag ? `${auftrag.id} · ${auftrag.kundeName}` : 'PDF der Bestellung des Kunden einlesen, prüfen und als Auftrag anlegen' }}<template v-if="pdf"> · {{ pdf.name }}</template></p>
+              <h2 class="text-base font-semibold">{{ alsAenderung ? 'Änderungsbestellung übernehmen' : ziel ? 'Bestellung an den Auftrag koppeln' : 'Auftrag aus Bestellung' }}</h2>
+              <p class="text-xs text-mute">{{ ziel ? `${ziel.id} · ${ziel.kundeName}` : 'PDF der Bestellung des Kunden einlesen, prüfen und als Auftrag anlegen' }}<template v-if="pdf"> · {{ pdf.name }}</template></p>
             </div>
             <button class="grid h-8 w-8 place-items-center rounded-lg text-mute hover:bg-surface2" @click="emit('schliessen')"><X :size="18" /></button>
           </header>
@@ -460,14 +535,27 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
           </section>
           <div class="min-h-0 min-w-0 space-y-4 overflow-auto px-6 py-5">
             <div class="grid gap-3 md:grid-cols-[1.4fr_1fr_1fr]">
-              <div v-if="!auftrag"><CustomerCombobox v-model="kunde" /></div>
+              <div v-if="!ziel"><CustomerCombobox v-model="kunde" /></div>
               <label class="block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="kopf.bestellnr" :kunde-id="kunde" @change="neuAbgleichen" /></label>
               <label class="block"><span class="label mb-1 block">Bestelldatum</span><DatumFeld v-model="kopf.datum" /></label>
             </div>
             <p v-if="gescannt" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-sm text-warn"><ScanText :size="15" class="mt-0.5 shrink-0" />
               <span>Die PDF ist ein Scan ohne Text, gelesen per Texterkennung. Bitte Nummern, Mengen und Preise mit dem PDF links vergleichen.</span></p>
             <p v-if="vorhanden.length" class="flex items-center gap-2 rounded-xl bg-warn/10 px-3.5 py-2.5 text-sm text-warn"><AlertTriangle :size="15" /> Zu dieser Bestellnummer gibt es schon
-              <RouterLink v-for="a in vorhanden" :key="a" :to="`/auftraege/${a}`" class="font-semibold underline" @click="emit('schliessen')">{{ a }}</RouterLink>.</p>
+              <RouterLink v-for="a in vorhanden" :key="a" :to="`/auftraege/${a}`" class="font-semibold underline" @click="emit('schliessen')">{{ a }}</RouterLink>
+              <button v-if="vorhanden.length === 1" type="button" class="btn ml-auto !py-1 text-xs" :disabled="arbeitet" @click="zurAenderung(vorhanden[0])"><PencilLine :size="13" /> Als Änderung zu {{ vorhanden[0] }} übernehmen</button></p>
+            <!-- Nachverhandelt: die Bestellung ändert einen laufenden Auftrag -->
+            <label v-if="moeglicheAuftraege.length" class="flex flex-wrap items-center gap-2 text-sm text-mute"><PencilLine :size="14" /> Änderungsbestellung zu einem laufenden Auftrag?
+              <select class="field !w-auto !py-1 text-sm" :disabled="arbeitet" @change="zurAenderung($event.target.value); $event.target.value = ''">
+                <option value="">Nein, neuer Auftrag</option>
+                <option v-for="a in moeglicheAuftraege" :key="a.id" :value="a.id">{{ a.id }}{{ a.kundenbestellnr ? ` · ${a.kundenbestellnr}` : '' }} · {{ de(a.datum) }}</option>
+              </select></label>
+            <template v-if="alsAenderung">
+              <p class="rounded-xl bg-surface2 px-3.5 py-2.5 text-sm text-mute">Links steht der Wert im Auftrag, rechts der neue. Übernommen wird, was angehakt ist. Positionen, die nicht in der Bestellung stehen, bleiben unverändert.</p>
+              <label class="block"><span class="label mb-1 block">Grund der Änderung (steht im Verlauf und auf der Auftragsbestätigung)</span><input v-model="grundText" class="field" /></label>
+              <label v-if="nrAnders && ziel.kundenbestellnr" class="flex items-start gap-2 text-sm"><input v-model="nrErsetzen" type="checkbox" class="mt-0.5 h-4 w-4 accent-[var(--color-accent)]" />
+                <span>Bestellnummer im Auftrag ersetzen: <span class="tnum">{{ ziel.kundenbestellnr }}</span> → <span class="font-medium tnum">{{ kopf.bestellnr }}</span></span></label>
+            </template>
 
             <!-- erkannte Spalten -->
             <div class="rounded-xl border border-line">
@@ -505,7 +593,7 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                   </div>
                   <div v-if="p.bauteil" class="rounded-lg bg-surface2 px-2.5 py-1.5 text-xs"><span class="text-mute">Bauteil bei uns:</span> <span class="font-medium">{{ p.bauteil.name || p.bauteil.teilenummer }}</span> <span class="text-mute tnum">{{ p.bauteil.teilenummer }}<template v-if="p.bauteil.zeichnungsnr && p.bauteil.zeichnungsnr !== p.bauteil.teilenummer"> · Zeichnung {{ p.bauteil.zeichnungsnr }}</template><template v-if="p.bauteil.revision"> · Rev. {{ p.bauteil.revision }}</template></span></div>
                   <div class="grid gap-3 sm:grid-cols-[110px_70px_150px_130px]">
-                    <NumField v-model="p.menge" label="Menge" :unit="p.einheit || 'Stk'" :decimals="0" :min="1" @update:model-value="neuAbgleichen" />
+                    <NumField v-model="p.menge" label="Menge" :unit="p.einheit || 'Stk'" :decimals="0" :min="alsAenderung ? 0 : 1" @update:model-value="p.mengeGelesen = true; neuAbgleichen()" />
                     <label class="block"><span class="label mb-1 block">ME</span><input v-model="p.einheit" class="field" placeholder="ST" /></label>
                     <NumField v-model="p.preis" label="Preis je Stück (Bestellung)" unit="€" :decimals="4" @update:model-value="neuAbgleichen" />
                     <NumField v-model="p.betrag" label="Betrag (Bestellung)" unit="€" :decimals="2" />
@@ -513,15 +601,19 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                   <p v-if="betragAbweichung(p)" class="flex items-center gap-1.5 text-xs text-warn"><AlertTriangle :size="13" /> Menge × Stückpreis = {{ eur(p.menge * p.preis) }}, in der Bestellung steht {{ eur(p.betrag) }}.</p>
                   <div class="grid gap-3 sm:grid-cols-[150px_150px_1fr]">
                     <label class="block"><span class="label mb-1 block">Liefertermin</span><DatumFeld v-model="p.termin" /></label>
-                    <label class="block sm:col-span-3" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück."><span class="label mb-1 block">Kunden-Serialnr. (für alle Teile dieser Position)</span><input v-model="p.kundenSerialnr" class="field" maxlength="60" placeholder="falls der Kunde eine nennt, z. B. SN 2026/4711" /></label>
+                    <label v-if="!alsAenderung" class="block sm:col-span-3" title="Nummer des Kunden für alle Teile dieser Position (z. B. aus dem Werkzeugbau); steht auf der Auftragsbestätigung. Nicht zu verwechseln mit unseren Seriennummern je Stück."><span class="label mb-1 block">Kunden-Serialnr. (für alle Teile dieser Position)</span><input v-model="p.kundenSerialnr" class="field" maxlength="60" placeholder="falls der Kunde eine nennt, z. B. SN 2026/4711" /></label>
                     <label class="block" title="Datum bzw. Stand der Zeichnung laut Bestellung"><span class="label mb-1 block">Zeichnungsdatum</span><DatumFeld v-model="p.zeichnungsdatum" /></label>
-                    <label v-if="!auftrag" class="block"><span class="label mb-1 block">Preise aus</span>
+                    <label v-if="!ziel" class="block"><span class="label mb-1 block">Preise aus</span>
                       <select class="field" :value="p.quelle < 0 ? -2 : p.quelle" @change="quelleWaehlen(p, $event.target.value)">
                         <option v-for="(q, qi) in p.quellen" :key="qi" :value="qi">{{ q.angebot }} · {{ de(q.datum) }} · {{ q.status }}{{ q.erwartet.staffelMenge ? ` · Staffel ${q.erwartet.staffelMenge}` : '' }}</option>
                         <option :value="-2">ohne Angebot: Preis laut Bestellung</option>
                       </select>
                     </label>
-                    <div v-else class="text-xs"><span class="label mb-1 block">Im Auftrag</span><span v-if="p.auftragKey" class="text-ok">Position gefunden ({{ p.erwartet?.menge }} Stk)</span><span v-else class="text-warn">keine passende Position</span></div>
+                    <label v-else class="block"><span class="label mb-1 block">Position im Auftrag</span>
+                      <select class="field" :class="p.auftragKey ? '' : '!border-warn'" :value="p.auftragKey || '-'" @change="positionWaehlen(p, $event.target.value)">
+                        <option value="-">– keine, Zeile überspringen –</option>
+                        <option v-for="x in ziel.positionen" :key="x.key" :value="x.key">{{ posName(x) }}{{ x.entfallen ? ' · entfallen' : '' }}</option>
+                      </select></label>
                   </div>
                   <p v-if="p.preiseinheit > 1" class="text-xs text-mute">Preis in der Bestellung je {{ p.preiseinheit }} Stück, umgerechnet auf ein Stück.</p>
                   <!-- Seriennummern: Bestellung und CNC One nebeneinander, erste Nummer frei wählbar -->
@@ -537,7 +629,7 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                       <button v-if="serienSicht(p).cnc" type="button" class="rounded-full border px-2.5 py-0.5" :class="serienSicht(p).gewaehlt?.von === serienSicht(p).cnc.von ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute hover:text-ink'" @click="serienWaehlen(p, serienSicht(p).cnc.von)">übernehmen</button><span v-else />
                     </div>
                     <div class="mt-2 flex flex-wrap items-end gap-3">
-                      <SerienFeld :model-value="p.serienStart" :stellen="serienSicht(p).stellen" :label="auftrag ? 'Im Auftrag ab' : 'Erste Seriennummer'" class="w-40" @update:model-value="p.serienStart = $event; p.serienEntschieden = true" />
+                      <SerienFeld :model-value="p.serienStart" :stellen="serienSicht(p).stellen" :label="ziel ? 'Im Auftrag ab' : 'Erste Seriennummer'" class="w-40" @update:model-value="p.serienStart = $event; p.serienEntschieden = true" />
                       <span v-if="serienSicht(p).gewaehlt" class="pb-2 text-sm">→ <span class="font-semibold tnum">{{ snText(serienSicht(p).gewaehlt.von, serienSicht(p).gewaehlt.bis, serienSicht(p).stellen) }}</span> <span class="text-mute">({{ serienMengeVon(p) }} Stk)</span></span>
                     </div>
                     <p v-for="(m, mi) in serienSicht(p).meldungen" :key="mi" class="mt-1 flex items-start gap-1.5" :class="{ ok: 'text-ok', warn: 'text-warn', fehler: 'text-accent', info: 'text-mute' }[m.art]">
@@ -545,7 +637,7 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                     </p>
                     <p v-if="serienSicht(p).entscheiden" class="mt-1.5 font-medium text-warn">Bitte wählen: Bestellung übernehmen, CNC One übernehmen oder eine eigene erste Nummer eintragen.</p>
                   </div>
-                  <button v-else-if="!auftrag || p.auftragKey" type="button" class="inline-flex items-center gap-1 self-start text-xs text-mute hover:text-accent" @click="serienVonHand(p)"><Hash :size="12" /> Seriennummern angeben</button>
+                  <button v-else-if="!alsAenderung && (!ziel || p.auftragKey)" type="button" class="inline-flex items-center gap-1 self-start text-xs text-mute hover:text-accent" @click="serienVonHand(p)"><Hash :size="12" /> Seriennummern angeben</button>
                   <!-- alles, was im PDF zu dieser Position steht -->
                   <details v-if="p.angaben?.length" class="rounded-xl border border-line px-3 py-2 text-xs" open>
                     <summary class="cursor-pointer text-mute">Laut Bestellung (alle Spalten)</summary>
@@ -554,8 +646,30 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                     </dl>
                   </details>
 
+                  <!-- Änderungsbestellung: alt und neu -->
+                  <div v-if="alsAenderung && p.aktiv" class="rounded-xl border px-3.5 py-3 text-sm" :class="aenderungVon(p)?.problem || doppelt(p) || !p.auftragKey ? 'border-warn/60 bg-warn/5' : aenderungVon(p)?.anders ? 'border-accent/50 bg-accent-soft/30' : 'border-line'">
+                    <p v-if="!p.auftragKey" class="flex items-start gap-1.5 text-xs text-warn"><AlertTriangle :size="13" class="mt-px shrink-0" /> Diese Zeile gehört zu keiner Position des Auftrags und wird übersprungen. Neue Bauteile kommen über „Auftrag ändern“ aus einem gesendeten Angebot dazu.</p>
+                    <template v-else>
+                      <div class="grid grid-cols-[auto_auto_1fr] items-center gap-x-4 gap-y-1.5 tnum">
+                        <template v-for="f in [{ id: 'menge', name: 'Menge', text: (x) => `${x} Stk` }, { id: 'preis', name: 'Stückpreis', text: eur }, { id: 'termin', name: 'Liefertermin', text: (x) => de(x) || 'offen' }]" :key="f.id">
+                          <label class="flex items-center gap-2" :class="aenderungVon(p)[f.id].anders ? '' : 'text-mute'"><input type="checkbox" class="h-4 w-4 accent-[var(--color-accent)]" :checked="aenderungVon(p)[f.id].nehmen" :disabled="!aenderungVon(p)[f.id].anders || !!aenderungVon(p)[f.id].gesperrt" @change="p.wahl[f.id] = $event.target.checked" /> {{ f.name }}</label>
+                          <span class="text-mute">{{ f.text(aenderungVon(p)[f.id].alt) }}</span>
+                          <span v-if="aenderungVon(p)[f.id].anders">→ <strong :class="aenderungVon(p)[f.id].nehmen ? 'text-accent' : 'text-mute line-through'">{{ f.text(aenderungVon(p)[f.id].neu) }}</strong><span v-if="f.id === 'menge' && aenderungVon(p).menge.neu === 0" class="ml-2 text-xs text-warn">Position entfällt</span><span v-if="aenderungVon(p)[f.id].gesperrt" class="ml-2 text-xs text-warn">{{ aenderungVon(p)[f.id].gesperrt }}</span></span>
+                          <span v-else class="text-xs text-mute">unverändert</span>
+                        </template>
+                      </div>
+                      <div v-if="aenderungVon(p).kosten.fragen" class="mt-2.5 flex flex-wrap items-center gap-1.5 text-xs">
+                        <span class="w-full text-mute">Einmalige Kosten im Auftrag: {{ altZu(p).kosten.map((k) => `${k.label} ${eur(k.betrag)}`).join(', ') }}</span>
+                        <button v-for="k in [{ id: 'enthalten', text: 'im neuen Stückpreis enthalten' }, { id: 'extra', text: 'kommen weiter dazu' }]" :key="k.id" type="button" class="rounded-full border px-3 py-1" :class="aenderungVon(p).kosten.art === k.id ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute hover:text-ink'" @click="p.wahl.kosten = k.id">{{ k.text }}</button>
+                      </div>
+                      <div class="mt-2.5 border-t border-line pt-2 text-xs tnum"><span class="text-mute">Betrag der Position</span> {{ eur(aenderungVon(p).betragAlt) }}<template v-if="Math.abs(aenderungVon(p).betragNeu - aenderungVon(p).betragAlt) >= 0.005"> → <strong>{{ eur(aenderungVon(p).betragNeu) }}</strong></template></div>
+                      <p v-if="aenderungVon(p).problem" class="mt-1.5 flex items-start gap-1.5 text-xs text-warn"><AlertTriangle :size="13" class="mt-px shrink-0" /> {{ aenderungVon(p).problem }}</p>
+                      <p v-if="doppelt(p)" class="mt-1.5 flex items-start gap-1.5 text-xs text-warn"><AlertTriangle :size="13" class="mt-px shrink-0" /> Eine andere Zeile gehört zur selben Position des Auftrags.</p>
+                      <p v-if="p.serien && p.serienAuftrag && p.serien.von !== p.serienAuftrag.von" class="mt-1.5 flex items-start gap-1.5 text-xs text-warn"><Hash :size="13" class="mt-px shrink-0" /> Die Bestellung nennt andere Seriennummern (ab {{ p.serien.von }}). Im Auftrag bleiben die bisherigen ab {{ p.serienAuftrag.von }}.</p>
+                    </template>
+                  </div>
                   <!-- Abgleich -->
-                  <div v-if="abgleichVon(p)" class="rounded-xl px-3.5 py-2.5 text-xs" :class="STATUS[abgleichVon(p).status]?.klasse">
+                  <div v-else-if="!alsAenderung && abgleichVon(p)" class="rounded-xl px-3.5 py-2.5 text-xs" :class="STATUS[abgleichVon(p).status]?.klasse">
                     <div class="flex flex-wrap items-center gap-2 font-medium">
                       <component :is="STATUS[abgleichVon(p).status]?.icon" :size="14" /> {{ STATUS[abgleichVon(p).status]?.text }}
                       <span v-if="abgleichVon(p).status === 'abweichend'" class="tnum">({{ abgleichVon(p).differenz > 0 ? '+' : '' }}{{ eur(abgleichVon(p).differenz) }} auf die Position)</span>
@@ -563,15 +677,15 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
                     </div>
                     <div v-if="abgleichVon(p).hinweis" class="mt-0.5">{{ abgleichVon(p).hinweis }}</div>
                     <div v-if="erwartetVon(p) && abgleichVon(p).bestellt != null" class="mt-1 grid gap-x-6 gap-y-0.5 text-ink/80 tnum sm:grid-cols-2">
-                      <span>{{ auftrag ? 'Auftrag' : 'Angebot' }}: {{ p.menge }} × {{ eur(erwartetVon(p).einzelpreis) }}<template v-if="kostenSumme(erwartetVon(p))"> + {{ eur(kostenSumme(erwartetVon(p))) }} Kosten</template> = {{ eur(abgleichVon(p).angeboten) }} ({{ eur(abgleichVon(p).umgelegt) }} je Stück)</span>
+                      <span>{{ ziel ? 'Auftrag' : 'Angebot' }}: {{ p.menge }} × {{ eur(erwartetVon(p).einzelpreis) }}<template v-if="kostenSumme(erwartetVon(p))"> + {{ eur(kostenSumme(erwartetVon(p))) }} Kosten</template> = {{ eur(abgleichVon(p).angeboten) }} ({{ eur(abgleichVon(p).umgelegt) }} je Stück)</span>
                       <span>Bestellung: {{ p.menge }} × {{ eur(p.preis) }} = {{ eur(abgleichVon(p).bestellt) }}</span>
                     </div>
                   </div>
                   <ParallelHinweis :stellen="laeuftSchon(p)" text="Läuft gerade schon in" />
-                  <p v-if="!auftrag && p.letzterAuftrag" class="text-xs text-mute">Zuletzt bestellt in <RouterLink :to="`/auftraege/${p.letzterAuftrag.auftrag}`" class="text-accent hover:underline" @click="emit('schliessen')">{{ p.letzterAuftrag.auftrag }}</RouterLink>: {{ p.letzterAuftrag.menge }} Stk zu {{ eur(p.letzterAuftrag.jeStueck) }} je Stück ({{ de(p.letzterAuftrag.datum) }})</p>
+                  <p v-if="!ziel && p.letzterAuftrag" class="text-xs text-mute">Zuletzt bestellt in <RouterLink :to="`/auftraege/${p.letzterAuftrag.auftrag}`" class="text-accent hover:underline" @click="emit('schliessen')">{{ p.letzterAuftrag.auftrag }}</RouterLink>: {{ p.letzterAuftrag.menge }} Stk zu {{ eur(p.letzterAuftrag.jeStueck) }} je Stück ({{ de(p.letzterAuftrag.datum) }})</p>
 
                   <div class="flex flex-wrap items-end gap-4">
-                    <div v-if="!auftrag && p.quelle >= 0" class="flex flex-wrap gap-1.5 text-xs">
+                    <div v-if="!ziel && p.quelle >= 0" class="flex flex-wrap gap-1.5 text-xs">
                       <span class="label w-full">Im Auftrag (und auf AB und Rechnung)</span>
                       <button type="button" class="rounded-full border px-3 py-1" :class="p.preisform === 'Bestellung' ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute'" @click="p.preisform = 'Bestellung'">wie bestellt: alles im Stückpreis</button>
                       <button type="button" class="rounded-full border px-3 py-1" :class="p.preisform === 'Angebot' ? 'border-accent bg-accent-soft text-accent' : 'border-line text-mute'" @click="p.preisform = 'Angebot'">wie angeboten: Stückpreis und Kosten</button>
@@ -582,6 +696,10 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
               </div>
             </div>
             <button type="button" class="btn text-xs" @click="pos.push(neuePosition({}))"><Plus :size="14" /> Position hinzufügen</button>
+            <section v-if="bleibt.length" class="rounded-2xl border border-line p-4 text-sm">
+              <div class="font-semibold">Nicht in der Änderungsbestellung: bleibt unverändert</div>
+              <div v-for="x in bleibt" :key="x.key" class="mt-2 flex items-center gap-3"><PartImage :teil="x.teil" :groesse="36" /><span class="min-w-0 flex-1 break-words">{{ x.teil.name }} <span class="text-xs text-mute">{{ x.teil.teilenummer }}<template v-if="x.bestellposition"> · Pos. {{ x.bestellposition }}</template></span></span><span class="text-mute tnum">{{ x.menge }} × {{ eur(x.einzelpreis) }}</span></div>
+            </section>
 
             <!-- Zeichnungen und Modelle: kommen beim Anlegen an das Bauteil der gewählten Position -->
             <section class="rounded-2xl border border-line p-4">
@@ -607,13 +725,16 @@ function fallen(e) { ziehen.value = false; dazu(e.dataTransfer?.files ?? []); }
           <footer v-if="schritt === 'pruefen'" class="flex flex-wrap items-center gap-3 border-t border-line px-6 py-4">
             <div class="text-sm">
               <span class="text-mute">{{ aktive.length }} {{ aktive.length === 1 ? 'Position' : 'Positionen' }}</span>
-              <template v-if="!auftrag"> · <span class="font-semibold tnum">{{ eur(summe) }}</span> netto</template>
-              <span v-if="abweichungen" class="ml-2 text-warn">· {{ abweichungen }} mit Preisabweichung (Toleranz {{ String(toleranz).replace('.', ',') }} %)</span>
+              <template v-if="!ziel"> · <span class="font-semibold tnum">{{ eur(summe) }}</span> netto</template>
+              <template v-else-if="alsAenderung"> · {{ geaenderte }} geändert · <span class="tnum">Auftragswert {{ eur(ziel.netto) }} → <strong>{{ eur(nettoNeu) }}</strong></span></template>
+              <span v-if="abweichungen && !alsAenderung" class="ml-2 text-warn">· {{ abweichungen }} mit Preisabweichung (Toleranz {{ String(toleranz).replace('.', ',') }} %)</span>
             </div>
-            <span v-if="serienFehlt" class="text-xs text-warn">{{ serienFehlt }}</span>
-            <span v-else-if="fehlt" class="text-xs" :class="auftrag ? 'text-mute' : 'text-warn'">{{ fehlt }}</span>
+            <span v-if="aenderungFehlt" class="text-xs text-warn">{{ aenderungFehlt }}</span>
+            <span v-else-if="serienFehlt" class="text-xs text-warn">{{ serienFehlt }}</span>
+            <span v-else-if="fehlt" class="text-xs" :class="ziel ? 'text-mute' : 'text-warn'">{{ fehlt }}</span>
             <button class="btn ml-auto" @click="emit('schliessen')">Abbrechen</button>
-            <button v-if="auftrag" class="btn btn-primary" :disabled="arbeitet || !kunde || !!serienFehlt" @click="koppeln"><Link2 :size="16" /> An Auftrag koppeln</button>
+            <button v-if="alsAenderung" class="btn btn-primary" :disabled="arbeitet || !!aenderungFehlt" @click="aendern"><PencilLine :size="16" /> {{ geaenderte ? 'Änderung übernehmen' : 'Nur ablegen, nichts geändert' }}</button>
+            <button v-else-if="ziel" class="btn btn-primary" :disabled="arbeitet || !kunde || !!serienFehlt" @click="koppeln"><Link2 :size="16" /> An Auftrag koppeln</button>
             <button v-else class="btn btn-primary" :disabled="arbeitet || blockiert" @click="anlegen"><ShoppingCart :size="16" /> Auftrag anlegen</button>
           </footer>
         </div>

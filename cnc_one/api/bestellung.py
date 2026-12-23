@@ -137,7 +137,23 @@ def _serien_belegt(bauteil, ausser=None):
 	return [{"von": v, "bis": b, "auftrag": a} for v, b, a, k in zeilen if not ausser or (a, k) != tuple(ausser)]
 
 
-def _position(kunde, p, prozent, auftrag=None):
+def _posnr(nr):
+	return str(nr or "").strip().lstrip("0")
+
+
+def _auftragsposition(auftrag, p, bauteil, teilenummer, vergeben):
+	"""Welche Position des Auftrags ist gemeint? `auftragWahl` ist von Hand gewählt (ein Schlüssel oder „-“ für keine). Sonst
+	gleiches Bauteil bzw. gleiche Teilenummer; kommt es mehrfach vor, zählt die Positionsnummer des Kunden, dann die Menge.
+	Jede Auftragsposition wird nur einmal vergeben."""
+	wahl = p.get("auftragWahl")
+	if wahl:
+		return next((x for x in auftrag.positionen if x.position_key == wahl), None)
+	passend = [x for x in auftrag.positionen if x.position_key not in vergeben and ((bauteil and x.bauteil == bauteil) or (teilenummer and _norm(x.teilenummer) == _norm(teilenummer)))]
+	nr, menge = _posnr(p.get("bestellposition")), int(num(p.get("menge")))
+	return min(passend, key=lambda x: (not (nr and _posnr(x.bestellposition) == nr), bool(x.entfallen), x.menge != menge, x.idx), default=None)
+
+
+def _position(kunde, p, prozent, auftrag=None, vergeben=None):
 	menge = max(0, int(num(p.get("menge"))))
 	preis = num(p.get("preis")) or None
 	kosten_bestellt = num(p.get("kosten"))
@@ -146,8 +162,10 @@ def _position(kunde, p, prozent, auftrag=None):
 	out = {**p, "menge": menge, "preis": preis, "bauteil": _bauteil_kurz(bauteil), "teilenummer": teilenummer or ""}
 	if auftrag:
 		# Abgleich mit einem vorhandenen Auftrag: die Auftragsposition mit diesem Bauteil (oder dieser Teilenummer)
-		z = next((x for x in auftrag.positionen if (bauteil and x.bauteil == bauteil) or (teilenummer and _norm(x.teilenummer) == _norm(teilenummer))), None)
+		vergeben = set() if vergeben is None else vergeben
+		z = _auftragsposition(auftrag, p, bauteil, teilenummer, vergeben)
 		if z:
+			vergeben.add(z.position_key)
 			kosten = [{"label": k.bezeichnung, "betrag": k.betrag or 0} for k in auftrag.kosten if k.position_key == z.position_key]
 			erwartet = {"menge": z.menge, "einzelpreis": z.einzelpreis or 0, "kosten": kosten, "summe": z.summe or 0, "staffelMenge": z.staffel_menge or None}
 			out["auftragKey"] = z.position_key
@@ -204,12 +222,14 @@ def vorschlag(kunde, positionen, kundenbestellnr="", auftrag=""):
 	vorhanden = []
 	if kunde and (kundenbestellnr or "").strip():
 		vorhanden = frappe.get_all("Auftrag", filters={"kunde": kunde, "kundenbestellnr": kundenbestellnr.strip(), "status": ["!=", "Storniert"], "name": ["!=", auftrag or ""]}, pluck="name")
+	# von Hand gewählte Positionen des Auftrags sind für die übrigen Zeilen schon vergeben
+	vergeben = {p.get("auftragWahl") for p in positionen or [] if p.get("auftragWahl")}
 	return {
 		"kunde": kunde or "",
 		"kundeName": frappe.db.get_value("Kunde", kunde, "kundenname") if kunde else "",
 		"toleranz": prozent,
 		"vorhanden": vorhanden,
-		"positionen": [_position(kunde, p, prozent, auf) for p in positionen or []],
+		"positionen": [_position(kunde, p, prozent, auf, vergeben) for p in positionen or []],
 	}
 
 
@@ -328,14 +348,78 @@ def _serien_koppeln(doc, z, p, hinweise):
 
 
 @frappe.whitelist(methods=["POST"])
-def datei_setzen(auftrag, datei):
-	"""Das hochgeladene Bestell-PDF (am Auftrag abgelegt) als Bestellung des Kunden vermerken."""
+def aenderung_uebernehmen(auftrag, positionen, grund="", kundenbestellnr=""):
+	"""Änderungsbestellung des Kunden in den Auftrag übernehmen. Sie nennt oft nur die geänderten Positionen: alle anderen
+	bleiben, wie sie sind.
+
+	`positionen`: [{ auftragKey, menge, einzelpreis, termin, kostenEnthalten, bestellposition, bestellpreis, bestellung }].
+	Fehlt menge, einzelpreis oder termin, bleibt dieser Wert. `kostenEnthalten`: die einmaligen Kosten der Position stecken im
+	neuen Stückpreis, ihre Kostenzeilen entfallen. Geändert wird über auftrag.aendern (gleiche Grenzen, Verlauf mit Grund,
+	Fertigung, neue Auftragsbestätigung). `kundenbestellnr` nur, wenn die Bestellnummer des Auftrags ersetzt werden soll.
+	`geaendert` in der Antwort: ob sich am Auftrag etwas geändert hat (sonst sind nur die Angaben der Bestellung vermerkt)."""
+	nur_cnc()
+	if isinstance(positionen, str):
+		positionen = json.loads(positionen)
+	doc = frappe.get_doc("Auftrag", auftrag)
+	doc.check_permission("write")
+	if doc.status == "Storniert":
+		frappe.throw(_("Ein stornierter Auftrag lässt sich nicht ändern."))
+	if not positionen:
+		frappe.throw(_("Keine Position gewählt."))
+	wuensche, gesehen = [], set()
+	for p in positionen:
+		z = next((x for x in doc.positionen if x.position_key == p.get("auftragKey")), None)
+		if not z:
+			frappe.throw(_("Die Position {0} gibt es im Auftrag nicht.").format(p.get("bestellposition") or p.get("auftragKey") or ""))
+		if z.position_key in gesehen:
+			frappe.throw(_("{0}: Zwei Zeilen der Bestellung sind derselben Position des Auftrags zugeordnet.").format(z.teilenummer or z.bezeichnung))
+		gesehen.add(z.position_key)
+		w = {}
+		if p.get("menge") not in (None, "") and int(num(p["menge"])) != (z.menge or 0):
+			w["menge"] = int(num(p["menge"]))
+		if p.get("einzelpreis") not in (None, ""):
+			if num(p["einzelpreis"]) <= 0:
+				frappe.throw(_("{0}: Der neue Stückpreis fehlt.").format(z.teilenummer or z.bezeichnung))
+			if r2(num(p["einzelpreis"])) != r2(z.einzelpreis or 0):
+				w["einzelpreis"] = r2(num(p["einzelpreis"]))
+		if p.get("termin") and str(p["termin"]) != str(z.liefertermin or ""):
+			w["termin"] = p["termin"]
+		if p.get("kostenEnthalten") and any(k.position_key == z.position_key for k in doc.kosten):
+			if p.get("einzelpreis") in (None, ""):
+				frappe.throw(_("{0}: Kosten lassen sich nur mit einem neuen Stückpreis umlegen.").format(z.teilenummer or z.bezeichnung))
+			w["kosten"] = []
+		if w:
+			wuensche.append({"key": z.position_key, **w})
+	if wuensche:
+		auftrag_api.aendern(doc.name, (grund or "").strip() or _("Änderungsbestellung des Kunden"), wuensche)
+		doc = frappe.get_doc("Auftrag", doc.name)
+	for p in positionen:
+		z = next(x for x in doc.positionen if x.position_key == p["auftragKey"])
+		z.bestellposition = str(p.get("bestellposition") or z.bestellposition or "")[:40]
+		if num(p.get("bestellpreis")) > 0:
+			z.bestellpreis = r2(num(p["bestellpreis"]))
+		if p.get("kostenEnthalten"):
+			z.preisform = "Bestellung"
+		angaben = auftrag_api.bestellung_bereinigt(p.get("bestellung"))
+		if angaben:
+			z.bestellangaben = frappe.as_json(angaben)
+	if (kundenbestellnr or "").strip():
+		doc.kundenbestellnr = kundenbestellnr.strip()[:140]
+	doc.save()
+	return {**auftrag_api.auftrag_ui(doc), "geaendert": bool(wuensche)}
+
+
+@frappe.whitelist(methods=["POST"])
+def datei_setzen(auftrag, datei, aenderung=0):
+	"""Das hochgeladene Bestell-PDF (am Auftrag abgelegt) als Bestellung des Kunden vermerken. Mit `aenderung` bleibt die
+	ursprüngliche Bestellung vermerkt; die Änderungsbestellung steht am Auftrag daneben (auftrag.bestelldateien)."""
 	nur_cnc()
 	doc = frappe.get_doc("Auftrag", auftrag)
 	doc.check_permission("write")
 	if not frappe.db.exists("File", {"file_url": datei, "attached_to_doctype": "Auftrag", "attached_to_name": auftrag}):
 		frappe.throw(_("Die Datei gehört nicht zu diesem Auftrag."))
-	doc.db_set("bestellung_datei", datei)
+	if not (int(num(aenderung)) and doc.bestellung_datei):
+		doc.db_set("bestellung_datei", datei)
 	return auftrag_api.auftrag_ui(doc)
 
 

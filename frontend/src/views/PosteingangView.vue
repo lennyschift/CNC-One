@@ -5,9 +5,10 @@
 import { ref, computed, watch, onMounted, defineAsyncComponent } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
-import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward, FileImage, Loader } from '@lucide/vue';
+import { Inbox, RefreshCw, Paperclip, FileText, Box, Table2, File, FileArchive, Building2, UserPlus, Check, Ban, Reply, Settings, MailWarning, Calculator, ArrowRight, Search, X, MessagesSquare, ShoppingCart, Receipt, Truck, Shapes, ShieldAlert, CheckCircle2, RotateCcw, FileCode2, AlertCircle, ScanText, Scale, Send, CalendarClock, ReplyAll, Forward, FileImage, Loader, PencilLine } from '@lucide/vue';
 import MailAntwortDialog from '../components/MailAntwortDialog.vue';
 import BestellungDialog from '../components/BestellungDialog.vue';
+import AnhaengeHolenDialog from '../components/AnhaengeHolenDialog.vue';
 import { repo } from '../data/repo.js';
 import FilterLeiste from '../components/FilterLeiste.vue';
 import { useAngebot } from '../stores/angebot.js';
@@ -20,6 +21,7 @@ import UebernahmeDialog from '../components/UebernahmeDialog.vue';
 import { useMail } from '../stores/mail.js';
 import { useUi } from '../stores/ui.js';
 import { useAnfragen } from '../stores/anfragen.js';
+import { useBelege } from '../stores/belege.js';
 import { benutzer } from '../data/repo.js';
 import { zahl } from '../lib/format.js';
 import { bauteilGruppen } from '../lib/anhaenge.js';
@@ -247,12 +249,21 @@ const bestellDateien = computed(() => {
     .filter((a) => /\.(pdf|stp|step)$/i.test(a.name) && !gesehen.has(`${a.name}|${a.groesse}`) && gesehen.add(`${a.name}|${a.groesse}`));
 });
 const bestellungAlle = ref(null);
+// Ist der Auftrag zur Mail schon da, ist eine neue Bestellung im Verlauf eine Änderung (Nachverhandlung): die Anhänge der
+// letzten Nachricht mit PDF werden mit diesem Auftrag verglichen.
+const belege = useBelege();
+const aenderungZu = ref(null);
+const aenderungDateien = computed(() => [...(d.value?.nachrichten ?? [])].filter((n) => n.richtung === 'Eingang').sort((x, y) => String(y.datum).localeCompare(String(x.datum)))
+  .map((n) => (n.anhaenge ?? []).filter((a) => /\.(pdf|stp|step)$/i.test(a.name))).find((l) => l.some((a) => /\.pdf$/i.test(a.name))) ?? []);
 const laedtBestellung = ref(false);
-async function alsBestellung() {
+async function alsBestellung(auftragId = '') {
   if (laedtBestellung.value) return;
   laedtBestellung.value = true;
   try {
-    bestellungAlle.value = await Promise.all(bestellDateien.value.map(async (a) => {
+    if (auftragId) await belege.auftraegeNeuLaden();
+    aenderungZu.value = auftragId ? belege.auftrag(auftragId) : null;
+    if (auftragId && !aenderungZu.value) throw new Error(`Auftrag ${auftragId} nicht gefunden`);
+    bestellungAlle.value = await Promise.all((auftragId ? aenderungDateien : bestellDateien).value.map(async (a) => {
       const blob = await (await fetch(a.url, { credentials: 'same-origin' })).blob();
       return new window.File([blob], a.name, { type: /\.pdf$/i.test(a.name) ? 'application/pdf' : 'application/octet-stream' });
     }));
@@ -287,6 +298,7 @@ const vorschau = ref(null);
 const ICON = { Zeichnung: FileText, STEP: Box, Tabelle: Table2, ZIP: FileArchive, TIF: FileImage, Datei: File };
 const groesse = (b) => (!b ? '' : b > 1e6 ? `${zahl(b / 1e6, 1)} MB` : `${zahl(b / 1e3, 0)} KB`);
 const ansehbar = (a) => a.art === 'Zeichnung' || a.art === 'STEP';
+const holenZu = ref(''); // Nachricht, deren nicht übernommene Anhänge von Hand geholt werden
 const anhangGruppen = (n) => bauteilGruppen(n.anhaenge);
 // Je Nachricht: HTML (wie im Mailprogramm) oder reiner Text
 const alsText = ref({});
@@ -433,7 +445,7 @@ const kurzZeit = (iso) => {
       <div v-else-if="d" class="space-y-4">
         <UebernahmeDialog v-if="tabelleOffen" :anfrage="d" @schliessen="tabelleOffen = false" @uebernehmen="uebernehmen" />
         <BestellungDialog v-if="bestellung" :datei="bestellung" :kunde-id="d.kundeId" @schliessen="bestellung = null" @fertig="bestellungFertig" />
-        <BestellungDialog v-if="bestellungAlle" :dateien="bestellungAlle" :kunde-id="d.kundeId" @schliessen="bestellungAlle = null" @fertig="bestellungFertig" />
+        <BestellungDialog v-if="bestellungAlle" :dateien="bestellungAlle" :kunde-id="d.kundeId" :auftrag="aenderungZu" :aenderung="!!aenderungZu" @schliessen="bestellungAlle = null" @fertig="bestellungFertig" />
         <section class="card p-5">
           <RouterLink to="/posteingang" class="mb-2 inline-block text-xs text-mute hover:text-ink lg:hidden">← Alle Anfragen</RouterLink>
           <div class="flex flex-wrap items-start gap-3">
@@ -454,8 +466,11 @@ const kurzZeit = (iso) => {
               <template v-else><Calculator :size="15" /> {{ uebernimmt ? 'Wird übernommen …' : 'In Workbench übernehmen' }}</template>
             </button>
             <button v-if="d.kundeId && istKunde && !d.auftragId && bestellDateien.some((a) => /\.pdf$/i.test(a.name))" class="btn !py-1.5 text-sm" :class="d.kategorie === 'Bestellung' ? 'btn-primary' : ''" :disabled="laedtBestellung"
-              :title="`Bestellung des Kunden aus dieser Mail einlesen (${bestellDateien.length} Anhänge: Bestellung, Zeichnungen, Modelle). Wiederholteile bringen Arbeitsplan, Rohmaterial und Preis aus früheren Aufträgen und Angeboten mit; daraus wird direkt der Auftrag.`" @click="alsBestellung">
+              :title="`Bestellung des Kunden aus dieser Mail einlesen (${bestellDateien.length} Anhänge: Bestellung, Zeichnungen, Modelle). Wiederholteile bringen Arbeitsplan, Rohmaterial und Preis aus früheren Aufträgen und Angeboten mit; daraus wird direkt der Auftrag.`" @click="alsBestellung()">
               <Loader v-if="laedtBestellung" :size="15" class="animate-spin" /><ShoppingCart v-else :size="15" /> Bestellung → Auftrag
+            </button>
+            <button v-if="d.auftragId && istKunde && aenderungDateien.length" class="btn !py-1.5 text-sm" :disabled="laedtBestellung" :title="`Nachverhandelt: die Bestellung aus der letzten Mail mit PDF gegen ${d.auftragId} vergleichen und die Änderungen übernehmen`" @click="alsBestellung(d.auftragId)">
+              <Loader v-if="laedtBestellung" :size="15" class="animate-spin" /><PencilLine v-else :size="15" /> Änderungsbestellung
             </button>
             <button class="btn !py-1.5 text-sm" title="Normale Mail im Verlauf schreiben (Rückfrage usw.)" @click="antwort = { nachricht: '', modus: 'antworten' }"><Reply :size="15" /> Antworten</button>
             <RouterLink v-if="d.kategorie === 'Liefertermine'" :to="`/liefertermine/${d.id}`" class="btn btn-primary !py-1.5 text-sm" title="Liste mit unseren Aufträgen abgleichen, Liefermengen und Termine eintragen und als Antwort schicken"><CalendarClock :size="15" /> {{ d.status === 'Beantwortet' ? 'Liefertermine ansehen' : 'Liefertermine beantworten' }}</RouterLink>
@@ -559,7 +574,7 @@ const kurzZeit = (iso) => {
           <div v-if="n.versand" class="mb-2"><VersandStatus :v="n.versand" /></div>
           <p v-if="i > 0 && n.betreff !== d.betreff" class="mb-2 text-xs text-mute">Betreff: {{ n.betreff }}</p>
           <!-- Text links, Anhänge rechts: je Bauteil Zeichnung und 3D-Modell nebeneinander, darunter die übrigen Dateien -->
-          <div class="grid gap-5" :class="n.anhaenge.length || n.hinweis ? 'lg:grid-cols-[minmax(0,1fr)_300px]' : ''">
+          <div class="grid gap-5" :class="n.anhaenge.length || n.hinweis || n.richtung === 'Eingang' ? 'lg:grid-cols-[minmax(0,1fr)_300px]' : ''">
             <div class="min-w-0">
               <template v-if="n.html && !alsText[i]">
                 <MailHtml :html="n.html" />
@@ -571,7 +586,7 @@ const kurzZeit = (iso) => {
               </template>
             </div>
 
-            <aside v-if="n.anhaenge.length || n.hinweis" class="space-y-3 lg:border-l lg:border-line lg:pl-5">
+            <aside v-if="n.anhaenge.length || n.hinweis || n.richtung === 'Eingang'" class="space-y-3 lg:border-l lg:border-line lg:pl-5">
               <template v-for="ag in [anhangGruppen(n)]" :key="'ag'">
                 <div v-if="ag.gruppen.length">
                   <div class="mb-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wide text-mute">
@@ -612,6 +627,7 @@ const kurzZeit = (iso) => {
                 </template>
               </div>
               <p v-if="n.hinweis" class="flex items-start gap-1.5 whitespace-pre-line text-xs text-warn"><MailWarning :size="13" class="mt-0.5 shrink-0" /> {{ n.hinweis }}</p>
+              <button v-if="n.richtung === 'Eingang'" type="button" class="inline-flex items-center gap-1.5 text-xs" :class="/nicht (übernommen|ausgepackt)/.test(n.hinweis) ? 'btn !py-1.5' : 'text-mute hover:text-accent'" title="Nicht übernommene Anhänge aus dem Postfach holen oder eine Datei vom Computer hinzufügen" @click="holenZu = n.id"><Paperclip :size="13" /> {{ /nicht (übernommen|ausgepackt)/.test(n.hinweis) ? 'Anhänge prüfen und holen' : 'Fehlt ein Anhang?' }}</button>
             </aside>
           </div>
           <!-- Vorschau über die volle Breite -->
@@ -623,6 +639,7 @@ const kurzZeit = (iso) => {
       </div>
       <div v-else class="card hidden flex-col items-center justify-center p-14 text-sm text-mute lg:flex"><Inbox :size="30" :stroke-width="1.4" class="mb-2" /> Mail links auswählen</div>
     </div>
+    <AnhaengeHolenDialog v-if="holenZu && d" :key="holenZu" :nachricht="holenZu" @schliessen="holenZu = ''" @geaendert="mail.detail(d.id)" />
     <MailAntwortDialog v-if="antwort && d" :anfrage="d" :nachricht="antwort.nachricht" :modus="antwort.modus" @schliessen="antwort = null" @gesendet="antwort = null" />
   </div>
 </template>

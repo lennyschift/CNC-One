@@ -1,6 +1,6 @@
 <script setup>
 import { ref, computed, onMounted, watch, nextTick } from 'vue';
-import { useRoute } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { ClipboardCheck, ArrowLeft, Hash, Cog, Truck, Timer, AlertTriangle, ChevronUp, ChevronDown, Trash2, Plus, NotebookPen, History, Send, PackageCheck, Save, Workflow, X, MessageSquareWarning, Pencil, Check, RotateCcw, CalendarClock } from '@lucide/vue';
 import PartImage from '../components/PartImage.vue';
@@ -27,6 +27,7 @@ import { STATUS, produziert, fortschritt, ueberproduktion, nochNichtGesendet, fe
 import { zahl } from '../lib/format.js';
 import { bereichText, erledigt, offen as serieOffen } from '../lib/serien.js';
 import DatumFeld from '../components/DatumFeld.vue';
+import ExternLieferscheinDialog from '../components/ExternLieferscheinDialog.vue';
 import VorlageSpeichern from '../components/VorlageSpeichern.vue';
 import { datumMitKw } from '../lib/kw.js';
 import { useQs } from '../stores/qs.js';
@@ -109,6 +110,14 @@ function vorlageWahl(e) {
   if (e.target.value) f.vorlageAnwenden(fb.value.id, e.target.value);
   e.target.value = '';
 }
+// Lieferschein zum Lieferanten: der Dialog startet mit diesem Arbeitsgang (und der hier eingetragenen Menge)
+const router = useRouter();
+const externDialog = ref(null);
+async function externOeffnen(ag, sendungId = '') {
+  await f.flush(fb.value.id); // Lieferant und Bestellung zuerst speichern, sie stehen auf dem Lieferschein
+  externDialog.value = { fertigungId: fb.value.id, agId: ag.id, sendungId, lieferant: ag.lieferant || '', menge: sendungId ? 0 : sendMenge.value[ag.id] || 0 };
+}
+function externAngelegt(rec) { sendMenge.value = {}; externDialog.value = null; router.push(`/lieferscheine/${rec.id}`); }
 function sendungAnlegen(ag) {
   f.sendungAnlegen(fb.value.id, ag.id, sendMenge.value[ag.id] || undefined);
   sendMenge.value[ag.id] = 0;
@@ -293,16 +302,19 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
                     <span class="text-xs text-mute">weg {{ tag(s.datumWeg) }} · zurück {{ tag(s.datumZurueck) }}</span>
                     <span class="rounded-full px-2 py-0.5 text-[11px]" :class="s.datumZurueck ? 'bg-surface2 text-ok' : s.datumWeg ? 'bg-surface2 text-warn' : 'bg-surface2 text-mute'">{{ sendungStatus(s) }}</span>
                     <span v-if="s.abgehakt" class="text-[11px] text-mute">mit abgehakt</span>
+                    <RouterLink v-if="s.lieferschein" :to="`/lieferscheine/${s.lieferschein}`" class="inline-flex items-center gap-1 text-xs text-accent hover:underline tnum" title="Lieferschein an den Lieferanten"><Truck :size="12" /> {{ s.lieferschein }}</RouterLink>
                     <span class="ml-auto flex gap-1.5">
+                      <button v-if="!s.datumWeg && !s.lieferschein" class="btn !py-1 !text-xs" title="Lieferschein an den Lieferanten für diese Sendung" @click="externOeffnen(ag, s.id)"><Truck :size="13" /> Lieferschein</button>
                       <button v-if="!s.datumWeg" class="btn !py-1 !text-xs" @click="f.sendungWeg(fb.id, ag.id, s.id)"><Send :size="13" /> Ware weg</button>
                       <button v-else-if="!s.datumZurueck" class="btn btn-primary !py-1 !text-xs" @click="f.sendungZurueck(fb.id, ag.id, s.id)"><PackageCheck :size="13" /> Ware zurück</button>
-                      <button class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:text-accent" title="Sendung entfernen" @click="f.sendungLoeschen(fb.id, ag.id, s.id)"><X :size="14" /></button>
+                      <button v-if="!s.lieferschein" class="grid h-7 w-7 place-items-center rounded-lg text-mute hover:text-accent" title="Sendung entfernen" @click="f.sendungLoeschen(fb.id, ag.id, s.id)"><X :size="14" /></button>
                     </span>
                   </div>
                 </div>
                 <div v-if="nochNichtGesendet(fb, ag) > 0" class="mt-2.5 flex flex-wrap items-end gap-2">
                   <NumField v-model="sendMenge[ag.id]" label="Menge der Sendung" unit="Stk" :decimals="0" class="w-40" :hint="`Rest ${nochNichtGesendet(fb, ag)}`" />
-                  <button class="btn" @click="sendungAnlegen(ag)"><Plus :size="15" /> Sendung anlegen</button>
+                  <button class="btn btn-primary" title="Lieferschein an den Lieferanten; weitere Bauteile für ihn lassen sich dazunehmen" @click="externOeffnen(ag)"><Truck :size="15" /> Lieferschein an Lieferanten</button>
+                  <button class="btn" title="Ohne Lieferschein, nur in der Fertigung vermerken" @click="sendungAnlegen(ag)"><Plus :size="15" /> Sendung ohne Lieferschein</button>
                   <span class="pb-2 text-xs text-mute">Leer lassen = alles, was noch fehlt.</span>
                 </div>
               </div>
@@ -371,6 +383,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
         </section>
       </aside>
     </div>
+    <ExternLieferscheinDialog v-if="externDialog" v-bind="externDialog" @schliessen="externDialog = null" @angelegt="externAngelegt" />
   </div>
 
   <div v-else class="card mx-auto grid max-w-lg place-items-center p-14 text-center">

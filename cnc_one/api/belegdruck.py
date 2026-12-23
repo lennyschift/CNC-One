@@ -62,9 +62,10 @@ def lieferschein_html(doc, bearbeiten=False):
 		p["angaben"] = " · ".join(x for x in (
 			f"Ihre Pos. {bestellpos}" if bestellpos else "",
 			f"Teilenummer {t['teilenummer']}" if t.get("teilenummer") else "", f"Zeichnung {t['zeichnungsnr']}" if t.get("zeichnungsnr") else "",
+			z.material or "", f"Unsere Nr. {z.bezug_fertigung}" if z.bezug_fertigung else "",
 		) if x)
 		p["serien"] = _serien(z)
-	auftraege = ", ".join(dict.fromkeys(z.auftrag for z in doc.positionen if z.auftrag))
+	auftraege = ", ".join(dict.fromkeys(z.auftrag or z.bezug_auftrag for z in doc.positionen if z.auftrag or z.bezug_auftrag))
 	firma = firma_ui()
 	html = _vorlage("lieferschein_pdf.html", {
 		"l": l, "f": firma, "auftraege": auftraege, "datum": doc.geliefert_am or doc.lieferdatum or getdate(doc.creation),

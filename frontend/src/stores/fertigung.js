@@ -4,6 +4,7 @@ import { felderVon, produziert, zeitenNoetigBeiBuchung, zeitenNoetigBeiFertig, s
 import { call } from '../data/api.js';
 import { stammdatenRoh } from '../data/repo.js';
 import { useBelege } from './belege.js';
+import { useLieferung } from './lieferung.js';
 import { useStamm } from './stamm.js';
 import { useUi } from './ui.js';
 
@@ -196,10 +197,19 @@ export const useFertigung = defineStore('fertigung', () => {
 
   // Fremdvergabe in Sendungen: jede Sendung kann eine Teilmenge sein.
   const sendungAnlegen = (fbId, agId, menge) => aendern(fbId, 'sendung_anlegen', { ag_id: agId, menge: menge ? Math.floor(Number(menge)) : null });
-  const sendungWeg = (fbId, agId, sendungId) => aendern(fbId, 'sendung_weg', { ag_id: agId, sendung: sendungId });
+  // Hat die Sendung einen Lieferschein, geht er mit „Ware weg“ raus (alle Bauteile darauf), dann auch die anderen neu holen
+  async function mitLieferschein(fbId, agId, sendungId, res) {
+    if (!res || !bauteil(fbId)?.arbeitsgaenge.find((a) => a.id === agId)?.sendungen.find((s) => s.id === sendungId)?.lieferschein) return;
+    await Promise.all([neuLaden(), useLieferung().neuLaden()]);
+  }
+  async function sendungWeg(fbId, agId, sendungId) {
+    await mitLieferschein(fbId, agId, sendungId, await aendern(fbId, 'sendung_weg', { ag_id: agId, sendung: sendungId }));
+  }
   const sendungLoeschen = (fbId, agId, sendungId) => aendern(fbId, 'sendung_loeschen', { ag_id: agId, sendung: sendungId });
   async function sendungZurueck(fbId, agId, sendungId) {
-    if (await aendern(fbId, 'sendung_zurueck', { ag_id: agId, sendung: sendungId })) ui.toast('Ware vom Lieferanten zurück gebucht', 'ok');
+    const res = await aendern(fbId, 'sendung_zurueck', { ag_id: agId, sendung: sendungId });
+    if (res) ui.toast('Ware vom Lieferanten zurück gebucht', 'ok');
+    await mitLieferschein(fbId, agId, sendungId, res);
   }
 
   // Manuelle Statusänderung (Board). Fertig bucht den Rest, Offen ist nur ohne Buchungen möglich.
@@ -219,7 +229,7 @@ export const useFertigung = defineStore('fertigung', () => {
 
   // nach einer Auftragsänderung (Menge, Termin, neue oder entfallene Positionen)
   async function neuLaden() {
-    try { liste.value = await call('cnc_one.api.fertigung.liste'); } catch { /* der alte Stand bleibt sichtbar */ }
+    try { liste.value = await call('cnc_one.api.fertigung.liste'); for (const fb of liste.value) stand[fb.id] = standVon(fb); } catch { /* der alte Stand bleibt sichtbar */ }
   }
 
   return {

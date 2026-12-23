@@ -7,6 +7,7 @@ import FreieAnfrageDialog from '../components/FreieAnfrageDialog.vue';
 import LieferangebotDialog from '../components/LieferangebotDialog.vue';
 import { abgleich } from '../lib/lieferangebot.js';
 import { eur, zahl } from '../lib/format.js';
+import AnhaengeHolenDialog from '../components/AnhaengeHolenDialog.vue';
 import MailHtml from '../components/MailHtml.vue';
 import BelegLink from '../components/BelegLink.vue';
 import ZuschlagDialog from '../components/ZuschlagDialog.vue';
@@ -31,6 +32,7 @@ const router = useRouter();
 // Alle Anfragen, die mit dieser zusammen verschickt wurden (Vergleich)
 const imVorgang = computed(() => (a.value ? store.vorgang(a.value.vorgang) : []));
 const mailDialog = ref(false);
+const holenZu = ref(''); // Mail, deren nicht übernommene Anhänge von Hand geholt werden
 const zuschlagOffen = ref(false);
 // Ändern: neue Fassung des ganzen Vorgangs (alle Lieferanten), danach gleich die Mail schreiben
 const aendernOffen = ref(false);
@@ -210,6 +212,10 @@ const de = (iso) => new Date(iso).toLocaleDateString('de-DE');
                   <a v-else :href="x.url" :class="x.url ? 'hover:border-accent/50 hover:text-accent' : 'pointer-events-none'" target="_blank" rel="noopener" class="inline-flex items-center gap-1 rounded-lg border border-line bg-surface2 px-2 py-1 text-xs"><Paperclip :size="12" /> {{ x.name }} <span class="text-mute">{{ groesse(x.groesse) }}</span></a>
                 </template>
               </div>
+              <div v-if="n.richtung === 'Eingang'" class="mb-2 text-xs">
+                <p v-if="n.hinweis" class="mb-1 whitespace-pre-line text-warn">{{ n.hinweis }}</p>
+                <button type="button" class="inline-flex items-center gap-1 text-mute hover:text-accent" title="Nicht übernommene Anhänge aus dem Postfach holen oder eine Datei vom Computer hinzufügen" @click="holenZu = n.id"><Paperclip :size="12" /> {{ /nicht (übernommen|ausgepackt)/.test(n.hinweis) ? 'Anhänge prüfen und holen' : 'Fehlt ein Anhang?' }}</button>
+              </div>
               <div class="max-h-80 overflow-auto"><MailHtml v-if="n.html" :html="n.html" /><pre v-else class="whitespace-pre-wrap font-sans text-[13px] text-mute">{{ n.text }}</pre></div>
             </div>
           </div>
@@ -263,6 +269,7 @@ const de = (iso) => new Date(iso).toLocaleDateString('de-DE');
       </section>
     </div>
   </div>
+  <AnhaengeHolenDialog v-if="holenZu" :key="holenZu" :nachricht="holenZu" @schliessen="holenZu = ''" @geaendert="store.neuLaden()" />
   <AnfrageMailDialog v-if="a && mailDialog" :vorgang="a.vorgang" @schliessen="mailDialog = false" @gesendet="mailDialog = false" />
   <FreieAnfrageDialog v-if="a && aendernOffen" :aendern="imVorgang" @schliessen="aendernOffen = false" @angelegt="geaendert" />
   <LieferangebotDialog v-if="a && einlesen" :anfrage="a" @schliessen="einlesen = false" @erfasst="einlesen = false" />

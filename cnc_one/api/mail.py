@@ -12,7 +12,7 @@ from frappe import _
 
 from cnc_one.api.einstellung import absender_fuer
 from cnc_one.api.stamm import kunde_ui, nur_cnc
-from cnc_one.logic import mail, versand
+from cnc_one.logic import anhang_holen, mail, versand
 
 MAIL_PFLEGE = ("CNC Admin", "System Manager")
 OFFEN = ("Neu", "In Bearbeitung")
@@ -24,7 +24,7 @@ def _iso(d):
 
 def _art(name):
 	n = (name or "").lower()
-	return "Zeichnung" if n.endswith(".pdf") else "STEP" if n.endswith((".stp", ".step")) else "TIF" if n.endswith((".tif", ".tiff")) else "Tabelle" if n.endswith((".xlsx", ".xls", ".csv")) else "ZIP" if n.endswith(".zip") else "Datei"
+	return "Zeichnung" if n.endswith(".pdf") else "STEP" if n.endswith((".stp", ".step")) else "TIF" if n.endswith((".tif", ".tiff")) else "Tabelle" if n.endswith((".xlsx", ".xls", ".csv")) else "ZIP" if n.endswith((".zip", ".7z")) else "Datei"
 
 
 def kontakt_vorschlag(name):
@@ -1125,6 +1125,70 @@ def _anhaenge_lesen(anhaenge):
 			frappe.throw(_("Die Anhänge sind zusammen zu groß (höchstens 20 MB)."))
 		out.append((name, inhalt))
 	return out
+
+
+# ----------------------------------------------------------------- Nicht übernommene Anhänge von Hand holen
+def _zur_nachricht(nachricht):
+	"""(Beleg, Nachricht) zu einer eingegangenen Mail: Mail Anfrage oder Lieferantenanfrage, mit Schreibrecht."""
+	r = frappe.db.get_value("Mail Nachricht", nachricht, ["parent", "parenttype", "richtung"], as_dict=True)
+	if not r or r.richtung != "Eingang" or r.parenttype not in ("Mail Anfrage", "Lieferantenanfrage"):
+		frappe.throw(_("Diese Mail gibt es nicht."))
+	d = frappe.get_doc(r.parenttype, r.parent)
+	d.check_permission("write")
+	return d, next(n for n in d.nachrichten if n.name == nachricht)
+
+
+def _warnung(d):
+	return _("Der Absender dieser Mail ist nicht bestätigt und könnte gefälscht sein.") if d.get("absender_warnung") else ""
+
+
+def _mail_aus_postfach(z):
+	import email
+
+	roh, rechnung = anhang_holen.aus_postfach(z.message_id)
+	if not roh:
+		return None, None, False
+	msg = email.message_from_bytes(roh, policy=mail.POLICY)
+	return msg, mail._anhaenge(msg), rechnung
+
+
+@frappe.whitelist(methods=["POST"])
+def anhaenge_pruefen(nachricht):
+	"""Alle Anhänge der Mail, wie sie im Postfach liegt, mit Stand: { gefunden, warnung, dateien: [{ nr, name, groesse, stufe, grund, aus }] }"""
+	nur_cnc()
+	d, z = _zur_nachricht(nachricht)
+	msg, dateien, _r = _mail_aus_postfach(z)
+	return {"gefunden": msg is not None, "warnung": _warnung(d), "dateien": anhang_holen.ui(anhang_holen.kandidaten(d, z, dateien)) if msg is not None else []}
+
+
+@frappe.whitelist(methods=["POST"])
+def anhaenge_nachholen(nachricht, nummern, bestaetigt=None):
+	"""Die gewählten Anhänge aus dem Postfach übernehmen; `bestaetigt`: Nummern, die trotz Hinweis übernommen werden sollen.
+	{ uebernommen, hinweise }"""
+	nur_cnc()
+	nummern, bestaetigt = (set(map(str, frappe.parse_json(x) or [])) for x in (nummern, bestaetigt or "[]"))
+	d, z = _zur_nachricht(nachricht)
+	msg, dateien, rechnung = _mail_aus_postfach(z)
+	if msg is None:
+		frappe.throw(_("Die Mail liegt nicht mehr im Postfach. Die Datei lässt sich vom Computer hinzufügen."))
+	liste = [x for x in anhang_holen.kandidaten(d, z, dateien) if x["nr"] in nummern]
+	neu, hinweise = anhang_holen.uebernehmen(d, z, liste, bestaetigt)
+	if neu and d.doctype == "Mail Anfrage":
+		mail._eingangsrechnungen(msg, d, neu, alle_pdf=rechnung)
+	return {"uebernommen": len(neu), "hinweise": hinweise}
+
+
+@frappe.whitelist(methods=["POST"])
+def anhaenge_hochladen(nachricht, anhaenge, bestaetigt=0):
+	"""Dateien vom Computer an die Mail hängen ([{ name, inhalt (base64) }]), geprüft wie beim Abruf. Ist etwas zu bestätigen
+	oder gesperrt, wird nichts gespeichert und die Liste kommt zurück: { uebernommen, hinweise, offen: [...] }"""
+	nur_cnc()
+	d, z = _zur_nachricht(nachricht)
+	liste = [x for x in anhang_holen.kandidaten(d, z, _anhaenge_lesen(anhaenge)) if not x["aus"]]
+	if any(x["stufe"] == "gesperrt" or (x["stufe"] in ("frage", "inhalt") and not frappe.utils.cint(bestaetigt)) for x in liste):
+		return {"uebernommen": 0, "hinweise": [], "offen": anhang_holen.ui(liste)}
+	neu, hinweise = anhang_holen.uebernehmen(d, z, liste, {x["nr"] for x in liste})
+	return {"uebernommen": len(neu), "hinweise": hinweise, "offen": []}
 
 
 @frappe.whitelist(methods=["POST"])

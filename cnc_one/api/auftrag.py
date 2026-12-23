@@ -15,6 +15,20 @@ from cnc_one.logic.lieferung import geliefert_je_position, lieferstatus
 from cnc_one.logic.serien import STANDARD_STELLEN, bereich, hoechste, ueberschneidet
 
 
+def bestelldateien(d):
+	"""Alle Bestell-PDFs des Kunden zum Auftrag, älteste zuerst: die Bestellung und spätere Änderungsbestellungen (erkannt am
+	Dateinamen, den der Bestell-Import vergibt). → [{ url, name, datum, aenderung }]"""
+	zeilen = frappe.get_all("File", filters={"attached_to_doctype": "Auftrag", "attached_to_name": d.name, "file_name": ["like", "%estellung%.pdf"]}, fields=["file_url", "file_name", "creation"], order_by="creation asc") if d.name else []
+	out = {}
+	for z in zeilen:
+		if z.file_name.startswith(("Bestellung ", "Änderungsbestellung ")):
+			out.setdefault(z.file_url, {"url": z.file_url, "name": z.file_name, "datum": iso(z.creation), "aenderung": z.file_name.startswith("Änderungsbestellung ")})
+	liste = list(out.values())
+	if d.bestellung_datei and d.bestellung_datei not in out:
+		liste.insert(0, {"url": d.bestellung_datei, "name": _("Bestellung des Kunden"), "datum": "", "aenderung": False})
+	return liste
+
+
 def auftrag_ui(d):
 	"""Der Auftrag in der Form, die die Oberfläche erwartet."""
 	kunde = frappe.get_doc("Kunde", d.kunde) if d.kunde else None
@@ -32,6 +46,7 @@ def auftrag_ui(d):
 		"angebote": list(dict.fromkeys(x for x in [d.angebot] + [p.angebot for p in d.positionen] if x)),
 		"bestelldatum": datum(d.bestelldatum),
 		"bestellungDatei": d.bestellung_datei or "",
+		"bestellungen": bestelldateien(d),
 		"kundeName": d.kunde_name or "",
 		"kunde": kunde_ui(kunde) if kunde else None,
 		"kundenbestellnr": d.kundenbestellnr or "",
@@ -420,7 +435,7 @@ def _fertigung_anpassen(d, p, details):
 	if not name:
 		return
 	fb = frappe.get_doc("Fertigungsbauteil", name)
-	gebucht = (fb.produziert or 0) > 0 or any((a.gebucht or 0) > 0 for a in fb.arbeitsgaenge)
+	gebucht = (fb.produziert or 0) > 0 or any((a.gebucht or 0) > 0 for a in fb.arbeitsgaenge) or any(s.lieferschein or s.datum_weg for s in fb.sendungen)
 	if p.entfallen and not gebucht:
 		frappe.delete_doc("Fertigungsbauteil", name, ignore_permissions=True)
 		details.append(_("Fertigung: {0} herausgenommen ({1})").format(_pos_name(p), name))

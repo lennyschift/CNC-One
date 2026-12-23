@@ -4,8 +4,10 @@
  "doctype": "DocType",
  "engine": "InnoDB",
  "field_order": [
+  "art",
   "kunde",
   "kunde_name",
+  "lieferant",
   "status",
   "mit_bildern",
   "lieferdatum",
@@ -20,11 +22,20 @@
  ],
  "fields": [
   {
+   "fieldname": "art",
+   "fieldtype": "Select",
+   "label": "Empfänger",
+   "options": "Kunde\nLieferant",
+   "default": "Kunde",
+   "read_only": 1,
+   "in_standard_filter": 1,
+   "description": "Lieferant: Warenausgang zur Fremdvergabe, ohne Lagerbuchung und ohne Einfluss auf Lieferstand und Rechnung"
+  },
+  {
    "fieldname": "kunde",
    "fieldtype": "Link",
    "label": "Kunde",
    "options": "Kunde",
-   "reqd": 1,
    "in_list_view": 1,
    "in_standard_filter": 1
   },
@@ -34,6 +45,13 @@
    "label": "Kundenname",
    "read_only": 1,
    "in_list_view": 1
+  },
+  {
+   "fieldname": "lieferant",
+   "fieldtype": "Link",
+   "label": "Lieferant",
+   "options": "Lieferant",
+   "in_standard_filter": 1
   },
   {
    "fieldname": "status",
@@ -102,7 +120,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-22 15:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Lieferschein",

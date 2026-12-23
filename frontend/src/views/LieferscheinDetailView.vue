@@ -17,7 +17,9 @@ const route = useRoute();
 const l = useLieferung();
 const re = useRechnung();
 const ls = computed(() => l.lieferschein(route.params.id));
-const auftraege = computed(() => [...new Set((ls.value?.positionen ?? []).map((p) => p.auftragId).filter(Boolean))]);
+const auftraege = computed(() => [...new Set((ls.value?.positionen ?? []).map((p) => p.auftragId || p.bezugAuftrag).filter(Boolean))]);
+const anLieferant = computed(() => ls.value?.art === 'Lieferant');
+const fertigungen = computed(() => [...new Set((ls.value?.positionen ?? []).map((p) => p.fertigungId).filter(Boolean))]);
 const stornoFrage = ref(false);
 function stornieren() {
   if (!stornoFrage.value) { stornoFrage.value = true; setTimeout(() => { stornoFrage.value = false; }, 4000); return; }
@@ -78,16 +80,17 @@ async function geliefert() {
       <RouterLink to="/lieferscheine" class="inline-flex items-center gap-1.5 text-sm text-mute hover:text-ink"><ArrowLeft :size="15" /> Alle Lieferscheine</RouterLink>
       <section class="card p-5">
         <div class="flex items-center justify-between"><h2 class="font-semibold tnum">{{ ls.id }}</h2><StatusBadge :status="ls.status" /></div>
-        <p class="mt-1 text-sm text-mute">{{ ls.kundeName }}</p>
+        <p class="mt-1 text-sm text-mute">{{ ls.empfaenger }}<span v-if="anLieferant" class="ml-2 rounded-full bg-surface2 px-2 py-0.5 text-[11px]">an Lieferanten</span></p>
         <div class="mt-5 space-y-2">
-          <button v-if="ls.status === 'Bereit'" class="btn btn-primary w-full justify-center" @click="geliefert"><PackageCheck :size="16" /> Als geliefert markieren</button>
+          <button v-if="ls.status === 'Bereit'" class="btn btn-primary w-full justify-center" @click="geliefert"><PackageCheck :size="16" /> {{ anLieferant ? 'Ware ist raus' : 'Als geliefert markieren' }}</button>
           <button class="btn w-full justify-center" @click="drucken"><Printer :size="16" /> Drucken</button>
           <button class="btn w-full justify-center" @click="herunterladen(`Lieferschein ${ls.id}.pdf`)"><Download :size="16" /> PDF herunterladen</button>
           <button v-if="ls.status !== 'Storniert'" class="btn w-full justify-center" :class="stornoFrage ? '!border-accent !bg-accent-soft !text-accent' : '!text-mute'" @click="stornieren"><XCircle :size="16" /> {{ stornoFrage ? 'Wirklich stornieren?' : 'Stornieren' }}</button>
         </div>
-        <p v-if="ls.status === 'Bereit'" class="mt-3 text-xs text-mute">Hinweise zu den Positionen und allgemeine Angaben schreibst du direkt im Blatt, auch fett, größer oder farbig. Mit „geliefert“ wird der Lieferschein festgeschrieben.</p>
-        <p v-if="ls.status === 'Bereit'" class="mt-2 text-xs text-mute">Die Menge ist im Fertigbauteil Lager schon abgebucht. Ist noch nicht alles gefertigt, steht dort ein Minus, das mit der Fertigung ausgeglichen wird.</p>
-        <p v-if="ls.status === 'Storniert'" class="mt-3 text-xs text-mute">Storniert: die Menge ist ins Lager zurückgebucht und im Auftrag wieder frei.</p>
+        <p v-if="ls.status === 'Bereit'" class="mt-3 text-xs text-mute">Hinweise zu den Positionen und allgemeine Angaben schreibst du direkt im Blatt, auch fett, größer oder farbig. {{ anLieferant ? 'Mit „Ware ist raus“ wird der Lieferschein festgeschrieben und die Sendung in der Fertigung auf „beim Lieferanten“ gesetzt.' : 'Mit „geliefert“ wird der Lieferschein festgeschrieben.' }}</p>
+        <p v-if="anLieferant && ls.status !== 'Storniert'" class="mt-2 text-xs text-mute">Zählt nicht als Lieferung an den Kunden: Lieferstand im Auftrag, Rechnung und Lager bleiben unverändert. Kommt die Ware zurück, buche das in der Fertigung.</p>
+        <p v-else-if="ls.status === 'Bereit'" class="mt-2 text-xs text-mute">Die Menge ist im Fertigbauteil Lager schon abgebucht. Ist noch nicht alles gefertigt, steht dort ein Minus, das mit der Fertigung ausgeglichen wird.</p>
+        <p v-if="ls.status === 'Storniert'" class="mt-3 text-xs text-mute">{{ anLieferant ? 'Storniert: die Sendung ist aus der Fertigung genommen, die Menge lässt sich neu versenden.' : 'Storniert: die Menge ist ins Lager zurückgebucht und im Auftrag wieder frei.' }}</p>
       </section>
       <section v-if="serienPos.length" class="card p-5">
         <h3 class="mb-2 flex items-center gap-1.5 text-sm font-semibold"><Hash :size="15" class="text-accent" /> Seriennummern</h3>
@@ -106,11 +109,15 @@ async function geliefert() {
             </div>
           </li>
         </ul>
-        <p v-if="bearbeitbar" class="mt-2 text-xs text-mute">Die Nummern laufen ab der ersten fortlaufend für die Liefermenge. Schon gelieferte Nummern lassen sich nicht noch einmal vergeben.</p>
+        <p v-if="bearbeitbar" class="mt-2 text-xs text-mute">Die Nummern laufen ab der ersten fortlaufend für die Liefermenge. {{ anLieferant ? '' : 'Schon gelieferte Nummern lassen sich nicht noch einmal vergeben.' }}</p>
       </section>
       <section v-if="ls.rechnungen?.length" class="card p-5">
         <h3 class="mb-2 text-sm font-semibold">Berechnet in</h3>
         <ul class="space-y-1 text-sm"><li v-for="r in ls.rechnungen" :key="r"><RouterLink :to="`/rechnungen/${r}`" class="text-accent hover:underline tnum">{{ re.rechnung(r)?.nummer || 'Entwurf' }}</RouterLink></li></ul>
+      </section>
+      <section v-if="fertigungen.length" class="card p-5">
+        <h3 class="mb-2 text-sm font-semibold">Aus der Fertigung</h3>
+        <ul class="space-y-1 text-sm"><li v-for="x in fertigungen" :key="x"><RouterLink :to="`/fertigung/${x}`" class="text-accent hover:underline tnum">{{ x }}</RouterLink></li></ul>
       </section>
       <section v-if="auftraege.length" class="card p-5">
         <h3 class="mb-2 text-sm font-semibold">Zugehörige Aufträge</h3>

@@ -282,6 +282,50 @@ class TestBestellung(IntegrationTestCase):
 		self.assertNotIn("x", b)
 		self.assertEqual(b["angaben"], [{"spalte": "Details / Materialnummer", "wert": "ZZ RING / ZZ-600"}])
 
+	def test_aenderungsbestellung_nur_geaenderte_positionen(self):
+		a = self.gesendet([teil("t1", teilenummer="ZZ-701"), teil("t2", teilenummer="ZZ-702"), teil("t3", teilenummer="ZZ-703")])
+		auf = auftrag.aus_angebot(a["id"], "PO-1", [{"angebotKey": k, "menge": 10, "termin": "2027-02-01"} for k in ("t1", "t2", "t3")])
+		p1, p2, p3 = auf["positionen"]
+		self.assertTrue(p2["kosten"])
+		v = bestellung.vorschlag("", [{"teilenummer": "ZZ-702", "menge": 12, "preis": 9.5}], "PO-1", auftrag=auf["id"])["positionen"][0]
+		self.assertEqual(v["auftragKey"], p2["key"])
+		r = bestellung.aenderung_uebernehmen(auf["id"], [{"auftragKey": p2["key"], "menge": 12, "einzelpreis": 9.5, "termin": "2027-03-01", "kostenEnthalten": 1, "bestellposition": "20", "bestellpreis": 9.5}], "Änderungsbestellung PO-1")
+		self.assertTrue(r["geaendert"])
+		neu = r["positionen"][1]
+		self.assertEqual((neu["menge"], neu["einzelpreis"], neu["termin"], neu["kosten"], neu["preisform"], neu["bestellposition"]), (12, 9.5, "2027-03-01", [], "Bestellung", "20"))
+		self.assertEqual(neu["summe"], 114)
+		for vorher, nachher in ((p1, r["positionen"][0]), (p3, r["positionen"][2])):
+			self.assertEqual({k: vorher[k] for k in ("menge", "einzelpreis", "termin", "kosten", "summe")}, {k: nachher[k] for k in ("menge", "einzelpreis", "termin", "kosten", "summe")})
+		self.assertEqual((r["aenderungNr"], r["aenderungen"][0]["grund"], r["kundenbestellnr"]), (1, "Änderungsbestellung PO-1", "PO-1"))
+
+		# nur der Preis, Kosten bleiben eigene Zeilen; Menge und Termin fehlen in der Bestellung und bleiben
+		r = bestellung.aenderung_uebernehmen(auf["id"], [{"auftragKey": p1["key"], "einzelpreis": 7.25, "bestellpreis": 7.25}], kundenbestellnr="PO-2")
+		n1 = r["positionen"][0]
+		self.assertEqual((n1["menge"], n1["einzelpreis"], n1["termin"], n1["kosten"]), (10, 7.25, "2027-02-01", p1["kosten"]))
+		self.assertEqual((r["aenderungNr"], r["kundenbestellnr"]), (2, "PO-2"))
+
+		# nichts anders: keine neue Änderung
+		r = bestellung.aenderung_uebernehmen(auf["id"], [{"auftragKey": p1["key"], "menge": 10, "einzelpreis": 7.25, "termin": "2027-02-01"}])
+		self.assertFalse(r["geaendert"])
+		self.assertEqual(r["aenderungNr"], 2)
+		for falsch in ([{"auftragKey": "gibtsnicht", "menge": 1}], [{"auftragKey": p1["key"], "menge": 1}] * 2, [{"auftragKey": p1["key"], "einzelpreis": 0}], [{"auftragKey": p1["key"], "kostenEnthalten": 1}], []):
+			self.assertRaises(frappe.ValidationError, bestellung.aenderung_uebernehmen, auf["id"], falsch)
+
+	def test_gleiches_bauteil_mehrfach_im_auftrag(self):
+		t = teil("t1", teilenummer="ZZ-710")
+		a = self.gesendet([t, {**teil("t2", teilenummer="ZZ-710")}])
+		auf = auftrag.aus_angebot(a["id"], "", [{"angebotKey": "t1", "menge": 10}, {"angebotKey": "t2", "menge": 25}])
+		k1, k2 = (p["key"] for p in auf["positionen"])
+		bestellung.koppeln(auf["id"], [{"auftragKey": k1, "bestellposition": "00010"}, {"auftragKey": k2, "bestellposition": "00020"}])
+
+		def keys(*zeilen):
+			return [p["auftragKey"] for p in bestellung.vorschlag("", [{"teilenummer": "ZZ-710", **z} for z in zeilen], auftrag=auf["id"])["positionen"]]
+
+		self.assertEqual(keys({"bestellposition": "20", "menge": 10}), [k2])  # Positionsnummer vor Menge
+		self.assertEqual(keys({"menge": 25}, {"menge": 10}, {"menge": 5}), [k2, k1, ""])  # jede nur einmal
+		self.assertEqual(keys({"menge": 25}, {"menge": 25, "auftragWahl": k2}), [k1, k2])  # von Hand gewählt gilt
+		self.assertEqual(keys({"menge": 25, "auftragWahl": "-"}), [""])
+
 	def test_vorlage_lernen(self):
 		bestellung.vorlage_lernen(self.kunde, {"spalten": {"material": "teilenummer", "menge": "menge"}, "kopf": {"bestellnr": "Bestellung Nr."}})
 		self.assertEqual(bestellung.erkennen("ZZ Bestellkunde GmbH")["vorlage"]["spalten"]["material"], "teilenummer")

@@ -1,9 +1,11 @@
-"""Lieferscheine: ohne Preise, auch vor der Fertigung anlegbar (Minusbuchung im Lager), Teillieferungen jederzeit."""
+"""Lieferscheine: ohne Preise, auch vor der Fertigung anlegbar (Minusbuchung im Lager), Teillieferungen jederzeit.
+Lieferscheine an Lieferanten (Fremdvergabe) legt api/lieferschein_extern.py an; ansehen, liefern und stornieren läuft hier."""
 
 import frappe
 from frappe import _
 from frappe.utils import today
 
+from cnc_one.api import lieferschein_extern as extern
 from cnc_one.api.bauteil import bild, bild_zur_auftragsposition
 from cnc_one.api.stamm import nur_cnc
 from cnc_one.logic import abrechnung, lager
@@ -32,8 +34,11 @@ def lieferschein_ui(d, rechnungen=None):
 	return {
 		"rechnungen": rechnungen,
 		"id": d.name,
-		"kundeId": d.kunde,
+		"art": d.art or "Kunde",
+		"kundeId": d.kunde or "",
 		"kundeName": d.kunde_name or "",
+		"lieferant": d.lieferant or "",
+		"empfaenger": d.lieferant if d.art == extern.LIEFERANT else d.kunde_name or "",
 		"status": d.status,
 		"erstellt": iso(d.creation),
 		"lieferdatum": datum(d.lieferdatum),
@@ -45,8 +50,12 @@ def lieferschein_ui(d, rechnungen=None):
 		"positionen": [
 			{
 				"bauteilId": p.bauteil or "",
-				"teil": {"name": p.bezeichnung or "", "teilenummer": p.teilenummer or "", "zeichnungsnr": p.zeichnungsnr or "", "vorschaubild": bild_zur_auftragsposition(p.auftrag, p.auftragsposition_key, p.bauteil)},
+				"teil": {"name": p.bezeichnung or "", "teilenummer": p.teilenummer or "", "zeichnungsnr": p.zeichnungsnr or "", "material": p.material or "", "vorschaubild": bild_zur_auftragsposition(p.auftrag, p.auftragsposition_key, p.bauteil)},
 				"menge": p.menge,
+				# Warenausgang zum Lieferanten: nur Bezug, keine Lieferung zum Auftrag
+				"bezugAuftrag": p.bezug_auftrag or "",
+				"fertigungId": p.bezug_fertigung or "",
+				"arbeitsgang": p.arbeitsgang or "",
 				"auftragId": p.auftrag or "",
 				"auftragPosKey": p.auftragsposition_key or "",
 				"serienVon": p.serien_von or None,
@@ -116,7 +125,7 @@ def _gelieferte_serien(bauteil=None, auftrag=None, key=None, ausser=None):
 	bedingung, werte = ("p.bauteil = %s", [bauteil]) if bauteil else ("p.auftrag = %s and p.auftragsposition_key = %s", [auftrag, key])
 	zeilen = frappe.db.sql(
 		f"""select p.serien_von, p.serien_bis, p.parent, p.idx from `tabLieferscheinposition` p join `tabLieferschein` l on l.name = p.parent
-		where {bedingung} and p.serien_von > 0 and l.status != 'Storniert' order by p.serien_von""",
+		where {bedingung} and p.serien_von > 0 and l.status != 'Storniert' and ifnull(l.art, '') != 'Lieferant' order by p.serien_von""",
 		werte,
 	)
 	return [{"von": v, "bis": b, "lieferschein": ls} for v, b, ls, idx in zeilen if not ausser or (ls, idx) != tuple(ausser)]
@@ -250,6 +259,8 @@ def geliefert_setzen(id):
 	doc.status = "Geliefert"
 	doc.geliefert_am = today()
 	doc.save()
+	if doc.art == extern.LIEFERANT:
+		extern.ware_ist_raus(doc)
 	# Das PDF, wie es mit der Ware rausging, bleibt am Lieferschein
 	from cnc_one.api.belegdruck import lieferschein_pdf_ablegen
 
@@ -264,6 +275,8 @@ def stornieren(id):
 	doc = _geladen(id)
 	if doc.status == "Storniert":
 		frappe.throw(_("Der Lieferschein ist schon storniert."))
+	if doc.art == extern.LIEFERANT:
+		extern.storniert(doc)
 	war_bereit = doc.status == "Bereit"
 	doc.status = "Storniert"
 	doc.save()
@@ -271,8 +284,9 @@ def stornieren(id):
 		from cnc_one.api.belegdruck import lieferschein_pdf_ablegen
 
 		lieferschein_pdf_ablegen(doc, neu=True)
-	for z in doc.positionen:
-		lager.buchen(z.bauteil, z.menge, "Storno Lieferschein", lieferschein=doc.name, auftrag=z.auftrag or None)
+	if doc.art != extern.LIEFERANT:
+		for z in doc.positionen:
+			lager.buchen(z.bauteil, z.menge, "Storno Lieferschein", lieferschein=doc.name, auftrag=z.auftrag or None)
 	return lieferschein_ui(doc)
 
 
@@ -292,7 +306,8 @@ def serien_setzen(id, idx, start=""):
 		z.serien_von = z.serien_bis = 0
 	else:
 		stellen = z.serien_stellen or (frappe.db.get_value("Bauteil", z.bauteil, "serien_stellen") if z.bauteil else 0) or STANDARD_STELLEN
-		belegt = _gelieferte_serien(z.bauteil, z.auftrag, z.auftragsposition_key, ausser=(doc.name, z.idx))
+		# zum Lieferanten dürfen dieselben Teile mehrmals gehen (erst Härten, dann Eloxieren)
+		belegt = [] if doc.art == extern.LIEFERANT else _gelieferte_serien(z.bauteil, z.auftrag, z.auftragsposition_key, ausser=(doc.name, z.idx))
 		z.serien_von, z.serien_bis = _serien_pruefen(text, z.menge, stellen, belegt, z.teilenummer or "")
 		z.serien_stellen = stellen
 	doc.save()

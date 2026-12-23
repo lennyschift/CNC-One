@@ -35,6 +35,8 @@ import frappe
 from frappe import _
 from frappe.utils import add_days, get_system_timezone, getdate, now_datetime
 
+from cnc_one.logic import siebenz
+
 # Bei diesen Anbietern sagt die Domain nichts über den Kunden
 FREEMAIL = {
 	"gmail.com", "googlemail.com", "web.de", "gmx.de", "gmx.net", "gmx.at", "t-online.de", "outlook.com", "outlook.de",
@@ -51,18 +53,19 @@ GESPERRT = (
 ERLAUBT = (
 	"pdf", "stp", "step", "igs", "iges", "dxf", "dwg", "x_t", "x_b", "sldprt", "sldasm", "slddrw", "stl", "3mf",
 	"png", "jpg", "jpeg", "gif", "tif", "tiff", "bmp", "webp", "heic",
-	"xml", "zip", "txt", "csv", "xlsx", "docx", "pptx", "odt", "ods", "msg", "eml",
+	"xml", "zip", "7z", "txt", "csv", "xlsx", "docx", "pptx", "odt", "ods", "msg", "eml",
 )
 KATEGORIEN = ("Anfrage", "Bestellung", "Liefertermine", "Rechnung", "Lieferant", "Sonstiges")
 CAD = (".stp", ".step", ".igs", ".iges", ".dxf", ".dwg", ".x_t", ".sldprt")
 MONATE = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 MAX_TEXT = 200_000
 MAX_HTML = 500_000
-# Aus ZIP-Anhängen werden Zeichnungen und CAD-Dateien übernommen, der Rest bleibt in der ZIP
+# Aus ZIP- und 7z-Anhängen werden Zeichnungen und CAD-Dateien übernommen, der Rest bleibt im Archiv
 AUS_ZIP = ("pdf", "stp", "step", "igs", "iges", "dxf", "dwg", "tif", "tiff")
 TIF = ("tif", "tiff")
 ZIP_MAX_DATEIEN = 500
 ZIP_MAX_MB = 500
+ARCHIVE = ("zip", "7z")
 ZIP_BALLAST = (".ds_store", "thumbs.db", "desktop.ini")
 
 
@@ -112,7 +115,8 @@ def gesperrte_endungen(s=None):
 def erlaubte_endungen(s=None):
 	s = s or einstellungen()
 	eigene = {z.lower().lstrip(".") for z in re.split(r"[\s,;]+", s.get("erlaubte_endungen") or "") if z.strip()}
-	return eigene or set(ERLAUBT)
+	# wer ZIP erlaubt, erlaubt auch 7z (beides wird gleich geprüft und ausgepackt); sperren geht über die gesperrten Endungen
+	return (eigene | {"7z"} if "zip" in eigene else eigene) or set(ERLAUBT)
 
 
 def _endung(name):
@@ -138,6 +142,7 @@ def _passt(endung, d):
 		"bmp": lambda: kopf[:2] == b"BM",
 		"webp": lambda: kopf[:4] == b"RIFF" and d[8:12] == b"WEBP",
 		"zip": lambda: kopf[:4] in (b"PK\x03\x04", b"PK\x05\x06"),
+		"7z": lambda: kopf[:6] == siebenz.KENNUNG,
 		"step": lambda: b"ISO-10303-21" in d[:2048].upper(),
 		"igs": lambda: _ist_text(d),
 		"dxf": lambda: _ist_text(d) or d[:22] == b"AutoCAD Binary DXF\r\n\x1a\x00",
@@ -242,6 +247,12 @@ def _office_makros(daten):
 	return any(n.endswith("vbaproject.bin") or "activex" in n or ("/embeddings/" in n and n.endswith(".bin")) for n in namen)
 
 
+def ist_programm(daten):
+	"""Ausführbares Programm (Windows, Linux, macOS) oder Skript mit Interpreter-Zeile, unabhängig vom Namen."""
+	kopf = (daten or b"")[:4]
+	return kopf[:2] == b"MZ" or kopf == b"\x7fELF" or kopf in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe") or kopf[:2] == b"#!"
+
+
 def gesperrt(name, daten, endungen, erlaubt=None):
 	"""Grund, warum ein Anhang nicht übernommen wird, oder "": gesperrte oder nicht freigegebene Endung, Inhalt passt
 	nicht zur Endung, ausführbares Programm, PDF mit aktiven Inhalten, Office mit Makros, ZIP mit Programmen darin.
@@ -252,8 +263,7 @@ def gesperrt(name, daten, endungen, erlaubt=None):
 		return _("Dateityp .{0} ist gesperrt").format(endung)
 	if erlaubt is not None and endung not in erlaubt:
 		return _("Dateityp {0} ist nicht freigegeben").format(f".{endung}" if endung else _("ohne Endung"))
-	kopf = daten[:4]
-	if kopf[:2] == b"MZ" or kopf == b"\x7fELF" or kopf in (b"\xcf\xfa\xed\xfe", b"\xca\xfe\xba\xbe") or kopf[:2] == b"#!":
+	if ist_programm(daten):
 		return _("ausführbares Programm")
 	if not _passt(endung, daten):
 		return _("Inhalt passt nicht zur Endung .{0} (getarnte Datei?)").format(endung)
@@ -261,14 +271,41 @@ def gesperrt(name, daten, endungen, erlaubt=None):
 		return pdf_aktiv(daten)
 	if endung in ("docx", "xlsx", "pptx") and _office_makros(daten):
 		return _("Office-Datei mit Makros oder Steuerelementen")
-	if endung == "zip":
+	if endung in ARCHIVE:
 		try:
-			for i in zipfile.ZipFile(io.BytesIO(daten)).infolist():
-				innen = i.filename.lower().rstrip("/")
-				if "." in innen and innen.rsplit(".", 1)[-1] in endungen:
-					return _("enthält {0}").format(innen.rsplit("/", 1)[-1])
-		except (zipfile.BadZipFile, ValueError):
-			return _("kein gültiges ZIP-Archiv")
+			innen = gesperrt_im_archiv(name, daten, endungen)
+		except ArchivFehler as e:
+			return str(e)
+		if innen:
+			return _("enthält {0}").format(innen)
+	return ""
+
+
+class ArchivFehler(Exception):
+	"""Archiv lässt sich nicht öffnen; der Text ist für den Benutzer."""
+
+
+def _archiv(name, daten):
+	"""Dateien in einem ZIP- oder 7z-Archiv (ohne Ordner): [(Pfad, Größe, verschlüsselt, lesen)]."""
+	if _endung(name) == "7z":
+		try:
+			return [(e.pfad, e.groesse, e.verschluesselt, e.lesen) for e in siebenz.oeffnen(daten, ZIP_MAX_MB * 1024 * 1024) if not e.ordner]
+		except siebenz.Verschluesselt:
+			raise ArchivFehler(_("Archiv ist mit Passwort geschützt"))
+		except siebenz.Fehler as e:
+			raise ArchivFehler(_("7z-Archiv nicht lesbar: {0}").format(str(e)))
+	try:
+		z = zipfile.ZipFile(io.BytesIO(daten))
+		return [(_zip_name(i), i.file_size, bool(i.flag_bits & 0x1), lambda i=i: z.read(i)) for i in z.infolist() if not i.is_dir()]
+	except (zipfile.BadZipFile, ValueError):
+		raise ArchivFehler(_("kein gültiges ZIP-Archiv"))
+
+
+def gesperrt_im_archiv(name, daten, endungen):
+	"""Name der ersten Datei im Archiv, deren Endung gesperrt ist (Programm, Skript …), sonst ""."""
+	for pfad, _g, _v, _l in _archiv(name, daten):
+		if _endung(pfad) in endungen:
+			return pfad.replace("\\", "/").rsplit("/", 1)[-1]
 	return ""
 
 
@@ -948,22 +985,21 @@ def _zip_name(info):
 
 
 def zip_auspacken(name, inhalt, tiefe=0):
-	"""Dateien aus einem ZIP-Anhang: ([(dateiname, ordner, inhalt)], [hinweise]).
+	"""Dateien aus einem ZIP- oder 7z-Anhang: ([(dateiname, ordner, inhalt)], [hinweise]).
 
 	Pfade aus dem Archiv werden nie als Pfad benutzt: Es zählt nur der Dateiname, dazu der letzte Ordner (oft die
 	Teilenummer, wenn die Dateien nur „Zeichnung.pdf“ und „Modell.stp“ heißen). Liegt alles in einem einzigen obersten
 	Ordner (oft so benannt wie die ZIP), ist das nur ein Rahmen und zählt nicht. Eine ZIP in der ZIP wird eine Ebene
 	tief mit ausgepackt; ihr Name gilt dann als Ordner."""
 	try:
-		z = zipfile.ZipFile(io.BytesIO(inhalt))
-		infos = [i for i in z.infolist() if not i.is_dir()]
-	except (zipfile.BadZipFile, ValueError):
-		return [], [_("{0}: kein gültiges ZIP-Archiv, nicht ausgepackt").format(name)]
-	if len(infos) > ZIP_MAX_DATEIEN or sum(i.file_size for i in infos) > ZIP_MAX_MB * 1024 * 1024:
+		infos = _archiv(name, inhalt)
+	except ArchivFehler as e:
+		return [], [_("{0}: {1}, nicht ausgepackt").format(name, str(e))]
+	if len(infos) > ZIP_MAX_DATEIEN or sum(i[1] for i in infos) > ZIP_MAX_MB * 1024 * 1024:
 		return [], [_("{0}: zu groß zum Auspacken (höchstens {1} Dateien und {2} MB)").format(name, ZIP_MAX_DATEIEN, ZIP_MAX_MB)]
 	eintraege = []
 	for i in infos:
-		teile = [t for t in _zip_name(i).replace("\\", "/").split("/") if t not in ("", ".", "..")]
+		teile = [t for t in i[0].replace("\\", "/").split("/") if t not in ("", ".", "..")]
 		if not teile or any(t.lower() == "__macosx" for t in teile) or teile[-1].startswith("._") or teile[-1].lower() in ZIP_BALLAST:
 			continue
 		eintraege.append((i, teile))
@@ -974,22 +1010,23 @@ def zip_auspacken(name, inhalt, tiefe=0):
 	for i, teile in eintraege:
 		datei, ordner = teile[-1], teile[-2] if len(teile) > 1 else ""
 		endung = datei.rsplit(".", 1)[-1].lower() if "." in datei else ""
-		if i.flag_bits & 0x1:
+		_pfad, _groesse, verschluesselt, lesen = i
+		if verschluesselt:
 			hinweise.append(_("{0}: {1} ist verschlüsselt, nicht ausgepackt").format(name, datei))
 			continue
 		try:
-			if endung == "zip" and tiefe == 0:
-				innen, h = zip_auspacken(datei, z.read(i), tiefe=1)
+			if endung in ARCHIVE and tiefe == 0:
+				innen, h = zip_auspacken(datei, lesen(), tiefe=1)
 				out += [(n, o or datei.rsplit(".", 1)[0], x) for n, o, x in innen]
 				hinweise += h
 			elif endung in AUS_ZIP:
-				out.append((datei, ordner, z.read(i)))
+				out.append((datei, ordner, lesen()))
 			else:
 				rest.append(datei)
-		except (zipfile.BadZipFile, NotImplementedError, OSError, EOFError) as e:
+		except (zipfile.BadZipFile, siebenz.Fehler, NotImplementedError, OSError, EOFError, RuntimeError) as e:
 			hinweise.append(_("{0}: {1} nicht lesbar ({2})").format(name, datei, str(e)[:100]))
 	if rest:
-		hinweise.append(_("{0}: in der ZIP belassen: {1}").format(name, ", ".join(rest[:10]) + (" …" if len(rest) > 10 else "")))
+		hinweise.append(_("{0}: im Archiv belassen: {1}").format(name, ", ".join(rest[:10]) + (" …" if len(rest) > 10 else "")))
 	return out, hinweise
 
 
@@ -1238,6 +1275,51 @@ def lieferantenanfrage_zur_mail(betreff, von, ids):
 	return frappe.get_doc("Lieferantenanfrage", treffer or kandidaten[0].name)
 
 
+def anhang_ablegen(doc, name, inhalt, anhaenge, hinweise, gesehen, endungen, erlaubt, nur_inhalt=False, herkunft=None):
+	"""Einen schon geprüften Anhang am Beleg ablegen, Archive dazu ausgepackt; ergänzt `anhaenge`, `hinweise` und
+	`gesehen` (Prüfwert → Name). `nur_inhalt`: nur Zeichnungen und Modelle aus dem Archiv, das Archiv selbst nicht.
+	`herkunft` ({ aus, ordner }): die Datei stammt aus einem Archiv, das schon da ist, und wurde einzeln freigegeben."""
+	# Das Archiv bleibt als Original erhalten, seine Zeichnungen und Modelle kommen als eigene Anhänge dazu (mit Herkunft)
+	einzeln = bool(herkunft)
+	dateien = [] if nur_inhalt else [(name, inhalt, herkunft or {})]
+	if _endung(name) in ARCHIVE and not einzeln:
+		ausgepackt, h = zip_auspacken(name, inhalt)
+		hinweise += h
+		dateien += [(n, x, {"aus": name, "ordner": o}) for n, o, x in ausgepackt]
+	namen = [n.lower() for n, _x, _h in dateien]
+	for dateiname, daten, herkunft in dateien:
+		if herkunft.get("aus") and not einzeln:
+			grund = gesperrt(dateiname, daten, endungen, erlaubt)
+			if grund:
+				hinweise.append(_("{0}: {1} nicht übernommen: {2} (zum Schutz vor Schadsoftware)").format(herkunft["aus"], dateiname, grund))
+				continue
+		pruefwert = hashlib.sha256(daten).hexdigest()
+		if pruefwert in gesehen:
+			hinweise.append(_("{0} ist doppelt (gleicher Inhalt wie {1}), nur einmal übernommen").format(
+				f"{herkunft['aus']}: {dateiname}" if herkunft.get("aus") else dateiname, gesehen[pruefwert]))
+			continue
+		gesehen[pruefwert] = f"{herkunft['aus']}: {dateiname}" if herkunft.get("aus") else dateiname
+		# Originalname; nur bei gleichen Namen aus verschiedenen Ordnern mit dem Ordner davor ("4711-A Zeichnung.pdf"),
+		# sonst hängt Frappe eine Zeichenfolge an
+		ordner = herkunft.get("ordner") or ""
+		ablage = f"{ordner} {dateiname}" if ordner and namen.count(dateiname.lower()) > 1 else dateiname
+		try:
+			f = frappe.get_doc({"doctype": "File", "file_name": ablage, "attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_private": 1, "content": daten})
+			f.insert(ignore_permissions=True)
+			anhaenge.append({"name": dateiname, "url": f.file_url, "groesse": len(daten), **herkunft})
+		except Exception as e:  # zu groß, beschädigtes PDF usw.: die Anfrage kommt trotzdem
+			frappe.clear_messages()
+			hinweise.append(_("{0} nicht übernommen: {1}").format(dateiname, frappe.utils.strip_html(str(e))[:200]))
+			continue
+		# Gescannte TIF-Zeichnung: ein PDF daneben (außer es kam schon eines mit gleichem Namen mit)
+		if ist_tif(dateiname) and dateiname.rsplit(".", 1)[0].lower() + ".pdf" not in namen:
+			try:
+				anhaenge.append(tif_als_pdf_ablegen(doc, dateiname, daten, herkunft, ablage))
+			except Exception as e:
+				frappe.clear_messages()
+				hinweise.append(_("{0}: als PDF nicht lesbar ({1})").format(dateiname, frappe.utils.strip_html(str(e))[:150]))
+
+
 def _dateien_ablegen(msg, doc, mid):
 	"""Anhänge (ZIPs ausgepackt), eingebettete Bilder und das bereinigte HTML einer eingegangenen Mail am Beleg ablegen
 	(Mail Anfrage oder Lieferantenanfrage); vermerkt an der Nachricht `mid`."""
@@ -1251,44 +1333,7 @@ def _dateien_ablegen(msg, doc, mid):
 		if grund:
 			hinweise.append(_("{0} nicht übernommen: {1} (zum Schutz vor Schadsoftware, bleibt nur im Postfach)").format(name, grund))
 			continue
-		# Die ZIP bleibt als Original erhalten, ihre Zeichnungen und Modelle kommen als eigene Anhänge dazu (mit Herkunft)
-		dateien = [(name, inhalt, {})]
-		if name.lower().endswith(".zip"):
-			ausgepackt, h = zip_auspacken(name, inhalt)
-			hinweise += h
-			dateien += [(n, x, {"aus": name, "ordner": o}) for n, o, x in ausgepackt]
-		namen = [n.lower() for n, _x, _h in dateien]
-		for dateiname, daten, herkunft in dateien:
-			if herkunft.get("aus"):
-				grund = gesperrt(dateiname, daten, endungen, erlaubt)
-				if grund:
-					hinweise.append(_("{0}: {1} nicht übernommen: {2} (zum Schutz vor Schadsoftware)").format(herkunft["aus"], dateiname, grund))
-					continue
-			pruefwert = hashlib.sha256(daten).hexdigest()
-			if pruefwert in gesehen:
-				hinweise.append(_("{0} ist doppelt (gleicher Inhalt wie {1}), nur einmal übernommen").format(
-					f"{herkunft['aus']}: {dateiname}" if herkunft.get("aus") else dateiname, gesehen[pruefwert]))
-				continue
-			gesehen[pruefwert] = f"{herkunft['aus']}: {dateiname}" if herkunft.get("aus") else dateiname
-			# Originalname; nur bei gleichen Namen aus verschiedenen Ordnern mit dem Ordner davor ("4711-A Zeichnung.pdf"),
-			# sonst hängt Frappe eine Zeichenfolge an
-			ordner = herkunft.get("ordner") or ""
-			ablage = f"{ordner} {dateiname}" if ordner and namen.count(dateiname.lower()) > 1 else dateiname
-			try:
-				f = frappe.get_doc({"doctype": "File", "file_name": ablage, "attached_to_doctype": doc.doctype, "attached_to_name": doc.name, "is_private": 1, "content": daten})
-				f.insert(ignore_permissions=True)
-				anhaenge.append({"name": dateiname, "url": f.file_url, "groesse": len(daten), **herkunft})
-			except Exception as e:  # zu groß, beschädigtes PDF usw.: die Anfrage kommt trotzdem
-				frappe.clear_messages()
-				hinweise.append(_("{0} nicht übernommen: {1}").format(dateiname, frappe.utils.strip_html(str(e))[:200]))
-				continue
-			# Gescannte TIF-Zeichnung: ein PDF daneben (außer es kam schon eines mit gleichem Namen mit)
-			if ist_tif(dateiname) and dateiname.rsplit(".", 1)[0].lower() + ".pdf" not in namen:
-				try:
-					anhaenge.append(tif_als_pdf_ablegen(doc, dateiname, daten, herkunft, ablage))
-				except Exception as e:
-					frappe.clear_messages()
-					hinweise.append(_("{0}: als PDF nicht lesbar ({1})").format(dateiname, frappe.utils.strip_html(str(e))[:150]))
+		anhang_ablegen(doc, name, inhalt, anhaenge, hinweise, gesehen, endungen, erlaubt)
 	roh = _roh_html(msg)
 	bilder = {}
 	if roh:

@@ -578,7 +578,7 @@ class TestZipAnhang(IntegrationTestCase):
 				("Zeichnung.pdf", "Zeichnung", "zz-anfrage.zip", "4712-B"),  # aus der ZIP in der ZIP, ihr Name ist der Ordner
 			],
 		)
-		self.assertEqual(n["hinweis"], "zz-anfrage.zip: in der ZIP belassen: stueckliste.xlsx")
+		self.assertEqual(n["hinweis"], "zz-anfrage.zip: im Archiv belassen: stueckliste.xlsx")
 		abgelegt = frappe.get_all("File", filters={"attached_to_doctype": "Mail Anfrage", "attached_to_name": d.name}, pluck="file_name", order_by="creation")
 		self.assertEqual(sorted(abgelegt), ["4711-A Zeichnung.pdf", "4712-B Zeichnung.pdf", "Modell.stp", "zz-anfrage.zip"])  # Ordner nur bei gleichen Namen
 
