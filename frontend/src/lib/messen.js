@@ -321,14 +321,79 @@ export function drehachsen(netze, zylinder = zylinderFlaechen(netze)) {
   }
   for (const g of gruppen) {
     g.gewicht = g.aussenFlaeche + g.flaeche / 2;
-    // Die Achse aus dem Zylinderausgleich ist um Bruchteile eines Grads gekippt (Gleitkomma im Netz); liegt sie praktisch auf
-    // einer CAD-Achse, genau diese nehmen (sonst steht eine Planfläche bei ⌀54 um 0,001 mm schief)
-    for (const e of Object.values(ACHSEN)) {
-      const c = dot(g.achse, e);
-      if (Math.abs(c) > Math.cos(2e-4)) { g.achse = c > 0 ? [...e] : e.map((x) => -x); break; }
-    }
   }
-  return gruppen.sort((a, b) => b.gewicht - a.gewicht);
+  gruppen.sort((a, b) => b.gewicht - a.gewicht);
+  for (const g of gruppen.slice(0, 6)) Object.assign(g, achseVerfeinern(netze, g));
+  return gruppen;
+}
+
+// Achse aus den Netzpunkten aller ihrer Zylinder zugleich ausgleichen. Die Achse eines einzelnen Zylinders kommt aus seinen
+// Normalen, und die sind im Netz nur gemittelt: schon 0,002 mm Versatz oder 0,01° Kippung machen aus einem Durchmesser im
+// Profil ein breites Band, und die Drehkontur daraus wird falsch. Die Punkte selbst liegen genau auf der Fläche.
+// g: { achse, punkt, flaechen: [[Netz, Fläche]] }, liefert { achse, punkt, achsAbweichung } (größter Rest in mm).
+export function achseVerfeinern(netze, g) {
+  const saetze = [];
+  for (const [ni, fi] of g.flaechen ?? []) {
+    const n = netze[ni]; const [t0, t1] = n.flaechen[fi];
+    const ids = [...new Set(n.index.slice(3 * t0, 3 * t1 + 3))];
+    if (ids.length < 6) continue;
+    const schritt = Math.max(1, Math.floor(ids.length / 400));
+    saetze.push(ids.filter((_x, i) => i % schritt === 0).map((i) => punkt(n.position, i)));
+  }
+  if (!saetze.length) return {};
+  const mitteZ = (() => { const a = einheit(g.achse); let s = 0; let k = 0; for (const P of saetze) for (const q of P) { s += dot(sub(q, g.punkt), a); k++; } return s / k; })();
+  const start = { achse: einheit(g.achse), punkt: add(g.punkt, mul(einheit(g.achse), mitteZ)) };
+  const rest = (l, P) => { const r = P.map((q) => achsAbstand(q, l.punkt, l.achse)); return (Math.max(...r) - Math.min(...r)) / 2; };
+  const ausgleich = (teile) => {
+    let l = start;
+    for (let runde = 0; runde < 12; runde++) {
+      const [u, v] = quer(l.achse);
+      const M = Array.from({ length: 4 }, () => new Array(4).fill(0)); const R = new Array(4).fill(0);
+      let laengeZ = 1e-9;
+      for (const P of teile) for (const q of P) laengeZ = Math.max(laengeZ, Math.abs(dot(sub(q, l.punkt), l.achse)));
+      for (const P of teile) {
+        const J = []; const r = [];
+        for (const q of P) {
+          const d = sub(q, l.punkt); const pu = dot(d, u); const pv = dot(d, v); const rr = Math.hypot(pu, pv) || 1; const z = dot(d, l.achse) / laengeZ;
+          J.push([-pu / rr, -pv / rr, (-z * pu) / rr, (-z * pv) / rr]); r.push(rr);
+        }
+        // Der Radius jedes Zylinders ist frei: alles auf den Mittelwert dieses Zylinders beziehen
+        const mj = [0, 1, 2, 3].map((k) => J.reduce((s, x) => s + x[k], 0) / J.length); const mr = r.reduce((s, x) => s + x, 0) / r.length;
+        J.forEach((x, i) => { for (let a = 0; a < 4; a++) { R[a] -= (x[a] - mj[a]) * (r[i] - mr); for (let b = 0; b < 4; b++) M[a][b] += (x[a] - mj[a]) * (x[b] - mj[b]); } });
+      }
+      const spur = M[0][0] + M[1][1] + M[2][2] + M[3][3];
+      for (let k = 0; k < 4; k++) M[k][k] += 1e-10 * spur;
+      const x = gauss(M, R);
+      if (!x || !x.every(Number.isFinite)) return null;
+      l = { achse: einheit(add(l.achse, add(mul(u, x[2] / laengeZ), mul(v, x[3] / laengeZ)))), punkt: add(l.punkt, add(mul(u, x[0]), mul(v, x[1]))) };
+      if (Math.hypot(...x) < 1e-10) break;
+    }
+    return l;
+  };
+  const grenze = 2e-3;
+  let l = ausgleich(saetze);
+  if (!l || Math.max(...saetze.map((P) => rest(l, P))) > grenze) {
+    // Ein Zylinder sitzt nicht auf derselben Achse (außermittig): die Achse nehmen, auf der die meisten Punkte passen
+    let best = null;
+    for (const P of [...saetze].sort((a, b) => b.length - a.length).slice(0, 12)) {
+      const e = ausgleich([P]);
+      if (!e) continue;
+      const dazu = saetze.filter((Q) => rest(e, Q) <= grenze);
+      const summe = dazu.reduce((s, Q) => s + Q.length, 0);
+      if (dazu.length && (!best || summe > best.summe)) best = { summe, dazu };
+    }
+    l = best ? ausgleich(best.dazu) : l;
+    if (!l) return {};
+  }
+  // Liegt die Achse praktisch auf einer CAD-Achse, genau diese nehmen
+  for (const e of Object.values(ACHSEN)) {
+    const c = dot(l.achse, e);
+    if (Math.abs(c) > 0.99 && laenge(cross(l.achse, e)) < 2e-5) l.achse = mul(e, Math.sign(c));
+  }
+  // Bezugspunkt an derselben Stelle entlang der Achse wie vorher
+  const z = dot(sub(g.punkt, l.punkt), l.achse);
+  const passend = saetze.map((P) => rest(l, P)).filter((x) => x <= grenze);
+  return { achse: l.achse, punkt: add(l.punkt, mul(l.achse, z)), achsAbweichung: passend.length ? Math.max(...passend) : Infinity };
 }
 
 // Ist das ein Dreh(fräs)teil? Ja, wenn die wichtigste Drehachse gedrehte Außenflächen hat und ihre Zylinder einen
@@ -621,8 +686,8 @@ export function rohrRundung(p, n, basis = {}) {
 // über 40° ab (Streifen in der Darstellung, Rundung nicht erkannt), die Punkte liegen aber genau auf der Fläche. Läuft die
 // Fläche um eine Drehachse, ist ihr Profil (z entlang der Achse, r Abstand) eine Linie (Zylinder, Kegel, Planfläche) oder
 // ein Kreis (Rundung, Kugel). Daraus folgen Maß und exakte Normalen.
-// achsen: [{ achse, punkt }]. Liefert { profil: 'linie'|'kreis', achse, punkt, zc, rc, radius, aussen, ecken, normalen } oder null.
-export function drehflaeche(netz, flaechenIndex, achsen) {
+// achsen: [{ achse, punkt }]; elemente: exakte Profile aus dem CAD (lib/stepGeometrie.js), gehen vor. Liefert { profil: 'linie'|'kreis', achse, punkt, zc, rc, radius, aussen, ecken, normalen } oder null.
+export function drehflaeche(netz, flaechenIndex, achsen, elemente = null) {
   const [erstes, letztes] = netz.flaechen[flaechenIndex];
   const ecken = new Set();
   for (let t = erstes; t <= letztes; t++) for (let k = 0; k < 3; k++) ecken.add(netz.index[3 * t + k]);
@@ -643,9 +708,9 @@ export function drehflaeche(netz, flaechenIndex, achsen) {
     const zr = (q) => { const d = sub(q, o); const z = dot(d, a); return [z, laenge(sub(d, mul(a, z)))]; };
     // erst grob an wenigen Punkten, dann alle
     const stich = idx.length > 24 ? Array.from({ length: 24 }, (_, k) => P[Math.floor((k * (P.length - 1)) / 23)]) : P;
-    const grob = profilAusgleich(stich.map(zr));
-    if (!grob) continue;
-    const pr = profilAusgleich(P.map(zr));
+    const st = stich.map(zr);
+    const alle = P.map(zr);
+    const pr = cadTreffer(st, alle, elemente) ?? (profilAusgleich(st) && profilAusgleich(alle));
     if (!pr) continue;
     // Die Fläche muss um die Achse laufen: Normalen ohne Anteil in Umfangsrichtung (auch eine Ebene durch die Achse hat
     // ein lineares Profil, aber Normalen quer dazu). Die Netznormalen sind grob, deshalb der Median.
@@ -666,11 +731,27 @@ export function drehflaeche(netz, flaechenIndex, achsen) {
     if (netz.normal) normalen.forEach((x, i) => { s += dot(x, punkt(netz.normal, idx[i])); });
     const vz = s < 0 ? -1 : 1;
     return {
-      profil: pr.art, achse: a, punkt: o, zc: pr.zc, rc: pr.rc, dz: pr.dz, dr: pr.dr, radius: pr.radius, abw: pr.abw, aussen: vz > 0,
+      profil: pr.art, achse: a, punkt: o, zc: pr.zc, rc: pr.rc, dz: pr.dz, dr: pr.dr, radius: pr.radius, abw: pr.abw, cad: !!pr.cad, pts: pr.pts, aussen: vz > 0,
       zMin: pr.zMin, zMax: pr.zMax, rMin: pr.rMin, rMax: pr.rMax, ecken: idx, normalen: normalen.map((x) => mul(x, vz)),
     };
   }
   return null;
+}
+
+// Das CAD-Element, auf dem alle Punkte liegen (das nächste, höchstens 0,002 mm daneben), sonst null
+function cadTreffer(stich, pts, elemente) {
+  if (!elemente?.length) return null;
+  const weg = (e, l) => { let m = 0; for (const [z, r] of l) { m = Math.max(m, e.art === 'kreis' ? Math.abs(Math.hypot(z - e.zc, r - e.rc) - e.radius) : Math.abs(-(z - e.zc) * e.dr + (r - e.rc) * e.dz)); if (m > 2e-3) break; } return m; };
+  let best = null;
+  for (const e of elemente) {
+    if (weg(e, stich) > 2e-3) continue;
+    const abw = weg(e, pts);
+    if (abw <= 2e-3 && (!best || abw < best.abw)) best = { e, abw };
+  }
+  if (!best) return null;
+  const zs = pts.map((p) => p[0]); const rs = pts.map((p) => p[1]);
+  const mm = (l, f) => l.reduce((x, y) => f(x, y));
+  return { ...best.e, pts, abw: best.abw, cad: true, zMin: mm(zs, Math.min), zMax: mm(zs, Math.max), rMin: mm(rs, Math.min), rMax: mm(rs, Math.max) };
 }
 
 // Profilpunkte (z, r) als Linie oder Kreis ausgleichen; null, wenn beides nicht genau genug passt
@@ -691,10 +772,15 @@ function profilAusgleich(pts) {
   if (abwL <= tol) return { ...basis, art: 'linie', dz, dr, zc: zm, rc: rm, abw: abwL };
   if (groesse < 1e-6) return null;
   // Kreis (zentriert rechnen, sonst wird es bei kleinen Radien weit von der Achse ungenau)
+  // Ein Kreis braucht mindestens drei verschiedene Stellen im Profil. Durch die zwei Ringe eines Zylinders ginge sonst immer
+  // ein Halbkreis: steht die Achse minimal schief, passt er sogar besser als die Linie.
+  const stellen = [];
+  for (const [z, r] of pts) { if (!stellen.some((s) => Math.hypot(s[0] - z, s[1] - r) < 0.04 * groesse)) stellen.push([z, r]); if (stellen.length > 2) break; }
+  if (stellen.length < 3) return null;
   const k = kreisAusgleich(pts.map(([z, r]) => [z - zm, r - rm]));
   if (!k || !Number.isFinite(k.r) || k.r > 20 * groesse) return null;
   const abwK = Math.max(...pts.map(([z, r]) => Math.abs(Math.hypot(z - zm - k.x, r - rm - k.y) - k.r)));
-  if (abwK > Math.max(tol, 0.01 * k.r)) return null;
+  if (abwK > Math.max(tol, 1e-3 * k.r)) return null;
   return { ...basis, art: 'kreis', zc: zm + k.x, rc: rm + k.y, radius: k.r, abw: abwK };
 }
 

@@ -2,7 +2,7 @@
 // Eigenes Fenster für Zeichnung, 3D-Modell oder Beleg-PDF (z. B. auf dem zweiten Bildschirm). Zeigt, was das Hauptfenster
 // schickt: beim Wechsel des Bauteils dessen Zeichnung bzw. Modell, beim Klick auf ein Angebot dessen PDF.
 // Ohne Seitenleiste und Kopf, nur der Betrachter.
-import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onBeforeUnmount, provide, watch } from 'vue';
 import { useRoute } from 'vue-router';
 import { FileText, Box, Loader, MonitorUp } from '@lucide/vue';
 import { ARTEN, fensterStarten, aufAnderenBildschirm } from '../lib/fenster.js';
@@ -14,6 +14,7 @@ const route = useRoute();
 const art = computed(() => (route.params.art in ARTEN ? route.params.art : 'zeichnung'));
 // { teilId, titel, url, name, dichte, dichteGeschaetzt, aufmass, nurAnsicht } oder null; undefined = noch nichts gehört
 const inhalt = ref(undefined);
+provide('fusionZiel', computed(() => inhalt.value?.fusionZiel ?? null));
 const aufmass = shallowRef(0); // Zahl oder Aufmaß-Objekt, ohne Vue-Proxy (geht per postMessage zurück)
 let verbindung = null;
 

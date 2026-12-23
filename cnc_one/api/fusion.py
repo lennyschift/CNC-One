@@ -8,9 +8,13 @@ unter public/fusion/CNCOne), das alle zwei Sekunden fragt, ob etwas zu öffnen i
 2. Das Add-in holt mit `abholen` die wartenden Modelle, lädt sie mit `datei` und öffnet sie in Fusion als neue Konstruktion:
    Komponente mit dem Dateinamen, dazu die Komponente „Rohteil …“ deckungsgleich.
 
+Zurück aus Fusion: Das geöffnete Modell weiß, zu welchem Bauteil bzw. Fertigungsbauteil es gehört (`ziel` am Auftrag). Das
+Add-in fragt mit `ziele` nach den Arbeitsgängen und schickt mit `senden` das fertige CNC-Programm und das Rüstblatt (Bild
+der Aufspannung) an den Arbeitsgang; verteilt wird in api/programm.py (`verteilen`).
+
 Schlüssel: Jeder PC bekommt beim Einrichten einen eigenen Fusion-Schlüssel (Doctype „Fusion Zugang“). Er gilt nur für
-`abholen` und `datei` (und `datei` nur für Modelle, die gerade an Fusion geschickt wurden), nicht für den Rest des ERP,
-und lässt sich je PC sperren. Gespeichert wird nur sein Fingerabdruck
+`abholen`, `datei` (nur Modelle, die gerade an Fusion geschickt wurden), `ziele`, `senden` und `fassung`, nicht für den Rest
+des ERP, und lässt sich je PC sperren. Gespeichert wird nur sein Fingerabdruck
 (SHA-256); den Schlüssel selbst sieht der Benutzer einmal im Einrichtungsbefehl, danach steht er nur auf dem PC."""
 
 import hashlib
@@ -24,7 +28,9 @@ import frappe
 from frappe import _
 from frappe.utils import get_datetime, now_datetime
 
+from cnc_one.api import programm
 from cnc_one.api.stamm import nur_cnc
+from cnc_one.logic import programm as regel
 
 WARTEN_SEK = 120  # so lange wartet ein Modell auf Fusion
 VERBUNDEN_SEK = 15  # so lange gilt Fusion nach der letzten Abfrage als verbunden
@@ -58,7 +64,7 @@ def _datei_doc(url):
 
 def _zugang_pruefen():
 	"""Für Aufrufe des Add-ins: Fusion-Schlüssel aus dem Kopf prüfen und als dessen Benutzer weiterarbeiten.
-	Nur diese beiden Aufrufe kennen den Schlüssel; eine Anmeldung im ERP ist damit nicht möglich."""
+	Nur die Aufrufe ganz unten kennen den Schlüssel; eine Anmeldung im ERP ist damit nicht möglich."""
 	roh = (frappe.get_request_header(KOPF) or "").strip()
 	if not roh.startswith(PRAEFIX):
 		raise frappe.AuthenticationError
@@ -73,6 +79,24 @@ def _zugang_pruefen():
 	if not z.zuletzt or (now_datetime() - get_datetime(z.zuletzt)).total_seconds() > ZULETZT_SPEICHERN_SEK:
 		frappe.db.set_value("Fusion Zugang", z.name, "zuletzt", now_datetime(), update_modified=False)
 	return z
+
+
+def _ziel_daten(z):
+	"""Bauteil oder Fertigungsbauteil fürs Add-in: nur Nummer, Name, Revision und die eigenen Arbeitsgänge."""
+	dt, name = ("Fertigungsbauteil", z.fb) if z.fb else ("Bauteil", z.bauteil)
+	t = frappe.db.get_value(dt, name, ["teilenummer", "bezeichnung"], as_dict=True)
+	doc = frappe.get_doc(dt, name)
+	zeilen = doc.arbeitsgaenge if z.fb else doc.arbeitsplan
+	ags = [{"id": a.ag_id or a.name, "nr": n, "name": a.bezeichnung or "", "maschine": a.maschine or ""} for n, a in enumerate(zeilen, start=1) if (a.typ or "Intern") == "Intern"]
+	return {"bauteil": z.bauteil or "", "fb": z.fb or "", "revision": z.revision or "", "teilenummer": t.teilenummer or "", "bezeichnung": t.bezeichnung or "", "ags": ags}
+
+
+def _verknuepfung(bauteil="", fb=""):
+	"""{ bauteil, fb, revision, teilenummer, bezeichnung } oder None, wenn es das Ziel nicht (mehr) gibt."""
+	if not (fb and frappe.db.exists("Fertigungsbauteil", fb)) and not (bauteil and frappe.db.exists("Bauteil", bauteil)):
+		return None
+	d = _ziel_daten(programm._ziel("" if fb else bauteil, fb))
+	return {k: d[k] for k in ("bauteil", "fb", "revision", "teilenummer", "bezeichnung")}
 
 
 def _zuletzt():
@@ -121,14 +145,18 @@ def rohteil_pruefen(roh):
 
 # ------------------------------------------------------------------ aus dem Browser
 @frappe.whitelist(methods=["POST"])
-def oeffnen(url, name="", rohteil=None):
-	"""Modell für die Fusion des angemeldeten Benutzers bereitstellen, auf Wunsch mit dem Rohteil als eigener Komponente."""
+def oeffnen(url, name="", rohteil=None, bauteil="", fb="", revision=None):
+	"""Modell für die Fusion des angemeldeten Benutzers bereitstellen, auf Wunsch mit dem Rohteil als eigener Komponente.
+	Mit `bauteil` oder `fb` ist das Fusion-Dokument gleich verknüpft; `revision` ist die gezeigte Revision."""
 	nur_cnc()
+	ziel = _verknuepfung(bauteil, fb)
+	if ziel and revision is not None:
+		ziel["revision"] = (revision or "").strip()
 	f = _datei_doc(url)
 	roh = rohteil_pruefen(rohteil)
 	jetzt = time.time()
 	wartend = [x for x in json.loads(frappe.cache.get_value(_schluessel("auftraege")) or "[]") if jetzt - x["zeit"] < WARTEN_SEK]
-	wartend.append({"id": uuid.uuid4().hex[:12], "url": f.file_url, "name": (name or f.file_name or "Modell").strip()[:120], "datei": f.file_name, "rohteil": roh, "zeit": jetzt})
+	wartend.append({"id": uuid.uuid4().hex[:12], "url": f.file_url, "name": (name or f.file_name or "Modell").strip()[:120], "datei": f.file_name, "rohteil": roh, "ziel": ziel, "zeit": jetzt})
 	frappe.cache.set_value(_schluessel("auftraege"), json.dumps(wartend), expires_in_sec=WARTEN_SEK)
 	return _status()
 
@@ -222,7 +250,7 @@ def abholen():
 	if not roh:
 		return []
 	frappe.cache.delete_value(_schluessel("auftraege"))
-	liste = [{k: x.get(k) for k in ("id", "url", "name", "datei", "rohteil")} for x in json.loads(roh) if jetzt - x["zeit"] < WARTEN_SEK]
+	liste = [{k: x.get(k) for k in ("id", "url", "name", "datei", "rohteil", "ziel")} for x in json.loads(roh) if jetzt - x["zeit"] < WARTEN_SEK]
 	frei = {u: t for u, t in json.loads(frappe.cache.get_value(_schluessel("frei")) or "{}").items() if jetzt - t < FREI_SEK}
 	frei.update({x["url"]: jetzt for x in liste})
 	frappe.cache.set_value(_schluessel("frei"), json.dumps(frei), expires_in_sec=FREI_SEK)
@@ -241,3 +269,48 @@ def datei(url):
 	frappe.local.response.filename = f.file_name
 	frappe.local.response.filecontent = inhalt.encode("utf-8") if isinstance(inhalt, str) else inhalt
 	frappe.local.response.type = "download"
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def ziele(suche="", bauteil="", fb=""):
+	"""Wohin kann Fusion senden? Mit `fb`/`bauteil` genau dieses Ziel, sonst Treffer zur Teilenummer oder Bezeichnung:
+	offene Fertigungen zuerst, dann Bauteile."""
+	_zugang_pruefen()
+	if fb or bauteil:
+		if not frappe.db.exists("Fertigungsbauteil" if fb else "Bauteil", fb or bauteil):
+			return []
+		return [_ziel_daten(programm._ziel("" if fb else bauteil, fb))]
+	suche = " ".join((suche or "").split())
+	if len(suche) < 3:
+		return []
+	muster = "%" + suche.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+	oder = [["teilenummer", "like", muster], ["bezeichnung", "like", muster]]
+	fbs = frappe.get_list("Fertigungsbauteil", filters={"status": ["!=", "Fertig"]}, or_filters=[*oder, ["name", "like", muster]], pluck="name", order_by="creation desc", limit=10)
+	teile = frappe.get_list("Bauteil", or_filters=oder, pluck="name", order_by="modified desc", limit=10)
+	return [_ziel_daten(programm._ziel("", n)) for n in fbs] + [_ziel_daten(programm._ziel(n)) for n in teile]
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def senden(ag_id, bauteil="", fb="", revision="", angaben="", bemerkung="", ag_name=""):
+	"""CNC-Programm oder Rüstblatt (multipart, Feld `file`) aus Fusion an den Arbeitsgang."""
+	_zugang_pruefen()
+	datei_ = (frappe.request.files if frappe.request else {}).get("file")
+	if not datei_:
+		frappe.throw(_("Es ist keine Datei angekommen."))
+	try:
+		roh = json.loads(angaben) if angaben else None
+	except ValueError:
+		roh = None
+	return programm.verteilen(ag_id, datei_.filename, datei_.stream.read(), bauteil, fb, revision, regel.angaben_sauber(roh), bemerkung or _("aus Fusion"), ag_name)
+
+
+def _addin_datei(name):
+	with open(frappe.get_app_path("cnc_one", "public", "fusion", "CNCOne", name), "rb") as f:
+		return f.read()
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def fassung():
+	"""Prüfwerte der Add-in-Dateien auf dem Server: So merkt das Add-in, dass es eine neuere Fassung gibt."""
+	_zugang_pruefen()
+	return {n: hashlib.sha256(_addin_datei(n)).hexdigest() for n in ("CNCOne.py", "CNCOne.manifest")}

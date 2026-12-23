@@ -1,6 +1,7 @@
 // CNC-Programme eines Bauteils oder Fertigungsbauteils laden und ändern. Jede Änderung wirkt sofort am Server und bringt
 // den neuen Stand aller Arbeitsgänge mit. `ziel` liefert { bauteil } oder { fb } (oder null), `beiStand` läuft danach.
 import { reactive, ref, watch } from 'vue';
+import { useEventListener } from '@vueuse/core';
 import { call, hochladenAn } from '../data/api.js';
 import { useUi } from '../stores/ui.js';
 import { dateiFehler, ergebnisText } from './programme.js';
@@ -26,6 +27,14 @@ export function useProgramme(ziel, beiStand) {
     } catch (e) { if (meine === nr) ui.toast(e.message, 'warn'); }
   }
   watch(kennung, () => { stand.value = null; laden(); }, { immediate: true });
+
+  // Zurück im Fenster (z. B. aus Fusion, das gerade gesendet hat): neuen Stand holen, höchstens alle 5 Sekunden
+  let zuletzt = 0;
+  useEventListener(window, 'focus', () => {
+    if (!stand.value || beschaeftigt.value || Date.now() - zuletzt < 5000) return;
+    zuletzt = Date.now();
+    laden();
+  });
 
   // Antworten eines inzwischen verlassenen Bauteils verwerfen
   async function mit(agId, fn) {
@@ -78,8 +87,8 @@ export function useProgramme(ziel, beiStand) {
     geprueft: (p) => aktion('geprueft', { zuordnung: p.id }, `„${p.name}“ für diese Revision als geprüft vermerkt`),
     umhaengen: (p, agId) => aktion('umhaengen', { zuordnung: p.id, ag_id: agId }, `„${p.name}“ umgehängt`),
     versionVerwenden: (agId, v) => aktion('version_verwenden', { ...ziel(), ag_id: agId, programm: v.programm }, `„${v.name}“ Version ${v.version} gilt wieder`),
-    ansBauteil: (agId) => aktion('ans_bauteil', { ...ziel(), ag_id: agId }, 'Programme am Bauteil gespeichert'),
-    vomBauteil: (agId, vonAg = '') => aktion('vom_bauteil', { ...ziel(), ag_id: agId, von_ag: vonAg }, 'Programme vom Bauteil geholt'),
+    ansBauteil: (agId) => aktion('ans_bauteil', { ...ziel(), ag_id: agId }, 'Am Bauteil gespeichert'),
+    vomBauteil: (agId, vonAg = '') => aktion('vom_bauteil', { ...ziel(), ag_id: agId, von_ag: vonAg }, 'Vom Bauteil geholt'),
     verlauf: (agId) => call(`${API}verlauf`, { ...ziel(), ag_id: agId }),
   });
 }

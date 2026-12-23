@@ -214,7 +214,7 @@ const sendungStatus = (s) => (s.datumZurueck ? 'zurück' : s.datumWeg ? 'beim Li
     </section>
 
     <!-- Zeichnung (nur ohne Kundendaten) und 3D-Modell, eingeklappt unter dem Kopf -->
-    <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" :kunde-id="fb.kundeId" nur-geschwaerzt aufklappbar />
+    <BauteilDateienAnsicht v-if="fb.teil.bauteilId" :teil="fb.teil" :fb="fb.id" :kunde-id="fb.kundeId" nur-geschwaerzt aufklappbar />
     <FertigungPruefung v-if="fb.teil.bauteilId" :key="fb.id" :fb-id="fb.id" />
 
     <div class="grid items-start gap-4 xl:grid-cols-[270px_minmax(0,1fr)_390px]">

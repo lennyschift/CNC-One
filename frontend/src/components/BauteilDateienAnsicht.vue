@@ -3,7 +3,7 @@
 // Ist am Bauteil inzwischen eine neuere Revision aktuell, steht ein Hinweis darüber.
 // `nurGeschwaerzt` (Fertigung): nur die freigegebene Fassung ohne Kundendaten, kein Umschalten aufs Original.
 // `aufklappbar`: eingeklappt mit Kopfzeile, offen/zu merkt sich der Browser.
-import { computed, defineAsyncComponent, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, defineAsyncComponent, onBeforeUnmount, provide, ref, watch } from 'vue';
 import { Box, AlertTriangle, ShieldCheck, ShieldAlert, ChevronDown } from '@lucide/vue';
 import { oeffnen, senden } from '../lib/fenster.js';
 import { useUi } from '../stores/ui.js';
@@ -19,7 +19,10 @@ const props = defineProps({
   kundeId: { type: String, default: '' },
   nurGeschwaerzt: { type: Boolean, default: false },
   aufklappbar: { type: Boolean, default: false },
+  fb: { type: String, default: '' }, // Fertigungsbauteil: dorthin schickt Fusion Programm und Rüstblatt
 });
+const fusionZiel = computed(() => (props.fb || props.teil.bauteilId ? { bauteil: props.teil.bauteilId || '', fb: props.fb, revision: props.teil.revision || '' } : null));
+provide('fusionZiel', fusionZiel);
 const SPEICHER = 'fertigung:dateienOffen';
 const auf = ref(!props.aufklappbar || (() => { try { return localStorage.getItem(SPEICHER) === '1'; } catch { return false; } })());
 function umschalten() {
@@ -56,7 +59,7 @@ function pruefenOeffnen() {
 }
 // 3D-Modell im eigenen Fenster (zweiter Bildschirm), nur zum Ansehen; folgt dem gezeigten Bauteil
 const titel = computed(() => [props.teil.teilenummer, props.teil.name].filter(Boolean).join(' · '));
-const inhaltM = computed(() => ({ teilId: props.teil.bauteilId, titel: titel.value, url: props.teil.stepDatei || '', name: dateiname(props.teil.stepDatei), nurAnsicht: true }));
+const inhaltM = computed(() => ({ teilId: props.teil.bauteilId, titel: titel.value, url: props.teil.stepDatei || '', name: dateiname(props.teil.stepDatei), nurAnsicht: true, fusionZiel: fusionZiel.value }));
 const ui = useUi();
 let fensterAuf = false;
 function modellFenster() {

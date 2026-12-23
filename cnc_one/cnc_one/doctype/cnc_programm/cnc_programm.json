@@ -16,6 +16,7 @@
   "groesse",
   "sha256",
   "werkzeuge",
+  "angaben",
   "bemerkung",
   "hochgeladen_von",
   "hochgeladen_am"
@@ -106,6 +107,13 @@
    "read_only": 1
   },
   {
+   "fieldname": "angaben",
+   "fieldtype": "JSON",
+   "label": "Angaben aus Fusion",
+   "read_only": 1,
+   "description": "Nur Rüstblatt: { setup, werkzeuge: [{ nr, text, durchmesser, auskragung }] }"
+  },
+  {
    "fieldname": "bemerkung",
    "fieldtype": "Small Text",
    "label": "Was ist neu",
@@ -127,7 +135,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-23 11:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "CNC Programm",

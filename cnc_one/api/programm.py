@@ -103,7 +103,7 @@ def _zeilen(z):
 
 def _mit_programm(zeilen):
 	namen = list({r.programm for r in zeilen})
-	progs = {p.name: p for p in frappe.get_all("CNC Programm", filters={"name": ["in", namen]}, fields=["name", "dateiname", "version", "gruppe", "groesse", "sha256", "bemerkung", "revision", "hochgeladen_von", "hochgeladen_am", "fertigungsbauteil", "maschine"])} if namen else {}
+	progs = {p.name: p for p in frappe.get_all("CNC Programm", filters={"name": ["in", namen]}, fields=["name", "dateiname", "version", "gruppe", "groesse", "sha256", "bemerkung", "revision", "hochgeladen_von", "hochgeladen_am", "fertigungsbauteil", "maschine", "angaben"])} if namen else {}
 	for r in zeilen:
 		p = progs[r.programm]
 		r.update({"dateiname": p.dateiname, "version": p.version, "gruppe": p.gruppe, "p": p})
@@ -133,12 +133,13 @@ def _eintrag(r, eigene=True):
 		"groesse": p.groesse or 0, "pruefwert": (p.sha256 or "")[:12], "bemerkung": p.bemerkung or "",
 		"von": _name(p.hochgeladen_von), "am": _zeit(p.hochgeladen_am), "seit": _zeit(r.seit), "seitVon": _name(r.seit_von),
 		"pruefen": bool(r.pruefen) or not eigene, "ausRevision": (r.aus_revision if eigene else r.revision) or "",
+		"angaben": frappe.parse_json(p.angaben) if p.get("angaben") else None,
 		"geprueftVon": _name(r.geprueft_von) if eigene else "", "geprueftAm": _zeit(r.geprueft_am) if eigene else "",
 	}
 
 
 def _sortiert(zeilen):
-	return sorted(zeilen, key=lambda r: (r.art != "Hauptprogramm", (r.dateiname or "").lower(), str(r.creation)))
+	return sorted(zeilen, key=lambda r: (r.art == regel.RUESTBLATT, r.art != "Hauptprogramm", (r.dateiname or "").lower(), str(r.creation)))
 
 
 # ----------------------------------------------------------------- Werkzeuge
@@ -204,11 +205,12 @@ def stand(z):
 		offen, eigene = _wirksam(z, zeilen, i)
 		ohne += [{**_eintrag(r, eigene), "arbeitsgang": r.arbeitsgang or ""} for r in _sortiert(offen)]
 	out = {"bauteil": z.bauteil, "fb": z.fb, "revision": z.revision, "ags": ags, "ohneArbeitsgang": ohne, "amBauteil": [], **einstellungen_lesen()}
-	gelesen = _werkzeuge_laden([e["programm"] for ag in ags.values() for e in ag["programme"]])
-	for ag in ags.values():
-		for e in ag["programme"]:
+	nc = {i: [e for e in ag["programme"] if e["art"] != regel.RUESTBLATT] for i, ag in ags.items()}
+	gelesen = _werkzeuge_laden([e["programm"] for liste in nc.values() for e in liste])
+	for i, ag in ags.items():
+		for e in nc[i]:
 			e["dialekt"] = gelesen[e["programm"]]["dialekt"]
-		ag["werkzeuge"] = leser.zusammenfassen([(e["name"], gelesen[e["programm"]]) for e in ag["programme"]])
+		ag["werkzeuge"] = leser.zusammenfassen([(e["name"], gelesen[e["programm"]]) for e in nc[i]])
 	if z.fb and z.bauteil:
 		_mit_bauteil_vergleichen(z, zeilen, out)
 	return out
@@ -275,7 +277,7 @@ def verlauf(ag_id, bauteil="", fb=""):
 def zahl_je_fb():
 	"""{ Fertigungsbauteil: { anzahl, pruefen } } für die Karten der Übersicht, eine Abfrage je Anfrage."""
 	if not hasattr(frappe.local, "cnc_programm_zahl"):
-		zeilen = frappe.get_all(ZUORDNUNG, filters={"fertigungsbauteil": ["is", "set"], "bis": ["is", "not set"]}, fields=["fertigungsbauteil", "pruefen"]) if frappe.db.table_exists(ZUORDNUNG) else []
+		zeilen = frappe.get_all(ZUORDNUNG, filters={"fertigungsbauteil": ["is", "set"], "bis": ["is", "not set"], "art": ["!=", regel.RUESTBLATT]}, fields=["fertigungsbauteil", "pruefen"]) if frappe.db.table_exists(ZUORDNUNG) else []
 		out = {}
 		for r in zeilen:
 			e = out.setdefault(r.fertigungsbauteil, {"anzahl": 0, "pruefen": 0})
@@ -308,6 +310,21 @@ def herunterladen(id):
 	p, daten = inhalt(id)
 	frappe.local.response.filename = p.dateiname
 	frappe.local.response.filecontent = daten
+	frappe.local.response.type = "download"
+
+
+@frappe.whitelist(methods=["GET"])
+def ansehen(id):
+	"""Rüstblatt direkt im Browser zeigen (Bild oder PDF). CNC-Programme gibt es hier nicht, nur zum Herunterladen."""
+	_nur_cnc()
+	p, daten = inhalt(id)
+	if not regel.ist_ruestblatt(p.dateiname):
+		frappe.throw(_("Das ist kein Rüstblatt."))
+	e = regel.endung(p.dateiname)
+	frappe.local.response.filename = f"{p.name}.{e}"
+	frappe.local.response.filecontent = daten
+	frappe.local.response.content_type = regel.RUESTBLATT_ENDUNGEN[e][1]
+	frappe.local.response.display_content_as = "inline"
 	frappe.local.response.type = "download"
 
 
@@ -360,15 +377,27 @@ def _laden(zuordnung, ag_pflicht=True):
 	return z, _mit_programm([r])[0]
 
 
-def ablegen(z, ag_id, name, daten, art="", ersetzt="", bemerkung=""):
+def _original_pruefen(name, daten):
+	"""Rüstblätter sieht die Fertigung. Eine Originalzeichnung des Kunden darf nicht auf diesem Weg dorthin kommen."""
+	from cnc_one.logic import zeichnungsschutz
+
+	for f in frappe.get_all("File", filters={"content_hash": hashlib.md5(daten, usedforsecurity=False).hexdigest(), "is_folder": 0}, fields=["file_url", "attached_to_doctype"]):
+		if zeichnungsschutz.ist_original(f.file_url, f):
+			frappe.throw(_("„{0}“ ist eine Originaldatei des Kunden. Rüstblätter sieht auch die Fertigung, deshalb bitte die geschwärzte Zeichnung oder ein eigenes Bild nehmen.").format(name), title=_("Rüstblatt nicht angenommen"))
+
+
+def ablegen(z, ag_id, name, daten, art="", ersetzt="", bemerkung="", angaben=None):
 	"""Datei an den Arbeitsgang hängen. Gleicher Dateiname (oder `ersetzt`) = neue Version desselben Programms. Derselbe
 	Inhalt legt keine neue Version an. Liefert { name, version, ergebnis: neu | version | unveraendert }."""
 	ag_name = _ag_name(z, ag_id)
 	e = einstellungen_lesen()
 	name = regel.dateiname_sauber(name)
-	fehler = regel.datei_pruefen(name, daten, e["endungen"], e["maxMb"])
+	blatt = regel.ist_ruestblatt(name)
+	fehler = regel.ruestblatt_pruefen(name, daten, e["maxMb"]) if blatt else regel.datei_pruefen(name, daten, e["endungen"], e["maxMb"])
 	if fehler:
-		frappe.throw(fehler, title=_("Programm nicht angenommen"))
+		frappe.throw(fehler, title=_("Rüstblatt nicht angenommen") if blatt else _("Programm nicht angenommen"))
+	if blatt:
+		_original_pruefen(name, daten)
 	neu = _eigener_stand(z, ag_id)
 	zeilen = [r for r in _zeilen(z) if r.ag_id == ag_id]
 	offen = [r for r in _wirksam(z, zeilen, ag_id)[0]]
@@ -376,16 +405,18 @@ def ablegen(z, ag_id, name, daten, art="", ersetzt="", bemerkung=""):
 		vorher = next((r for r in offen if r.name == neu.get(ersetzt, ersetzt)), None)
 		if not vorher:
 			frappe.throw(_("Das Programm, das ersetzt werden soll, ist nicht mehr aktuell. Bitte die Seite neu laden."))
+		if blatt != (vorher.art == regel.RUESTBLATT):
+			frappe.throw(_("Ein Rüstblatt kann kein CNC-Programm ersetzen und umgekehrt."))
 	else:
 		vorher = next((r for r in offen if r.dateiname.lower() == name.lower()), None)
 	gruppe = vorher.gruppe if vorher else _gruppe_finden(z, zeilen, ag_id, name)
 	sha = hashlib.sha256(daten).hexdigest()
 	if vorher and vorher.p.sha256 == sha and vorher.dateiname == name:
 		return {"name": name, "version": vorher.version, "ergebnis": "unveraendert"}
-	p = frappe.db.get_value("CNC Programm", {"gruppe": gruppe, "sha256": sha, "dateiname": name}, ["name", "version"], as_dict=True) or _version_anlegen(z, ag_id, ag_name, gruppe, name, daten, sha, bemerkung)
+	p = frappe.db.get_value("CNC Programm", {"gruppe": gruppe, "sha256": sha, "dateiname": name}, ["name", "version"], as_dict=True) or _version_anlegen(z, ag_id, ag_name, gruppe, name, daten, sha, bemerkung, angaben)
 	if vorher:
 		_beenden(vorher, _("ersetzt durch {0} Version {1}").format(name, p.version))
-	art = vorher.art if vorher else art if art in ("Hauptprogramm", "Unterprogramm") else regel.art_vorschlag(name, any(r.art == "Hauptprogramm" for r in offen))
+	art = regel.RUESTBLATT if blatt else vorher.art if vorher else art if art in ("Hauptprogramm", "Unterprogramm") else regel.art_vorschlag(name, any(r.art == "Hauptprogramm" for r in offen))
 	_zuordnen(z, ag_id, ag_name, p.name, art)
 	return {"name": name, "version": p.version, "ergebnis": "version" if vorher else "neu"}
 
@@ -401,11 +432,12 @@ def _gruppe_finden(z, zeilen, ag_id, name):
 	return frueher.gruppe if frueher else frappe.generate_hash(length=12)
 
 
-def _version_anlegen(z, ag_id, ag_name, gruppe, name, daten, sha, bemerkung):
+def _version_anlegen(z, ag_id, ag_name, gruppe, name, daten, sha, bemerkung, angaben=None):
 	version = cint(frappe.db.get_value("CNC Programm", {"gruppe": gruppe}, "version", order_by="version desc")) + 1
 	p = frappe.get_doc({
 		"doctype": "CNC Programm", "dateiname": name, "version": version, "gruppe": gruppe, "bauteil": z.bauteil or None, "revision": z.revision,
-		"arbeitsgang": ag_name, "maschine": z.maschinen.get(ag_id), "fertigungsbauteil": z.fb or None, "groesse": len(daten), "sha256": sha, "werkzeuge": frappe.as_json(_auslesen(daten, name), indent=None),
+		"arbeitsgang": ag_name, "maschine": z.maschinen.get(ag_id), "fertigungsbauteil": z.fb or None, "groesse": len(daten), "sha256": sha,
+		"werkzeuge": None if regel.ist_ruestblatt(name) else frappe.as_json(_auslesen(daten, name), indent=None), "angaben": frappe.as_json(angaben, indent=None) if angaben else None,
 		"bemerkung": (bemerkung or "").strip()[:500], "hochgeladen_von": frappe.session.user, "hochgeladen_am": now_datetime(),
 	}).insert(ignore_permissions=True)
 	p.db_set("datei", _datei_schreiben(p.name, name, daten), update_modified=False)
@@ -465,6 +497,8 @@ def art_setzen(zuordnung, art):
 	if art not in ("Hauptprogramm", "Unterprogramm"):
 		frappe.throw(_("Unbekannte Art {0}.").format(art))
 	z, r = _laden(zuordnung)
+	if r.art == regel.RUESTBLATT:
+		frappe.throw(_("Ein Rüstblatt lässt sich nicht zum Programm machen."))
 	frappe.db.set_value(ZUORDNUNG, r.name, "art", art)
 	return {"stand": stand(z)}
 
@@ -592,6 +626,61 @@ def vom_bauteil(fb, ag_id, von_ag=""):
 		frappe.throw(_("Am Bauteil gibt es für diesen Arbeitsgang kein Programm."))
 	ergebnis = _abgleichen(z, ag_id, offen, eigene, _("Stand vom Bauteil geholt"))
 	return {"ergebnis": ergebnis, "stand": stand(z)}
+
+
+def offene_fertigungen(bauteil, revision):
+	"""Fertigungsbauteile dieses Bauteils, die noch nicht fertig sind und zur Revision gehören."""
+	namen = frappe.get_all("Fertigungsbauteil", filters={"bauteil": bauteil, "status": ["!=", "Fertig"]}, pluck="name", order_by="creation asc") if bauteil else []
+	return [n for n in namen if regel.rev(_ziel("", n).revision) == regel.rev(revision)]
+
+
+def verteilen(ag_id, name, daten, bauteil="", fb="", revision=None, angaben=None, bemerkung="", ag_name=""):
+	"""Datei aus Fusion ablegen: am Arbeitsplan des Bauteils (gilt für künftige Aufträge) und in den offenen Fertigungen.
+
+	- Die verknüpfte Fertigung bekommt sie auch, wenn der Arbeitsgang schon läuft (Korrektur an der Maschine), aber nicht
+	  mehr, wenn er fertig ist: was gefertigt wurde, bleibt mit seinem Programm stehen.
+	- Andere offene Fertigungen nur, wenn der Arbeitsgang dort noch nicht begonnen hat.
+	Liefert { ergebnis, orte: [Text], ausgelassen: [Text] }."""
+	start = _ziel(bauteil, fb, schreiben=True)
+	if ag_name and not any(i == ag_id for i, _n in start.ags):
+		# Beim Speichern des Arbeitsplans bekommen die Arbeitsgänge am Bauteil neue Ids: dann über den eindeutigen Namen
+		gleich = [i for i, n in start.ags if regel.rev(n) == regel.rev(ag_name)]
+		ag_id = gleich[0] if len(gleich) == 1 else ag_id
+	_ag_name(start, ag_id)
+	if revision is not None and regel.rev(revision) != regel.rev(start.revision):
+		frappe.throw(_("Das Modell in Fusion gehört zu Revision {0}, in CNC One gilt Revision {1}. Bitte das aktuelle Modell öffnen oder in Fusion neu verknüpfen.").format(revision or "–", start.revision or "–"), title=_("Andere Revision"))
+	orte, ausgelassen, ergebnis = [], [], None
+	zeilen = _zeilen(start)
+	b = _bauteil_ziel(start) if start.bauteil else None
+	b_zeilen = _zeilen(b) if b else []
+	b_ag = ag_id if not start.fb else _zuordnung_zum_bauteil(start, zeilen, b, b_zeilen).get(ag_id) if b else None
+	# Ziele bestimmen, bevor geschrieben wird (die Zuordnung der Arbeitsgänge stützt sich auf den jetzigen Stand)
+	ziele = []
+	for n in dict.fromkeys(([start.fb] if start.fb else []) + offene_fertigungen(start.bauteil, start.revision)):
+		z = start if n == start.fb else _ziel("", n, schreiben=True)
+		ag = ag_id if n == start.fb else (_zuordnung_zum_bauteil(z, _zeilen(z), b, b_zeilen) if b_ag else {})
+		if n != start.fb:
+			ag = next((f for f, p in ag.items() if p == b_ag), None)
+		if not ag:
+			ausgelassen.append(_("{0}: Arbeitsgang nicht eindeutig").format(n))
+			continue
+		s = frappe.db.get_value("Fertigungsarbeitsgang", {"parent": n, "parenttype": "Fertigungsbauteil", "ag_id": ag}, ["status", "gebucht"], as_dict=True) or frappe._dict()
+		if s.status == "Fertig":
+			ausgelassen.append(_("{0}: Arbeitsgang schon fertig").format(n))
+		elif n != start.fb and (s.status == "Läuft" or cint(s.gebucht)):
+			ausgelassen.append(_("{0}: Arbeitsgang läuft schon, dort bei Bedarf „Vom Bauteil holen“").format(n))
+		else:
+			ziele.append((n, z, ag))
+	if b_ag:
+		ergebnis = ablegen(b, b_ag, name, daten, bemerkung=bemerkung, angaben=angaben)
+		orte.append(_("Bauteil"))
+	for n, z, ag in ziele:
+		r = ablegen(z, ag, name, daten, bemerkung=bemerkung, angaben=angaben)
+		ergebnis = ergebnis or r
+		orte.append(n)
+	if not orte:
+		frappe.throw(_("„{0}“ wurde nicht abgelegt. {1}").format(name, "; ".join(ausgelassen)))
+	return {"ergebnis": ergebnis, "orte": orte, "ausgelassen": ausgelassen}
 
 
 # ----------------------------------------------------------------- Aufrufe aus anderen Modulen

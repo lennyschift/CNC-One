@@ -3,10 +3,24 @@
 
 export const endungVon = (name) => (String(name ?? '').includes('.') ? String(name).split('.').pop().toLowerCase() : '');
 
+// Rüstblätter (Bild oder PDF der Aufspannung) hängen wie Programme am Arbeitsgang, Art „Rüstblatt“ (logic/programm.py)
+export const RUESTBLATT_ENDUNGEN = ['png', 'jpg', 'jpeg', 'webp', 'pdf'];
+export const istRuestblatt = (p) => p?.art === 'Rüstblatt';
+export const istPdf = (p) => endungVon(p?.name) === 'pdf';
+export const ansehenUrl = (programm) => `/api/method/cnc_one.api.programm.ansehen?id=${encodeURIComponent(programm)}`;
+
+// Name für ein eingefügtes Bildschirmfoto (heißt sonst immer „image.png“ und würde das vorige ersetzen)
+export function eingefuegtName(vorhanden, endung = 'png') {
+  const da = new Set((vorhanden ?? []).map((n) => n.toLowerCase().replace(/\.[^.]+$/, '')));
+  let nr = 1;
+  while (da.has(nr === 1 ? 'rüstblatt' : `rüstblatt ${nr}`)) nr++;
+  return `Rüstblatt${nr === 1 ? '' : ` ${nr}`}.${endung}`;
+}
+
 // Vorab prüfen, damit eine falsche Datei gar nicht erst übertragen wird. Liefert einen Fehlertext oder ''.
 export function dateiFehler(datei, { endungen = [], maxMb = 20 } = {}) {
   const e = endungVon(datei.name);
-  if (!endungen.includes(e)) return `„${datei.name}“: Endung ${e ? `.${e}` : '(ohne)'} ist nicht erlaubt (erlaubt: ${endungen.map((x) => `.${x}`).join(', ')})`;
+  if (![...endungen, ...RUESTBLATT_ENDUNGEN].includes(e)) return `„${datei.name}“: Endung ${e ? `.${e}` : '(ohne)'} ist nicht erlaubt (erlaubt: ${endungen.map((x) => `.${x}`).join(', ')})`;
   if (!datei.size) return `„${datei.name}“ ist leer`;
   if (datei.size > maxMb * 1024 * 1024) return `„${datei.name}“ ist zu groß (höchstens ${maxMb} MB)`;
   return '';
@@ -39,7 +53,7 @@ export function wegfallText(ag) {
 
 // Anzahl für die Karte der Fertigungsübersicht: { anzahl, pruefen } oder null
 export function zahlAus(stand) {
-  const alle = [...Object.values(stand?.ags ?? {}).flatMap((a) => a.programme), ...(stand?.ohneArbeitsgang ?? [])];
+  const alle = [...Object.values(stand?.ags ?? {}).flatMap((a) => a.programme), ...(stand?.ohneArbeitsgang ?? [])].filter((p) => !istRuestblatt(p));
   return alle.length ? { anzahl: alle.length, pruefen: alle.filter((p) => p.pruefen).length } : null;
 }
 

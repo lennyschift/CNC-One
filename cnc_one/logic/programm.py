@@ -7,6 +7,8 @@ Datenmodell:
 - „CNC Programm Zuordnung“ sagt, wo eine Version gilt bzw. galt: am Arbeitsgang des Bauteils (je Revision) oder am
   Arbeitsgang eines Fertigungsbauteils. Zeilen werden beendet (`bis`), nie gelöscht. So bleibt nachvollziehbar, mit
   welchem Programm gefertigt wurde. Die Maschine für einen Magazinabgleich steht am Arbeitsgang.
+- Rüstblätter (Bild oder PDF der Aufspannung) laufen über dieselben beiden Doctypes, Art „Rüstblatt“: gleiche Versionen,
+  gleicher Bezug zur Revision, gleicher Abgleich zwischen Bauteil und Fertigung. Erkannt werden sie an der Endung.
 """
 
 import re
@@ -23,6 +25,44 @@ VERBOTEN = {
 }
 # Dateianfänge von Dokumenten und Bildern: eine umbenannte Zeichnung (zeichnung.txt) wird trotzdem erkannt
 DOKUMENT_ANFAENGE = (b"%PDF", b"\x89PNG", b"\xff\xd8\xff", b"GIF8", b"II*\x00", b"MM\x00*", b"PK\x03\x04", b"\xd0\xcf\x11\xe0", b"MZ", b"ISO-10303-21", b"RIFF", b"AC10")
+
+
+RUESTBLATT = "Rüstblatt"
+# Endung -> (Dateianfang, Inhaltstyp zum Anzeigen). Kein SVG und kein HTML: die könnten im Browser Skripte ausführen.
+RUESTBLATT_ENDUNGEN = {
+	"png": (b"\x89PNG", "image/png"), "jpg": (b"\xff\xd8\xff", "image/jpeg"), "jpeg": (b"\xff\xd8\xff", "image/jpeg"),
+	"webp": (b"RIFF", "image/webp"), "pdf": (b"%PDF", "application/pdf"),
+}
+
+
+def ist_ruestblatt(name):
+	return endung(name) in RUESTBLATT_ENDUNGEN
+
+
+def ruestblatt_pruefen(name, inhalt, max_mb):
+	"""Fehlertext oder ''."""
+	if not inhalt:
+		return f"„{name}“ ist leer."
+	if len(inhalt) > max_mb * 1024 * 1024:
+		return f"„{name}“ ist zu groß (höchstens {max_mb} MB)."
+	if not inhalt.startswith(RUESTBLATT_ENDUNGEN[endung(name)][0]):
+		return f"„{name}“ ist kein lesbares Bild oder PDF (der Inhalt passt nicht zur Endung)."
+	return ""
+
+
+def angaben_sauber(roh):
+	"""Angaben aus Fusion zum Rüstblatt: { setup, werkzeuge: [{ nr, text, durchmesser, auskragung }] }, nur kurze Texte."""
+	if not isinstance(roh, dict):
+		return None
+
+	def text(x, n=140):
+		return " ".join(str(x if x is not None else "").split())[:n]
+
+	liste = roh.get("werkzeuge")
+	werkzeuge = [{k: text(w.get(k)) for k in ("nr", "text", "durchmesser", "auskragung")} for w in (liste if isinstance(liste, list) else [])[:200] if isinstance(w, dict)]
+	werkzeuge = [w for w in werkzeuge if any(w.values())]
+	out = {"setup": text(roh.get("setup")), "werkzeuge": werkzeuge}
+	return out if out["setup"] or werkzeuge else None
 
 
 def endung(name):
@@ -159,5 +199,7 @@ def mail_pruefen(msg):
 		if teil.is_multipart() or not teil.get_filename():
 			continue
 		inhalt = teil.get_payload(decode=True)
-		if inhalt and frappe.db.exists("CNC Programm", {"sha256": hashlib.sha256(inhalt).hexdigest()}):
+		# Rüstblätter sind Bilder und PDFs, die auch woanders vorkommen dürfen: die sperren keine Mail
+		treffer = frappe.get_all("CNC Programm", filters={"sha256": hashlib.sha256(inhalt).hexdigest()}, pluck="dateiname") if inhalt else []
+		if any(not ist_ruestblatt(n) for n in treffer):
 			frappe.throw(_("„{0}“ ist ein CNC-Programm. Programme werden nicht per Mail verschickt.").format(teil.get_filename()), title=_("Mail nicht gesendet"))

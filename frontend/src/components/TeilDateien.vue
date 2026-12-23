@@ -1,7 +1,7 @@
 <script setup>
 // Zeichnung und 3D-Modell eines Workbench-Bauteils nebeneinander. Dateien lassen sich direkt auf die Fläche ziehen oder auswählen;
 // sie werden sofort hochgeladen. Aus dem ersten gelesenen Modell entsteht automatisch das Vorschaubild des Bauteils.
-import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch } from 'vue';
+import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, provide, watch } from 'vue';
 import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap, ShoppingCart, GitCompare, Tag, AlertTriangle } from '@lucide/vue';
 import SchwaerzenDialog from './SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
@@ -26,7 +26,14 @@ const ModelViewer = defineAsyncComponent(() => import('./ModelViewer.vue'));
 const DrawingViewer = defineAsyncComponent(() => import('./DrawingViewer.vue'));
 
 const props = defineProps({ teil: { type: Object, required: true } });
+
 const angebot = useAngebot();
+// ohne angelegtes Bauteil gibt es noch keinen Arbeitsplan, an den Fusion etwas zurückschicken könnte
+const fusionZiel = computed(() => {
+  const id = angebot.zuordnung[props.teil.id]?.bauteilId || props.teil.bauteilId;
+  return id ? { bauteil: id, revision: props.teil.revision || '' } : null;
+});
+provide('fusionZiel', fusionZiel);
 // Name des Kunden für den Erkennungs-Dialog (Regeln werden für ihn gespeichert)
 const kundenListe = ref([]);
 onMounted(async () => { try { kundenListe.value = await repo.kunden.liste(); } catch { /* ohne Namen */ } });
@@ -179,7 +186,7 @@ const titel = computed(() => [props.teil.teilenummer, props.teil.name].filter(Bo
 const inhaltZ = computed(() => ({ teilId: props.teil.id, titel: titel.value, url: zeichnung.value?.url ?? '', name: zeichnung.value?.name ?? '' }));
 const inhaltM = computed(() => ({
   teilId: props.teil.id, titel: titel.value, url: modell.value?.url ?? '', name: modell.value?.name ?? '',
-  dichte: dichte.value, dichteGeschaetzt: dichteGeschaetzt.value, aufmass: JSON.parse(JSON.stringify(aufmass.value ?? 0)), vorschauFehlt: !props.teil.vorschaubild && !nurAnsicht.value, nurAnsicht: nurAnsicht.value,
+  dichte: dichte.value, dichteGeschaetzt: dichteGeschaetzt.value, aufmass: JSON.parse(JSON.stringify(aufmass.value ?? 0)), vorschauFehlt: !props.teil.vorschaubild && !nurAnsicht.value, nurAnsicht: nurAnsicht.value, fusionZiel: fusionZiel.value,
 }));
 watch(inhaltZ, (v) => senden('zeichnung', v), { immediate: true });
 watch(inhaltM, (v) => senden('modell', v), { immediate: true });

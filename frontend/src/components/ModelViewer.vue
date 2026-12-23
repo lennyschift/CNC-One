@@ -3,12 +3,12 @@
 // Vollbild und „aktuelle Ansicht als Vorschaubild“. Werkzeuge: Kante oder Fläche anklicken (Länge, Radius, Durchmesser,
 // Bohrung oder Welle), Abstand messen mit Fangpunkten (Endpunkt, Kantenmitte, Kreismitte, Achse, Ebene), Rohteil als Quader
 // oder Rundmaterial mit Aufmaß und Gewicht, Schnitt entlang einer Achse und Röntgenansicht. Three.js wird nur bei Bedarf geladen.
-import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
+import { ref, shallowRef, computed, defineAsyncComponent, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { CSS2DRenderer, CSS2DObject } from 'three/addons/renderers/CSS2DRenderer.js';
 import { useEventListener, useResizeObserver } from '@vueuse/core';
-import { Maximize2, Minimize2, Scan, ImagePlus, Loader, AlertTriangle, Spline, Download, Ruler, Box, Scissors, ScanEye, MousePointerClick, X, Check, MonitorUp, RotateCw, RotateCcw, Crosshair, ArrowDownToLine, Disc, ChevronDown } from '@lucide/vue';
+import { Maximize2, Minimize2, Scan, ImagePlus, Loader, AlertTriangle, Spline, Download, Ruler, Box, Scissors, ScanEye, MousePointerClick, X, Check, MonitorUp, RotateCw, RotateCcw, Crosshair, ArrowDownToLine, Disc, ChevronDown, TableProperties } from '@lucide/vue';
 import { stepNetze } from '../lib/step.js';
 import { ANSICHTEN, modellGruppe, abmessungen, kameraAusrichten, lichter, flaecheHervorheben, rohteilLinien, richtungsPfeile, rohteilMasse } from '../lib/modell3d.js';
 import { pfeilFeld, pfeilWert, aufmassAendern, aufmassText } from '../lib/aufmass.js';
@@ -20,6 +20,8 @@ import FusionKnopf from './FusionKnopf.vue';
 import { drehprofil } from '../lib/drehkontur.js';
 import { fusionRohteil } from '../lib/fusion.js';
 
+const DrehkonturBlatt = defineAsyncComponent(() => import('./DrehkonturBlatt.vue'));
+
 const props = defineProps({
   url: { type: String, required: true },
   name: { type: String, default: '' },
@@ -27,6 +29,7 @@ const props = defineProps({
   dichteGeschaetzt: { type: Boolean, default: false }, // Richtwert, am Rohmaterial ist keine Dichte gepflegt
   aufmass: { type: [Number, Object], default: 0 }, // mm je Seite oder Aufmaß-Objekt (lib/aufmass.js)
   nurAnsehen: { type: Boolean, default: false }, // z. B. in der Fertigung: nichts ans Bauteil übernehmen
+  konturStart: { type: Boolean, default: false }, // gleich mit der Drehkontur öffnen (Seite „Drehkontur“)
   fensterKnopf: { type: Boolean, default: false }, // Knopf für das eigene Fenster (zweiter Bildschirm), meldet 'fenster'
 });
 const emit = defineEmits(['geladen', 'vorschau', 'gewicht', 'rohteil', 'vorschlag', 'update:aufmass', 'fenster']);
@@ -67,6 +70,8 @@ const schnitt = ref({ an: false, achse: 'X', anteil: 0.5, umgekehrt: false });
 const roentgen = ref(false);
 const konturAn = ref(false); // Drehkontur wie im CAM: Achse waagerecht, Halbschnitt, Kontur mit Eckpunkten
 const halbschnitt = ref(true);
+const konturProfil = shallowRef(null); // fertige Drehkontur (drehprofil) für das Maßblatt
+const blattOffen = ref(false);
 const profilInfo = shallowRef(null); // { rechnet } bzw. { laenge, dMax, hinterschnitt }
 const kennwerte = ref(null); // { volumen, flaeche }
 
@@ -217,6 +222,7 @@ async function laden() {
     zeigen('iso');
     darstellungAnwenden();
     emit('geladen', netze);
+    if (props.konturStart) { if (konturAchse.value) konturAn.value = true; else hinweis.value = 'Keine Drehachse erkannt: einen Durchmesser anklicken, dann „Als Drehachse verwenden“ und die Drehkontur einschalten.'; }
     // Kanten im Leerlauf vorbereiten, damit das erste Fangen nicht stockt
     (window.requestIdleCallback ?? setTimeout)(() => { if (modell && netzeAktuell === netze) cadKantenZeigen(); });
   } catch (e) {
@@ -774,12 +780,14 @@ function konturEntfernen() {
   konturLabel = null;
   konturEcken = [];
   konturElemente = [];
+  konturProfil.value = null;
+  blattOffen.value = false;
 }
 let konturLauf = 0;
 async function konturZeigen() {
   if (!modell || !konturAchse.value) return;
   const lauf = ++konturLauf;
-  const b = konturBasisAus(konturAchse.value);
+  let b = konturBasisAus(konturAchse.value);
   konturBasis = b;
   const { a, u, n } = b;
   modell.gruppe.quaternion.setFromRotationMatrix(new THREE.Matrix4().set(a[0], a[1], a[2], 0, u[0], u[1], u[2], 0, n[0], n[1], n[2], 0, 0, 0, 0, 1));
@@ -792,16 +800,20 @@ async function konturZeigen() {
   profilInfo.value = { rechnet: true };
   await new Promise((r) => setTimeout(r, 30));
   let p = null;
-  try { p = drehprofil(netzeAktuell, b.a, b.o); } catch { p = null; }
+  try { p = drehprofil(netzeAktuell, b.a, b.o, { flaechen: konturAchse.value.flaechen ?? null }); } catch { p = null; }
   if (lauf !== konturLauf || !konturAn.value || !modell) return;
   if (!p?.zuege.length) { profilInfo.value = { fehler: true }; return; }
+  // Achse auf die genaue aus dem CAD setzen, darauf bezieht sich die Kontur
+  b = konturBasisAus({ achse: p.achse, punkt: p.punkt });
+  konturBasis = b;
+  konturProfil.value = p;
   konturZeichnen(p, b);
   const pr = p.pruefung ?? {};
   profilInfo.value = {
     laenge: p.zMax - p.zMin, dMax: 2 * p.rMax, hinterschnitt: p.zuege.some((z) => z.verdeckt.some(Boolean)),
     genau: pr.genau ?? 0, angenaehert: pr.angenaehert ?? 0, abweichung: pr.abweichung ?? 0,
-    // Selbstprüfung: die exakten Elemente liegen auf dem Rand des Drehumrisses (Raster aus 36 Schnitten)
-    randOk: !pr.randGeprueft || pr.randOk >= pr.randGeprueft,
+    // Selbstprüfung: alles verkettet und kein Punkt des Modells außerhalb der Kontur
+    ok: !!pr.ok, cad: pr.cad ?? 0, ecken: pr.ecken ?? 0, eckenCad: pr.eckenCad ?? 0, aussen: pr.aussen ?? 0,
   };
   zeichnen();
 }
@@ -861,7 +873,7 @@ function konturZeichnen(p, { a, u, n, o }) {
 }
 // Text zu einem Abschnitt der Drehkontur: Radius, Durchmesser mit Länge, Planfläche oder Schräge mit Winkel zur Achse
 function elementText(e) {
-  if (e.genau === false) return 'angenähert (keine Drehfläche, z. B. Fräsung)';
+  if (e.genau === false) { const p = `⌀${zahl(2 * e.von[1], 3)}${Math.abs(e.von[1] - e.bis[1]) > 5e-4 ? ` → ⌀${zahl(2 * e.bis[1], 3)}` : ''}`; return `angenähert ${p} (keine Drehfläche, z. B. Fräsung)`; }
   if (e.art === 'Bogen') return `R ${zahl(e.radius, e.radius < 1 ? 3 : 2)}`;
   const dz = Math.abs(e.bis[0] - e.von[0]); const dr = Math.abs(e.bis[1] - e.von[1]);
   const d0 = 2 * e.von[1]; const d1 = 2 * e.bis[1];
@@ -1108,13 +1120,14 @@ const cm3 = (v) => `${zahl(v / 1000, 1)} cm³`;
           <template v-else-if="profilInfo">
             <span class="tnum text-mute">L {{ mm(profilInfo.laenge) }} · ⌀ max {{ mm(profilInfo.dMax) }}</span>
             <span class="inline-flex items-center gap-1" :class="profilInfo.hinterschnitt ? 'font-medium text-[#ef2b2b]' : 'text-mute'"><i class="inline-block h-0.5 w-4" :class="profilInfo.hinterschnitt ? 'bg-[#ef2b2b]' : 'bg-[#16c60c]'" /> {{ profilInfo.hinterschnitt ? 'Hinterschnitt (rot)' : 'kein Hinterschnitt' }}</span>
-            <span class="tnum" :class="profilInfo.randOk ? 'text-ok' : 'font-medium text-warn'" :title="`Jedes grüne Element ist genau aus einer Drehfläche des Modells berechnet (Linie oder Kreis durch ihre Punkte, größte Abweichung ${zahl(profilInfo.abweichung, 4)} mm); Ecken sind die Schnittpunkte der Elemente. Geprüft wird außerdem, ob alle Elemente auf dem Rand des Teils liegen.`">
-              {{ profilInfo.genau }} Elemente exakt (± {{ zahl(Math.max(profilInfo.abweichung, 0.0001), 4) }} mm){{ profilInfo.randOk ? '' : ' · bitte prüfen' }}
+            <span class="tnum" :class="profilInfo.ok ? 'text-ok' : 'font-medium text-warn'" :title="`${profilInfo.cad} von ${profilInfo.genau} Elementen haben genau die Maße aus der STEP-Datei, die übrigen sind aus dem Netz ausgeglichen (größte Abweichung ${zahl(profilInfo.abweichung, 4)} mm). ${profilInfo.eckenCad} von ${profilInfo.ecken} Ecken liegen auf Kreiskanten des CAD-Modells. Gegenprobe: ${profilInfo.aussen > 0.001 ? `ein Punkt des Modells liegt ${zahl(profilInfo.aussen, 3)} mm außerhalb` : 'kein Punkt des Modells liegt außerhalb der Kontur'}.`">
+              {{ profilInfo.genau }} Elemente {{ profilInfo.cad === profilInfo.genau ? 'exakt aus dem CAD' : `(± ${zahl(Math.max(profilInfo.abweichung, 0.0001), 4)} mm)` }}{{ profilInfo.ok ? '' : ' · bitte prüfen' }}
             </span>
             <span v-if="profilInfo.angenaehert" class="inline-flex items-center gap-1 font-medium text-[#d97706]" title="Hier liegt keine Drehfläche (z. B. eine Fräsung): die Kontur zeigt den Umriss beim Drehen aus dem Netz, nicht aus CAD-Geometrie"><i class="inline-block h-0.5 w-4 bg-[#f59e0b]" /> {{ profilInfo.angenaehert }} angenähert</span>
           </template>
           <label class="inline-flex cursor-pointer items-center gap-1 text-mute"><input v-model="halbschnitt" type="checkbox" class="accent-[var(--accent)]" /> Halbschnitt</label>
           <span class="text-[10px] text-mute">Punkt überfahren: Z ab rechtem Ende, X als ⌀ · Linie überfahren: Radius, Schräge, Länge</span>
+          <button v-if="konturProfil" class="btn btn-primary !py-1 text-xs" title="Alle Punkte mit X (Durchmesser) und Z, messen, drucken, DXF und Kontur für die Steuerung" @click="blattOffen = true"><TableProperties :size="13" /> Maße und Programm</button>
           <button class="text-mute hover:text-ink" title="Drehkontur schließen" @click="konturAn = false"><X :size="13" /></button>
         </div>
 
@@ -1249,6 +1262,7 @@ const cm3 = (v) => `${zahl(v / 1000, 1)} cm³`;
         </div>
       </div>
     </Teleport>
+    <DrehkonturBlatt v-if="blattOffen && konturProfil" :profil="konturProfil" :name="name" @schliessen="blattOffen = false" />
     <div v-if="vollbild" class="grid h-full place-items-center rounded-2xl border border-dashed border-line text-xs text-mute">Im Vollbild geöffnet</div>
   </div>
 </template>

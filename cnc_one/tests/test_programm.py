@@ -19,6 +19,7 @@ from cnc_one.tests.test_zeichnungsschutz import BUERO, FERTIGUNG, _benutzer
 HAUPT = "0 BEGIN PGM ZZ MM\r\n1 ; Spannung für Fläche A\r\n2 TOOL CALL 12 Z S8000\r\n3 END PGM ZZ MM\r\n".encode("cp1252")
 NEU = HAUPT.replace(b"S8000", b"S9000")
 UNTER = b"%\nO0002\nM99\n%\n"
+PNG = b"\x89PNG\r\n\x1a\nzz-bild"
 PLAN = [
 	{"id": "zz-b1", "name": "Fräsen", "typ": "intern", "ruestMin": 30, "stueckMin": 2},
 	{"id": "zz-b2", "name": "Fräsen", "typ": "intern", "ruestMin": 30, "stueckMin": 2},
@@ -348,3 +349,90 @@ class TestProgramm(IntegrationTestCase):
 		self.hoch("zz-b1")
 		p = frappe.get_doc("CNC Programm", self.am_bauteil("zz-b1")[0]["programm"])
 		self.assertEqual((p.sha256, p.groesse), (hashlib.sha256(HAUPT).hexdigest(), len(HAUPT)))
+
+	# ------------------------------------------------------------- Rüstblatt
+	def test_ruestblatt_neben_dem_programm(self):
+		self.hoch("zz-b1")
+		self.assertEqual(self.hoch("zz-b1", "Spannung.PNG", PNG)["ergebnis"], "neu")
+		p = self.am_bauteil("zz-b1")
+		self.assertEqual([(x["name"], x["art"]) for x in p], [("4711.h", "Hauptprogramm"), ("Spannung.PNG", "Rüstblatt")])
+		# Werkzeuge kommen nur aus dem Programm, und die Übersicht zählt nur Programme
+		self.assertTrue(programm.fuer(bauteil=self.bt)["ags"]["zz-b1"]["werkzeuge"]["vollstaendig"])
+		fb = self.start()
+		a1 = fb["arbeitsgaenge"][0]["id"]
+		self.assertEqual(len(programm.fuer(fb=fb["id"])["ags"][a1]["programme"]), 2)
+		self.assertEqual(programm.zahl_je_fb()[fb["id"]]["anzahl"], 1)
+		self.assertEqual(self.hoch("zz-b1", "Spannung.png", PNG + b"2")["version"], 2)
+		# ein Programm nach dem Rüstblatt bleibt Hauptprogramm, die Art lässt sich nicht vertauschen
+		self.hoch("zz-b2", "a.png", PNG)
+		self.hoch("zz-b2", "a.h")
+		self.assertEqual([x["art"] for x in self.am_bauteil("zz-b2")], ["Hauptprogramm", "Rüstblatt"])
+		blatt = self.am_bauteil("zz-b2")[1]["id"]
+		with self.assertRaises(frappe.ValidationError):
+			programm.art_setzen(blatt, "Hauptprogramm")
+		with self.assertRaises(frappe.ValidationError):
+			self.hoch("zz-b2", "b.h", NEU, ersetzt=blatt)
+
+	def test_ruestblatt_ansehen_nur_echte_bilder(self):
+		for name, daten in (("a.png", b"<html>"), ("a.svg", b"<svg/>"), ("a.html", b"<html>"), ("a.pdf", PNG)):
+			with self.assertRaises(frappe.ValidationError):
+				self.hoch("zz-b1", name, daten)
+		self.hoch("zz-b1", "a.png", PNG)
+		self.hoch("zz-b1")
+		nc, blatt = self.am_bauteil("zz-b1")
+		frappe.set_user(self.fertigung)
+		programm.ansehen(blatt["programm"])
+		r = frappe.local.response
+		self.assertEqual((r.filecontent, r.content_type, r.display_content_as), (PNG, "image/png", "inline"))
+		with self.assertRaises(frappe.ValidationError):
+			programm.ansehen(nc["programm"])
+
+	def test_ruestblatt_nie_die_originalzeichnung(self):
+		from cnc_one.tests.test_schwaerzen import text_pdf
+
+		pdf = text_pdf()
+		orig = frappe.get_doc({"doctype": "File", "file_name": "zz-rb.pdf", "is_private": 1, "content": pdf, "attached_to_doctype": "Bauteil", "attached_to_name": self.bt}).insert()
+		frappe.db.set_value("Bauteil", self.bt, "zeichnung", orig.file_url)
+		with self.assertRaises(frappe.ValidationError) as f:
+			self.hoch("zz-b1", "spannung.pdf", pdf)
+		self.assertIn("Originaldatei", str(f.exception))
+		self.assertEqual(self.hoch("zz-b1", "eigenes.pdf", b"%PDF-1.7 zz eigenes")["ergebnis"], "neu")
+
+	def test_ruestblatt_sperrt_keine_mail(self):
+		self.hoch("zz-b1", "a.png", PNG)
+		msg = EmailMessage()
+		msg.set_content("ZZ")
+		msg.add_attachment(PNG, maintype="image", subtype="png", filename="foto.png")
+		regel.mail_pruefen(msg)
+
+	# ------------------------------------------------------------- aus Fusion verteilen
+	def test_verteilen_bauteil_und_offene_fertigung(self):
+		fb = self.start()
+		a1 = fb["arbeitsgaenge"][0]["id"]
+		r = programm.verteilen("zz-b1", "4711.h", HAUPT, bauteil=self.bt, revision="")
+		self.assertEqual(r["orte"], ["Bauteil", fb["id"]])
+		s = programm.fuer(fb=fb["id"])["ags"][a1]
+		self.assertEqual((len(s["programme"]), s["abweichend"]), (1, False))
+		# läuft der Arbeitsgang, bleibt dort alles stehen, außer Fusion ist genau mit dieser Fertigung verknüpft
+		zeile = frappe.db.get_value("Fertigungsarbeitsgang", {"parent": fb["id"], "ag_id": a1})
+		frappe.db.set_value("Fertigungsarbeitsgang", zeile, "status", "Läuft")
+		r = programm.verteilen("zz-b1", "4711.h", NEU, bauteil=self.bt, revision="")
+		self.assertEqual((r["orte"], len(r["ausgelassen"])), (["Bauteil"], 1))
+		self.assertEqual(programm.fuer(fb=fb["id"])["ags"][a1]["programme"][0]["version"], 1)
+		r = programm.verteilen(a1, "4711.h", NEU, fb=fb["id"], revision="")
+		self.assertEqual(r["orte"], ["Bauteil", fb["id"]])
+		self.assertEqual(programm.fuer(fb=fb["id"])["ags"][a1]["programme"][0]["version"], 2)
+		# fertig ist fertig: nur noch das Bauteil
+		frappe.db.set_value("Fertigungsarbeitsgang", zeile, "status", "Fertig")
+		r = programm.verteilen(a1, "4711.h", NEU + b";3\r\n", fb=fb["id"], revision="")
+		self.assertEqual(r["orte"], ["Bauteil"])
+		self.assertEqual(programm.fuer(fb=fb["id"])["ags"][a1]["programme"][0]["version"], 2)
+
+	def test_verteilen_andere_revision_und_neue_ids(self):
+		with self.assertRaises(frappe.ValidationError):
+			programm.verteilen("zz-b1", "4711.h", HAUPT, bauteil=self.bt, revision="A")
+		# Id aus einem früheren Stand des Plans: nur über einen eindeutigen Namen, „Fräsen“ gibt es zweimal
+		self.assertEqual(programm.verteilen("alt", "e.h", HAUPT, bauteil=self.bt, revision="", ag_name="entgraten")["orte"], ["Bauteil"])
+		self.assertEqual(self.am_bauteil("zz-b3")[0]["name"], "e.h")
+		with self.assertRaises(frappe.ValidationError):
+			programm.verteilen("alt", "f.h", HAUPT, bauteil=self.bt, revision="", ag_name="Fräsen")

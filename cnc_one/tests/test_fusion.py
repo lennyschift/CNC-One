@@ -140,3 +140,40 @@ class TestFusion(IntegrationTestCase):
 		b = fusion.aktualisierungsbefehl("http://192.0.2.1")
 		self.assertIn("http://192.0.2.1/assets/cnc_one/fusion/CNCOne/$f", b)
 		self.assertNotIn("config.json", b)
+
+	def test_verknuepfung_ziele_und_senden(self):
+		from io import BytesIO
+
+		from werkzeug.datastructures import FileStorage
+
+		from cnc_one.api import bauteil
+
+		frappe.set_user("Administrator")
+		kunde = frappe.get_doc({"doctype": "Kunde", "kundenname": "ZZ Fusionkunde"}).insert().name
+		bt = bauteil.plan_setzen(kunde, "ZZ-FUS_77", [{"id": "zz-f1", "name": "Fräsen", "typ": "intern"}, {"id": "zz-f2", "name": "Eloxieren", "typ": "fremd"}], "ZZ Platte").name
+		frappe.set_user(BENUTZER)
+		key = self._befehl_schluessel(fusion.einrichten("PC")["befehl"])
+		fusion.oeffnen(self.datei.file_url, "ZZ", bauteil=bt, revision="")
+		fusion.oeffnen(self.datei.file_url, "ZZ", bauteil="BT-gibt-es-nicht")
+		with self.addin(key):
+			a, ohne = fusion.abholen()
+			self.assertIsNone(ohne["ziel"])
+			self.assertEqual((a["ziel"]["bauteil"], a["ziel"]["fb"], a["ziel"]["teilenummer"]), (bt, "", "ZZ-FUS_77"))
+			z = fusion.ziele(bauteil=bt)[0]
+			self.assertEqual([(x["nr"], x["name"]) for x in z["ags"]], [(1, "Fräsen")])  # nur eigene Arbeitsgänge
+			self.assertEqual([x["bauteil"] for x in fusion.ziele("FUS_77")], [bt])
+			self.assertEqual(fusion.ziele("FUS%77"), [])  # Platzhalter gelten als Zeichen
+			self.assertEqual(fusion.ziele("ZZ"), [])
+			datei = FileStorage(BytesIO(b"\x89PNG\r\n\x1a\nzz"), filename="Rüstblatt Setup1.png")
+			angaben = json.dumps({"setup": "Setup1", "werkzeuge": [{"nr": 12, "text": "Schaftfräser", "durchmesser": "10 mm", "auskragung": "35 mm", "x": 1}, "quatsch"]})
+			with patch.object(frappe.local, "request", frappe._dict(files={"file": datei}), create=True):
+				r = fusion.senden("zz-f1", bauteil=bt, angaben=angaben)
+			self.assertEqual(r["orte"], ["Bauteil"])
+		e = fusion.programm.fuer(bauteil=bt)["ags"]["zz-f1"]["programme"][0]
+		self.assertEqual((e["name"], e["bemerkung"]), ("Rüstblatt Setup1.png", "aus Fusion"))
+		self.assertEqual(e["angaben"], {"setup": "Setup1", "werkzeuge": [{"nr": "12", "text": "Schaftfräser", "durchmesser": "10 mm", "auskragung": "35 mm"}]})
+		for aufruf in (lambda: fusion.ziele("FUS_77"), lambda: fusion.senden("zz-f1", bauteil=bt), fusion.fassung):
+			with self.addin("cnc1_falsch"), self.assertRaises(frappe.AuthenticationError):
+				aufruf()
+		with self.addin(key):
+			self.assertEqual({len(x) for x in fusion.fassung().values()}, {64})

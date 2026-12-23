@@ -2,8 +2,8 @@
 // Alle Versionen der CNC-Programme eines Arbeitsgangs: wer, wann, für welche Revision und wo von wann bis wann im Einsatz
 // (am Bauteil und in jeder Fertigung). Frühere Versionen lassen sich herunterladen und wieder verwenden.
 import { ref, computed, onMounted } from 'vue';
-import { FileCode, Download, RotateCcw, X } from '@lucide/vue';
-import { downloadUrl, groesseText, ortText, verlaufGruppen, zeitText } from '../lib/programme.js';
+import { FileCode, Eye, Download, RotateCcw, X } from '@lucide/vue';
+import { ansehenUrl, downloadUrl, endungVon, groesseText, ortText, RUESTBLATT_ENDUNGEN, verlaufGruppen, zeitText } from '../lib/programme.js';
 import { useUi } from '../stores/ui.js';
 
 const props = defineProps({ ag: { type: Object, required: true }, programme: { type: Object, required: true }, darf: { type: Boolean, default: true } });
@@ -23,7 +23,7 @@ async function wieder(v) { if (await props.programme.versionVerwenden(props.ag.i
     <div class="fixed inset-0 z-[60] grid place-items-center bg-black/45 p-4 backdrop-blur-[2px]" role="dialog" aria-label="Verlauf der CNC-Programme" @mousedown.self="emit('schliessen')" @keydown.esc.stop="emit('schliessen')">
       <div class="card flex max-h-[90vh] w-[min(820px,96vw)] flex-col overflow-hidden shadow-2xl">
         <header class="flex items-center justify-between border-b border-line px-6 py-4">
-          <div><h2 class="text-base font-semibold">Verlauf der CNC-Programme</h2><p class="text-xs text-mute">{{ ag.name || 'Arbeitsgang' }}<template v-if="programme.stand?.fb"> · {{ programme.stand.fb }}</template></p></div>
+          <div><h2 class="text-base font-semibold">Verlauf der CNC-Programme und Rüstblätter</h2><p class="text-xs text-mute">{{ ag.name || 'Arbeitsgang' }}<template v-if="programme.stand?.fb"> · {{ programme.stand.fb }}</template></p></div>
           <button type="button" class="grid h-8 w-8 place-items-center rounded-lg text-mute hover:bg-surface2" aria-label="Schließen" @click="emit('schliessen')"><X :size="18" /></button>
         </header>
         <div class="min-h-0 flex-1 space-y-5 overflow-auto px-6 py-5">
@@ -46,6 +46,7 @@ async function wieder(v) { if (await props.programme.versionVerwenden(props.ag.i
                   </ul>
                 </div>
                 <span class="flex shrink-0 items-center gap-1.5">
+                  <a v-if="RUESTBLATT_ENDUNGEN.includes(endungVon(v.name))" :href="ansehenUrl(v.programm)" target="_blank" class="btn !py-1 !text-xs"><Eye :size="13" /> Ansehen</a>
                   <a :href="downloadUrl(v.programm)" class="btn !py-1 !text-xs"><Download :size="13" /> Herunterladen</a>
                   <button v-if="darf && !v.aktiv" type="button" class="btn !py-1 !text-xs" :disabled="!!programme.beschaeftigt" title="Diese Version gilt hier ab jetzt wieder" @click="wieder(v)"><RotateCcw :size="13" /> Wieder verwenden</button>
                 </span>

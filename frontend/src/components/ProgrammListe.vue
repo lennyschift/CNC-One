@@ -2,11 +2,13 @@
 // CNC-Programme eines Arbeitsgangs: anhängen (Klick oder Hineinziehen), herunterladen, neue Version, entfernen, Verlauf.
 // In der Fertigung dazu der Vergleich mit dem Bauteil. `programme` kommt aus lib/programmeLaden.js.
 import { ref, computed, onMounted } from 'vue';
-import { FileCode, Upload, Download, RefreshCw, Trash2, History, Loader, AlertTriangle, Check, Save, DownloadCloud } from '@lucide/vue';
+import { useEventListener } from '@vueuse/core';
+import { FileCode, Upload, Download, RefreshCw, Trash2, History, Loader, AlertTriangle, Check, Save, DownloadCloud, ImagePlus } from '@lucide/vue';
 import ProgrammVerlauf from './ProgrammVerlauf.vue';
 import ProgrammWerkzeuge from './ProgrammWerkzeuge.vue';
+import Ruestblaetter from './Ruestblaetter.vue';
 import { repo } from '../data/repo.js';
-import { bauteilText, downloadUrl, endungenFilter, groesseText, revText, steuerungWarnungen, wegfallText, zeitText } from '../lib/programme.js';
+import { bauteilText, downloadUrl, eingefuegtName, endungenFilter, groesseText, istRuestblatt, RUESTBLATT_ENDUNGEN, revText, steuerungWarnungen, wegfallText, zeitText } from '../lib/programme.js';
 
 const props = defineProps({
   ag: { type: Object, required: true },
@@ -15,7 +17,9 @@ const props = defineProps({
 });
 
 const stand = computed(() => props.programme.ag(props.ag.id));
-const liste = computed(() => stand.value?.programme ?? []);
+const alle = computed(() => stand.value?.programme ?? []);
+const liste = computed(() => alle.value.filter((p) => !istRuestblatt(p)));
+const blaetter = computed(() => alle.value.filter(istRuestblatt));
 const laeuft = computed(() => props.programme.beschaeftigt === props.ag.id);
 const gesperrt = computed(() => !!props.programme.beschaeftigt);
 const inFertigung = computed(() => !!props.programme.stand?.fb);
@@ -27,7 +31,8 @@ const warnungen = computed(() => steuerungWarnungen(liste.value, props.ag.maschi
 
 const eingabe = ref(null);
 const ersetzt = ref('');
-function waehlen(p = null) {
+function waehlen(p = null, blatt = false) {
+  eingabe.value.accept = endungenFilter(blatt ? RUESTBLATT_ENDUNGEN : props.programme.stand.endungen);
   ersetzt.value = p?.id ?? '';
   eingabe.value.value = '';
   eingabe.value.multiple = !p;
@@ -52,30 +57,44 @@ function ablegen(e) {
 }
 function verlassen(e) { if (!e.currentTarget.contains(e.relatedTarget)) ueber.value = false; }
 
+// Bildschirmfoto mit Strg+V einfügen, solange die Maus auf diesem Arbeitsgang steht (nicht beim Tippen in ein Feld)
+const maus = ref(false);
+useEventListener(window, 'paste', (e) => {
+  if (!maus.value || !props.darf || gesperrt.value || !stand.value || e.target.closest?.('input, textarea, [contenteditable="true"]')) return;
+  const bild = Array.from(e.clipboardData?.files ?? []).find((f) => /^image\/(png|jpeg|webp)$/.test(f.type));
+  if (!bild) return;
+  e.preventDefault();
+  const name = eingefuegtName(blaetter.value.map((b) => b.name), bild.type === 'image/jpeg' ? 'jpg' : bild.type.slice(6));
+  props.programme.hochladen(props.ag.id, [new File([bild], name, { type: bild.type })]);
+});
+
 function ansBauteil() {
   const weg = wegfallText(stand.value);
   if (!weg || window.confirm(`Programme dieses Arbeitsgangs am Bauteil speichern?\n\n${weg}`)) props.programme.ansBauteil(props.ag.id);
 }
 function vomBauteil() {
-  const weg = liste.value.filter((p) => p.amBauteil !== 'gleich').map((p) => `„${p.name}“ Version ${p.version}`);
+  const weg = alle.value.filter((p) => p.amBauteil !== 'gleich').map((p) => `„${p.name}“ Version ${p.version}`);
   if (!weg.length || window.confirm(`Programme vom Bauteil holen?\n\nHier werden ersetzt: ${weg.join(', ')} (bleibt im Verlauf).`)) props.programme.vomBauteil(props.ag.id);
 }
-const gibtEsAmBauteil = computed(() => !!stand.value?.nurAmBauteil?.length || liste.value.some((p) => p.amBauteil === 'anders'));
+const gibtEsAmBauteil = computed(() => !!stand.value?.nurAmBauteil?.length || alle.value.some((p) => p.amBauteil === 'anders'));
 </script>
 
 <template>
-  <div v-if="programme.stand" class="rounded-xl border bg-surface p-3 transition" :class="ueber ? 'border-accent bg-accent-soft' : 'border-line'" @dragover="ziehen" @dragleave="verlassen" @drop="ablegen">
-    <input ref="eingabe" type="file" class="hidden" :accept="endungenFilter(programme.stand.endungen)" @change="gewaehlt" />
+  <div v-if="programme.stand" class="rounded-xl border bg-surface p-3 transition" :class="ueber ? 'border-accent bg-accent-soft' : 'border-line'" @mouseenter="maus = true" @mouseleave="maus = false" @dragover="ziehen" @dragleave="verlassen" @drop="ablegen">
+    <input ref="eingabe" type="file" class="hidden" @change="gewaehlt" />
     <div class="flex flex-wrap items-center gap-2">
-      <span class="inline-flex items-center gap-1.5 text-xs font-semibold"><FileCode :size="14" class="text-accent" /> CNC-Programme</span>
-      <span v-if="!stand" class="text-xs text-mute">Neuer Arbeitsgang: erst speichern, dann lassen sich Programme anhängen.</span>
-      <span v-else-if="!liste.length" class="text-xs text-mute">{{ darf ? 'noch keins, Dateien hierher ziehen' : 'keins' }}</span>
+      <span class="inline-flex items-center gap-1.5 text-xs font-semibold"><FileCode :size="14" class="text-accent" /> CNC-Programme und Rüstblatt</span>
+      <span v-if="!stand" class="text-xs text-mute">Neuer Arbeitsgang: erst speichern, dann lassen sich Programme und Rüstblätter anhängen.</span>
+      <span v-else-if="!alle.length" class="text-xs text-mute">{{ darf ? 'noch nichts, Dateien hierher ziehen' : 'keins' }}</span>
       <Loader v-if="laeuft" :size="14" class="animate-spin text-mute" />
       <span v-if="stand" class="ml-auto flex flex-wrap items-center gap-1.5">
         <button v-if="stand.verlauf" type="button" class="btn !py-1 !text-xs" title="Alle Versionen: wer, wann, wo im Einsatz" @click="verlaufOffen = true"><History :size="13" /> Verlauf</button>
         <button v-if="darf" type="button" class="btn !py-1 !text-xs" :disabled="gesperrt" :title="`Erlaubt: ${endungenFilter(programme.stand.endungen)} bis ${programme.stand.maxMb} MB. Gleicher Dateiname = neue Version.`" @click="waehlen()"><Upload :size="13" /> Programm anhängen</button>
+        <button v-if="darf" type="button" class="btn !py-1 !text-xs" :disabled="gesperrt" title="Bild oder PDF der Aufspannung. Auch per Strg+V: Bildschirmfoto machen, Maus hierher, einfügen." @click="waehlen(null, true)"><ImagePlus :size="13" /> Rüstblatt einfügen</button>
       </span>
     </div>
+
+    <Ruestblaetter v-if="blaetter.length" class="mt-2.5" :ag="ag" :blaetter="blaetter" :programme="programme" :darf="darf" @ersetzen="(p) => waehlen(p, true)" />
 
     <ul v-if="liste.length" class="mt-2 divide-y divide-line">
       <li v-for="p in liste" :key="p.id" class="flex flex-wrap items-start gap-x-3 gap-y-1.5 py-2">
@@ -112,7 +131,7 @@ const gibtEsAmBauteil = computed(() => !!stand.value?.nurAmBauteil?.length || li
         <template v-else>Weicht vom Bauteil ab.<template v-if="stand.nurAmBauteil?.length"> Nur am Bauteil: {{ stand.nurAmBauteil.map((p) => `${p.name} (Version ${p.version})`).join(', ') }}.</template></template>
       </span>
       <button v-if="gibtEsAmBauteil" type="button" class="btn !py-1 !text-xs" :disabled="gesperrt" title="Den Stand des Bauteils für diesen Arbeitsgang hierher holen" @click="vomBauteil"><DownloadCloud :size="13" /> Vom Bauteil holen</button>
-      <button v-if="stand.hatPlanAg && liste.length" type="button" class="btn !py-1 !text-xs" :disabled="gesperrt" title="Diese Programme gelten dann auch für künftige Aufträge" @click="ansBauteil"><Save :size="13" /> Programme am Bauteil speichern</button>
+      <button v-if="stand.hatPlanAg && alle.length" type="button" class="btn !py-1 !text-xs" :disabled="gesperrt" title="Programme und Rüstblätter gelten dann auch für künftige Aufträge" @click="ansBauteil"><Save :size="13" /> Am Bauteil speichern</button>
     </div>
 
     <ProgrammVerlauf v-if="verlaufOffen" :ag="ag" :programme="programme" :darf="darf" @schliessen="verlaufOffen = false" />

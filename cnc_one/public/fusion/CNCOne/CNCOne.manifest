@@ -4,9 +4,9 @@
 	"id": "cfd70597-85a1-4c95-9d66-c91b57575aa1",
 	"author": "CNC One",
 	"description": {
-		"": "Öffnet STEP-Modelle aus CNC One (Knopf „In Fusion öffnen“ im 3D-Viewer) direkt in Fusion."
+		"": "Öffnet STEP-Modelle aus CNC One (Knopf „In Fusion öffnen“ im 3D-Viewer) direkt in Fusion und schickt CNC-Programme und Rüstblätter an den Arbeitsgang zurück."
 	},
-	"version": "1.0.0",
+	"version": "2.0.0",
 	"runOnStartup": true,
 	"supportedOS": "windows|mac",
 	"editEnabled": true

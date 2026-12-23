@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { dateiFehler, endungVon, endungenFilter, groesseText, bauteilText, wegfallText, zahlAus, ergebnisText, verlaufGruppen, ortText, downloadUrl, werkzeugTitel, werkzeugKopf, steuerungWarnungen } from './programme.js';
+import { dateiFehler, endungVon, endungenFilter, groesseText, bauteilText, wegfallText, zahlAus, ergebnisText, verlaufGruppen, ortText, downloadUrl, werkzeugTitel, werkzeugKopf, steuerungWarnungen, eingefuegtName, istRuestblatt } from './programme.js';
 
 const regeln = { endungen: ['h', 'nc'], maxMb: 1 };
 
@@ -9,12 +9,27 @@ describe('Datei vorab prüfen', () => {
     expect(dateiFehler({ name: '4711.H', size: 10 }, regeln)).toBe('');
   });
   it('weist falsche Endung, leere und zu große Dateien ab', () => {
-    expect(dateiFehler({ name: 'zeichnung.pdf', size: 10 }, regeln)).toContain('.pdf ist nicht erlaubt');
+    expect(dateiFehler({ name: 'teil.step', size: 10 }, regeln)).toContain('.step ist nicht erlaubt');
     expect(dateiFehler({ name: 'O0001', size: 10 }, regeln)).toContain('(ohne)');
     expect(dateiFehler({ name: 'a.h', size: 0 }, regeln)).toContain('leer');
     expect(dateiFehler({ name: 'a.h', size: 1024 * 1024 + 1 }, regeln)).toContain('höchstens 1 MB');
   });
   it('baut den Filter für die Dateiauswahl', () => expect(endungenFilter(['h', 'nc'])).toBe('.h,.nc'));
+});
+
+describe('Rüstblätter', () => {
+  it('Bilder und PDF gehen immer, unabhängig von den Programm-Endungen', () => {
+    for (const name of ['a.PNG', 'a.jpg', 'a.webp', 'a.pdf']) expect(dateiFehler({ name, size: 10 }, regeln)).toBe('');
+    expect(dateiFehler({ name: 'a.svg', size: 10 }, regeln)).toContain('nicht erlaubt');
+  });
+  it('eingefügte Bilder ersetzen einander nicht', () => {
+    expect(eingefuegtName([])).toBe('Rüstblatt.png');
+    expect(eingefuegtName(['Rüstblatt.PNG', 'rüstblatt 2.jpg'])).toBe('Rüstblatt 3.png');
+  });
+  it('zählen auf der Karte nicht als Programm', () => {
+    expect(zahlAus({ ags: { a: { programme: [{ art: 'Rüstblatt', pruefen: true }] } } })).toBeNull();
+    expect(istRuestblatt({ art: 'Hauptprogramm' })).toBe(false);
+  });
 });
 
 describe('Texte', () => {

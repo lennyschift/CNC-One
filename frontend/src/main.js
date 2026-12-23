@@ -42,6 +42,7 @@ import TerminabfrageView from './views/TerminabfrageView.vue';
 import PosteingangView from './views/PosteingangView.vue';
 import MailEinstellungenView from './views/MailEinstellungenView.vue';
 import DokumenteView from './views/DokumenteView.vue';
+import DrehkonturView from './views/DrehkonturView.vue';
 import ArchivView from './views/ArchivView.vue';
 import CheckVorlageView from './views/CheckVorlageView.vue';
 import AbsagegruendeView from './views/AbsagegruendeView.vue';
@@ -80,6 +81,7 @@ const router = createRouter({
     { path: '/eingangsrechnungen/:id', component: EingangsrechnungDetailView, meta: { titel: 'Eingangsrechnung', bereich: 'rechnungen', unterbereich: 'eingang' } },
     { path: '/mahnwesen', component: MahnwesenView, meta: { titel: 'Mahnwesen', bereich: 'rechnungen', unterbereich: 'mahnwesen' } },
     { path: '/mahnungen/:id', component: MahnungDetailView, meta: { titel: 'Mahnung', bereich: 'rechnungen', unterbereich: 'mahnwesen' } },
+    { path: '/drehkontur', component: DrehkonturView, meta: { titel: 'Drehkontur', bereich: 'drehkontur' } },
     { path: '/dokumente/:id?', component: DokumenteView, meta: { titel: 'Dokumente', bereich: 'dokumente' } },
     { path: '/stammdaten/archiv', component: ArchivView, meta: { titel: 'Stammdaten: Archiv', bereich: 'stammdaten' } },
     { path: '/stammdaten/checkliste', component: CheckVorlageView, meta: { titel: 'Stammdaten: Checkliste Fertigung', bereich: 'stammdaten' } },

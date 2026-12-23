@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { drehkontur, eckpunkt, bogenPunkte } from './drehkontur.js';
-import { flaecheGenau } from './messen.js';
+import { drehkontur, drehprofil, ecke, bogenPunkte } from './drehkontur.js';
+import { stepGeometrie } from './stepGeometrie.js';
+import { flaecheGenau, drehachsen } from './messen.js';
 
 // Netz aus einem Gitter (Punkt und Normale je Parameterpaar), eine CAD-Fläche
 function gitter(nu, nv, f) {
@@ -157,7 +158,7 @@ describe('drehprofil (Drehkontur wie im CAM)', () => {
   it('Umriss mit Ecken und Hinterschnitt unter dem Absatz', async () => {
     const { drehprofil } = await import('./drehkontur.js');
     const p = drehprofil([welle], [0, 0, 1], [0, 0, 0], { winkelSchritte: 8, aufloesung: 600 });
-    const tol = 2.5 * p.zelle;
+    const tol = 1e-3;
     for (const [z, r] of [[0, 10], [18, 10], [18, 9], [22, 9], [22, 12], [20, 12], [20, 15], [30, 15]]) expect(hat(p, z, r), `${z}/${r}`).toBe(true);
     expect(p.zuege.length).toBe(1);
     // geschlossen, über die Achse (X0) von Stirnseite zu Stirnseite
@@ -208,20 +209,23 @@ describe('drehprofil (Drehkontur wie im CAM)', () => {
 });
 
 describe('Ecken der exakten Kontur', () => {
-  it('Radius tangential an Linie: Ecke ist der Berührpunkt', () => {
+  it('Radius läuft tangential in die Linie: die Stelle aus dem Netz bleibt', () => {
     const linie = { art: 'linie', zc: 0, rc: 7, dz: 1, dr: 0 };
     const kreis = { art: 'kreis', zc: 2.6, rc: 6.8, radius: 0.19999 }; // knapp ohne Schnittpunkt
-    const e = eckpunkt(linie, kreis, [2.7, 6.99], 0.3);
-    expect(e[0]).toBeCloseTo(2.6, 6);
-    expect(e[1]).toBeCloseTo(7, 6);
+    const e = ecke({ el: linie, bis: [2.60001, 7] }, { el: kreis });
+    expect(e.p[0]).toBeCloseTo(2.6, 4);
+    expect(e.p[1]).toBeCloseTo(7, 6);
   });
 
-  it('zwei Linien: Schnittpunkt (Fase auf Planfläche)', () => {
+  it('zwei Linien: Schnittpunkt; liegt dort eine Kreiskante des CAD, genau diese', () => {
     const plan = { art: 'linie', zc: 5, rc: 3, dz: 0, dr: 1 };
     const fase = { art: 'linie', zc: 4.5, rc: 10, dz: Math.SQRT1_2, dr: -Math.SQRT1_2 };
-    const e = eckpunkt(plan, fase, [5.01, 9.48], 0.1);
-    expect(e[0]).toBeCloseTo(5, 9);
-    expect(e[1]).toBeCloseTo(9.5, 9);
+    const e = ecke({ el: plan, bis: [5.0004, 9.4997] }, { el: fase });
+    expect(e.p[0]).toBeCloseTo(5, 9);
+    expect(e.p[1]).toBeCloseTo(9.5, 9);
+    expect(ecke({ el: plan, bis: [5.0004, 9.4997] }, { el: fase }, [[5, 9.5]])).toEqual({ p: [5, 9.5], cad: true });
+    // nie weiter als 0,005 mm von der Stelle aus dem Netz weg
+    expect(ecke({ el: plan, bis: [5, 9.4] }, { el: fase }).p).toEqual([5, 9.4]);
   });
 
   it('Bogen läuft in die Richtung, in der die Netzpunkte liegen', () => {
@@ -231,5 +235,101 @@ describe('Ecken der exakten Kontur', () => {
     expect(kurz.length).toBeLessThan(lang.length);
     expect(lang.some(([z, r]) => z < -0.9)).toBe(true);
     for (const [z, r] of lang) expect(Math.hypot(z, r)).toBeCloseTo(1, 9);
+  });
+});
+
+// Teil wie eine echte Beanstandung: Bund, Hohlkehlen, Kegelende, Bohrung mit Radius im Grund
+const kehle = (zc, rc, R, a0, a1, id) => [1, 2, 3, 4].map((i) => { const w = ((a0 + ((a1 - a0) * i) / 5) * Math.PI) / 180; return [zc + R * Math.cos(w), rc + R * Math.sin(w), id]; });
+const BUND = [
+  [0, 15], [0, 17], [1, 18], [12, 18, 'r1'], ...kehle(12, 19, 1, -90, 0, 'r1'), [13, 19], [13, 21], [28, 21], [28, 19, 'r2'], ...kehle(29, 19, 1, 180, 270, 'r2'),
+  [29, 18], [34.8, 18], [35.8, 17], [35.8, 11.6, 'r3'], ...kehle(36.4, 11.6, 0.6, 180, 270, 'r3'), [36.4, 11], [39, 11], [41, 13], [50, 13], [52, 11], [57, 11], [62, 7.5], [62, 7],
+  [34.5, 7, 'r4'], ...kehle(34.5, 11, 4, 270, 180, 'r4'), [30.5, 11], [30.5, 13], [30, 13], [30, 14], [1, 14],
+];
+const ECKEN = BUND.filter(([, , id], i) => !id || BUND[i - 1][2] !== id);
+// gleiches Teil gedreht und verschoben; Normalen gestört wie aus dem STEP-Leser
+function imRaum(n, stoerung) {
+  const [ca, sa, cb, sb] = [Math.cos(0.7), Math.sin(0.7), Math.cos(1.1), Math.sin(1.1)];
+  const R = [[ca, -sa * cb, sa * sb], [sa, ca * cb, -ca * sb], [0, sb, cb]];
+  let z = 5; const zufall = () => { z = (z * 16807) % 2147483647; return stoerung * (z / 2147483647 - 0.5); };
+  const um = (q, o) => R.map((m, k) => m[0] * q[0] + m[1] * q[1] + m[2] * q[2] + o[k]);
+  for (let i = 0; i < n.position.length; i += 3) {
+    n.position.set(um(n.position.slice(i, i + 3), [120, -340, 77]), i);
+    n.normal.set(um(n.normal.slice(i, i + 3), [0, 0, 0]).map((x) => x + zufall()), i);
+  }
+  return { n, achse: [R[0][2], R[1][2], R[2][2]] };
+}
+
+describe('drehprofil ist verlässlich', () => {
+  const pruefen = (p, umgekehrt) => {
+    for (const [z, r] of ECKEN) {
+      const d = Math.min(...p.ecken.map(([a, b]) => Math.hypot((umgekehrt ? p.zMax - a : a - p.zMin) - z, b - r)));
+      expect(d, `Ecke ${z}/${r}`).toBeLessThan(2e-3);
+    }
+    expect(p.ecken.length).toBe(ECKEN.length);
+    expect(p.elemente.every((e) => e.genau)).toBe(true);
+    expect(p.elemente.filter((e) => e.art === 'Bogen').map((e) => Math.round(e.radius * 1000) / 1000).sort()).toEqual([0.6, 1, 1, 4]);
+    expect(p.pruefung.ok).toBe(true);
+  };
+
+  it('alle Ecken, auch kleine Absätze', () => {
+    pruefen(drehprofil([drehteil(BUND, 48)], [0, 0, 1], [0, 0, 0]));
+  });
+
+  it('schräg im Raum mit gestörten Normalen: Zylinder werden nie zu Halbkreisen', () => {
+    const { n, achse } = imRaum(drehteil(BUND, 48), 0.03);
+    const g = drehachsen([n])[0];
+    expect(g.achsAbweichung).toBeLessThan(1e-3);
+    pruefen(drehprofil([n], g.achse, g.punkt, { flaechen: g.flaechen }), g.achse[0] * achse[0] + g.achse[1] * achse[1] + g.achse[2] * achse[2] < 0);
+  });
+
+  it('ungenaue Achse wird nicht als exakt ausgegeben', () => {
+    const p = drehprofil([drehteil(BUND, 48)], [0.001, 0, 1], [0.01, 0, 0]);
+    expect(p.elemente.filter((e) => e.genau && e.art === 'Bogen').every((e) => [0.6, 1, 4].some((r) => Math.abs(e.radius - r) < 0.02))).toBe(true);
+  });
+
+  it('was übersteht, fällt in der Gegenprobe auf', () => {
+    // schmaler Stift, 0,4° breit, steht 5 mm aus der Welle: die normalen Schnitte treffen ihn nicht
+    const n = drehteil([[0, 0], [0, 10], [20, 10], [20, 0]], 72);
+    const w = (g) => (g * Math.PI) / 180; const basis = n.position.length / 3;
+    const p = [[9, 9.5], [9, 15], [11, 15], [11, 9.5]].flatMap(([z, r]) => [2.8, 3.2].map((g) => [r * Math.cos(w(g)), r * Math.sin(w(g)), z]));
+    const v = (...i) => i.map((x) => basis + x);
+    const idx = [...v(0, 1, 2, 2, 1, 3), ...v(2, 3, 4, 4, 3, 5), ...v(4, 5, 6, 6, 5, 7), ...v(6, 7, 0, 0, 7, 1), ...v(0, 2, 4, 0, 4, 6), ...v(1, 5, 3, 1, 7, 5)];
+    const t0 = n.index.length / 3;
+    const teil = { position: new Float32Array([...n.position, ...p.flat()]), normal: new Float32Array([...n.normal, ...p.flatMap(() => [0, 0, 1])]), index: new Uint32Array([...n.index, ...idx]), flaechen: [...n.flaechen, [t0, t0 + 11]] };
+    const k = drehprofil([teil], [0, 0, 1], [0, 0, 0]);
+    expect(k.rMax).toBeCloseTo(15, 3);
+    expect(k.pruefung.ok ? Math.max(...k.ecken.map((e) => e[1])) : 15).toBeCloseTo(15, 2); // erfasst oder als ungeprüft gemeldet
+  });
+});
+
+describe('exakte Geometrie aus der STEP-Datei', () => {
+  // Bolzen ⌀20 × 30 mit R2 am rechten Ende, in Zoll geschrieben
+  const zoll = (x) => (x / 25.4).toFixed(12);
+  const text = `ISO-10303-21;DATA;
+#1=(CONVERSION_BASED_UNIT('INCH',#2)LENGTH_UNIT()NAMED_UNIT(#3));#2=LENGTH_MEASURE_WITH_UNIT(LENGTH_MEASURE(25.4),#4);
+#4=(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.));
+#10=CARTESIAN_POINT('a;b',(0.,0.,0.));#11=DIRECTION('',(0.,0.,1.));#12=DIRECTION('',(1.,0.,0.));#13=AXIS2_PLACEMENT_3D('x, y',#10,#11,#12);
+#14=CARTESIAN_POINT('',(0.,0.,${zoll(28)}));#15=AXIS2_PLACEMENT_3D('',#14,#11,#12);#16=CARTESIAN_POINT('',(0.,0.,${zoll(30)}));#17=AXIS2_PLACEMENT_3D('',#16,#11,#12);
+#20=CYLINDRICAL_SURFACE('',#13,${zoll(10)});#21=TOROIDAL_SURFACE('',#15,${zoll(8)},${zoll(2)});#22=PLANE('',#13);#23=PLANE('',#17);
+#30=CIRCLE('',#15,${zoll(10)});#31=CIRCLE('',#17,${zoll(8)});#32=CIRCLE('',#13,${zoll(10)});ENDSEC;`;
+
+  it('liest Flächen, Kreiskanten und Einheiten', () => {
+    const g = stepGeometrie(text);
+    expect(g.flaechen.map((f) => f.art)).toEqual(['zylinder', 'torus', 'ebene', 'ebene']);
+    expect(g.kreise.length).toBe(3);
+    expect(g.masse.sort()).toEqual([1, 25.4]);
+  });
+
+  it('die Kontur hat genau die CAD-Maße, Ecken durch CAD-Kanten bestätigt', () => {
+    const kontur = [[0, 0], [0, 10], [28, 10, 'R']];
+    for (let i = 1; i < 8; i++) { const t = (i / 8) * (Math.PI / 2); kontur.push([28 + 2 * Math.sin(t), 8 + 2 * Math.cos(t), 'R']); }
+    kontur.push([30, 8], [30, 0]);
+    const n = drehteil(kontur);
+    n.cad = stepGeometrie(text);
+    const p = drehprofil([n], [0, 0, 1], [0.0004, 0, 0]);
+    expect(p.elemente.map((e) => e.cad)).toEqual(p.elemente.map(() => true));
+    expect(p.pruefung.eckenCad).toBe(p.pruefung.ecken);
+    expect(p.elemente.find((e) => e.art === 'Bogen').radius).toBeCloseTo(2, 9);
+    expect(p.pruefung.ok).toBe(true);
   });
 });

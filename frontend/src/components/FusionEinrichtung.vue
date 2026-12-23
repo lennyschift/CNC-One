@@ -1,6 +1,6 @@
 <script setup>
-// Verbindung zu Fusion: je CAM-PC ein eigener Schlüssel. Er gilt nur fürs Abholen der Modelle, die du an Fusion schickst,
-// nicht für den Rest von CNC One, und lässt sich je PC sperren. Der Schlüssel steht nur im Einrichtungsbefehl (einmal
+// Verbindung zu Fusion: je CAM-PC ein eigener Schlüssel. Er gilt für die Modelle, die du an Fusion schickst, und zum
+// Zurückschicken von CNC-Programm und Rüstblatt, nicht für den Rest von CNC One, und lässt sich je PC sperren. Der Schlüssel steht nur im Einrichtungsbefehl (einmal
 // sichtbar); CNC One speichert nur seinen Fingerabdruck.
 import { ref, onMounted, onBeforeUnmount } from 'vue';
 import { Copy, Plus, PlugZap, CheckCircle2, Circle, Monitor, Ban, ShieldCheck, RefreshCw } from '@lucide/vue';
@@ -49,7 +49,7 @@ const zeit = (t) => (t ? new Date(t * 1000).toLocaleString('de-DE', { day: '2-di
       <span v-if="stand?.verbunden" class="ml-auto inline-flex items-center gap-1 text-xs font-normal text-ok"><CheckCircle2 :size="14" /> verbunden</span>
       <span v-else class="ml-auto inline-flex items-center gap-1 text-xs font-normal text-mute"><Circle :size="14" /> {{ stand?.zugaenge?.length ? 'gerade nicht verbunden' : 'nicht eingerichtet' }}</span>
     </h2>
-    <p class="mb-3 text-xs text-mute">Mit dem Add-in „CNC One“ öffnet der Knopf <strong>In Fusion öffnen</strong> im 3D-Viewer das STEP-Modell direkt in deinem Fusion, ohne Herunterladen. Jeder CAM-PC bekommt einen eigenen Schlüssel.</p>
+    <p class="mb-3 text-xs text-mute">Mit dem Add-in „CNC One“ öffnet der Knopf <strong>In Fusion öffnen</strong> im 3D-Viewer das STEP-Modell direkt in deinem Fusion, ohne Herunterladen. Nach dem Postprozess schickt Fusion das CNC-Programm und ein Bild der Aufspannung (Rüstblatt) von selbst an den Arbeitsgang; beim ersten Mal fragt es, welche Aufspannung welcher Arbeitsgang ist. Jeder CAM-PC bekommt einen eigenen Schlüssel.</p>
 
     <!-- eingerichtete PCs -->
     <ul v-if="stand?.zugaenge?.length" class="mb-3 divide-y divide-line rounded-xl border border-line">
@@ -63,7 +63,7 @@ const zeit = (t) => (t ? new Date(t * 1000).toLocaleString('de-DE', { day: '2-di
     <div v-if="stand?.zugaenge?.length && stand.aktualisieren" class="mb-3 text-xs">
       <button type="button" class="inline-flex items-center gap-1 text-mute hover:text-ink" @click="aktualOffen = !aktualOffen"><RefreshCw :size="13" /> Add-in auf einem PC aktualisieren</button>
       <div v-if="aktualOffen" class="mt-2 space-y-2 rounded-xl border border-line p-3">
-        <p class="text-mute">Nach einer neuen Fassung von CNC One (z. B. Dateiname und Rohteil in Fusion): auf dem CAM-PC in PowerShell einfügen, Enter, dann Fusion neu starten. Der Schlüssel des PCs bleibt.</p>
+        <p class="text-mute">Einmal nötig für „Programm und Rüstblatt automatisch senden“, danach fragt das Add-in beim Start von Fusion selbst nach neuen Fassungen. Auf dem CAM-PC in PowerShell einfügen, Enter, dann Fusion neu starten. Der Schlüssel des PCs bleibt.</p>
         <div class="relative">
           <pre class="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded-xl bg-surface p-3 pr-12 text-[11px] leading-snug">{{ stand.aktualisieren }}</pre>
           <button type="button" class="btn absolute right-2 top-2 !px-2 !py-1" title="Kopieren" @click="kopieren(stand.aktualisieren)"><Copy :size="14" /></button>
@@ -91,6 +91,6 @@ const zeit = (t) => (t ? new Date(t * 1000).toLocaleString('de-DE', { day: '2-di
       </div>
       <p class="flex items-start gap-1.5 text-xs text-mute"><PlugZap :size="14" class="mt-0.5 shrink-0" /> Weitere PCs: jeweils „PC einrichten“ mit eigenem Namen. Den Befehl nicht weitergeben und nirgends ablegen.</p>
     </div>
-    <p class="mt-3 flex items-start gap-1.5 text-[11px] text-mute"><ShieldCheck :size="13" class="mt-0.5 shrink-0" /> Der Schlüssel eines PCs erlaubt nur, die Modelle abzuholen, die du gerade an Fusion schickst, sonst nichts in CNC One. Gespeichert ist nur sein Fingerabdruck; ein gesperrter PC kann sofort nichts mehr abholen.</p>
+    <p class="mt-3 flex items-start gap-1.5 text-[11px] text-mute"><ShieldCheck :size="13" class="mt-0.5 shrink-0" /> Der Schlüssel eines PCs erlaubt nur, Modelle abzuholen, die du gerade an Fusion schickst, Bauteile und ihre Arbeitsgänge zu suchen und dort Programme und Rüstblätter anzuhängen, sonst nichts in CNC One. Gespeichert ist nur sein Fingerabdruck; ein gesperrter PC kann sofort nichts mehr.</p>
   </section>
 </template>

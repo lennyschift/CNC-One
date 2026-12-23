@@ -3,6 +3,7 @@
 import occtimportjs from 'occt-import-js';
 import wasmUrl from 'occt-import-js/dist/occt-import-js.wasm?url';
 import { normalenAusDrehachsen, geteilteFlaechenZusammenfassen, drehachsen } from './messen.js';
+import { stepGeometrie } from './stepGeometrie.js';
 
 let occt = null;
 
@@ -25,6 +26,8 @@ self.onmessage = async (e) => {
     try { achsen = drehachsen(netze); normalenAusDrehachsen(netze, achsen); } catch { /* Darstellung geht auch mit den Netznormalen */ }
     // als Halbschalen gespeicherte Zylinder, Rundungen und Fasen wieder zu einer Fläche (wie in Fusion)
     try { geteilteFlaechenZusammenfassen(netze, achsen); } catch { /* dann bleiben die Flächen geteilt */ }
+    // exakte CAD-Geometrie aus dem Text der Datei (Drehkontur); sehr große Baugruppen ohne
+    try { if (buffer.byteLength < 30e6) netze[0].cad = stepGeometrie(new TextDecoder('latin1').decode(buffer)); } catch { /* dann aus dem Netz */ }
     const transfer = netze.flatMap((n) => [n.position.buffer, n.index.buffer, ...(n.normal ? [n.normal.buffer] : [])]);
     self.postMessage({ id, netze }, transfer);
   } catch (err) {
