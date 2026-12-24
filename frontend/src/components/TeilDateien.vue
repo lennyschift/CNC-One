@@ -10,6 +10,7 @@ import ErkennungsHinweis from './ErkennungsHinweis.vue';
 import BelegLink from './BelegLink.vue';
 import RevisionVergleichDialog from './RevisionVergleichDialog.vue';
 import VergleichWahlDialog from './VergleichWahlDialog.vue';
+import { bauteilInfo } from '../lib/bauteilInfo.js';
 import { stuecke, revisionPruefen, revisionVergleichen } from '../lib/revision.js';
 const ErkennungDialog = defineAsyncComponent(() => import('./ErkennungDialog.vue'));
 import { useAngebot } from '../stores/angebot.js';
@@ -181,11 +182,13 @@ const wahlWeitere = computed(() => {
   return l;
 });
 
+// Nummern, Bezeichnung, Stückzahl und Material stehen in der großen Ansicht und im eigenen Fenster mit dabei
+const info = computed(() => bauteilInfo(props.teil));
 // Zeichnung und Modell im eigenen Fenster (zweiter Bildschirm): es zeigt immer das gewählte Bauteil
 const titel = computed(() => [props.teil.teilenummer, props.teil.name].filter(Boolean).join(' · '));
-const inhaltZ = computed(() => ({ teilId: props.teil.id, titel: titel.value, url: zeichnung.value?.url ?? '', name: zeichnung.value?.name ?? '' }));
+const inhaltZ = computed(() => ({ teilId: props.teil.id, titel: titel.value, url: zeichnung.value?.url ?? '', name: zeichnung.value?.name ?? '', info: info.value }));
 const inhaltM = computed(() => ({
-  teilId: props.teil.id, titel: titel.value, url: modell.value?.url ?? '', name: modell.value?.name ?? '',
+  teilId: props.teil.id, titel: titel.value, url: modell.value?.url ?? '', name: modell.value?.name ?? '', info: info.value,
   dichte: dichte.value, dichteGeschaetzt: dichteGeschaetzt.value, aufmass: JSON.parse(JSON.stringify(aufmass.value ?? 0)), vorschauFehlt: !props.teil.vorschaubild && !nurAnsicht.value, nurAnsicht: nurAnsicht.value, fusionZiel: fusionZiel.value,
 }));
 watch(inhaltZ, (v) => senden('zeichnung', v), { immediate: true });
@@ -311,7 +314,7 @@ function zusammenfuehren() {
             <span class="mt-3 flex gap-2"><button class="btn !py-1 !text-xs" @click="imFenster('zeichnung')">Nach vorne holen</button><button class="btn !py-1 !text-xs" @click="schliessen('zeichnung')"><Undo2 :size="13" /> Zurückholen</button></span>
           </div>
           <DrawingViewer
-            v-else-if="zeichnung" :key="zeichnung.url" :url="zeichnung.url" :name="zeichnung.name"
+            v-else-if="zeichnung" :key="zeichnung.url" :url="zeichnung.url" :name="zeichnung.name" :info="info"
             :markierung="angebot.markierung?.teilId === teil.id ? angebot.markierung.lage : null"
             :fokus="angebot.fokus?.teilId === teil.id ? angebot.fokus : null"
             fenster="knopf" @fenster="imFenster('zeichnung')"
@@ -346,7 +349,7 @@ function zusammenfuehren() {
             <span class="mt-3 flex gap-2"><button class="btn !py-1 !text-xs" @click="imFenster('modell')">Nach vorne holen</button><button class="btn !py-1 !text-xs" @click="schliessen('modell')"><Undo2 :size="13" /> Zurückholen</button></span>
           </div>
           <ModelViewer
-            v-else-if="modell" :key="modell.url" v-model:aufmass="aufmass" :url="modell.url" :name="modell.name" :dichte="dichte" :dichte-geschaetzt="dichteGeschaetzt"
+            v-else-if="modell" :key="modell.url" v-model:aufmass="aufmass" :url="modell.url" :name="modell.name" :info="info" :dichte="dichte" :dichte-geschaetzt="dichteGeschaetzt"
             :nur-ansehen="nurAnsicht" fenster-knopf @geladen="modellGeladen" @vorschau="vorschauUebernehmen" @gewicht="gewichtUebernehmen" @rohteil="rohteilUebernehmen" @vorschlag="vorschlagMerken" @fenster="imFenster('modell')"
           />
           <div v-else-if="nurAnsicht" class="leer">Kein 3D-Modell</div>

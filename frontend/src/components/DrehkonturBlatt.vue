@@ -1,11 +1,12 @@
 <script setup>
 // Maßblatt der Drehkontur zum Programmieren an der Drehmaschine: alle Punkte mit X (Durchmesser) und Z ab wählbarem
-// Nullpunkt, Messen zwischen zwei Punkten, zweite Aufspannung, Drucken, DXF für TURN PLUS und Kontur in DIN PLUS.
+// Nullpunkt, Messen zwischen zwei Punkten, zweite Aufspannung, Drucken, Komplettdatei (.gtc) und DXF für TURN PLUS und Kontur in DIN PLUS.
 // Rechnet nur im Browser, gespeichert wird nichts (Rechenweg: lib/drehkontur.js, lib/kontur2d.js).
-import { ref, computed, watch, nextTick } from 'vue';
+import { ref, reactive, computed, watch, nextTick } from 'vue';
 import { X, Printer, FileDown, Copy, FlipHorizontal2, Crosshair, Maximize2, ShieldCheck, AlertTriangle } from '@lucide/vue';
 import { useEventListener, useResizeObserver } from '@vueuse/core';
 import { programmKontur, massbild, einpassen, alsDxf, alsDinPlus, auswahl, elementText } from '../lib/kontur2d.js';
+import { alsGtc, gtcMasse, gtcName, gtcNameOk } from '../lib/turnplus.js';
 import { zahl } from '../lib/format.js';
 import { useUi } from '../stores/ui.js';
 
@@ -96,6 +97,21 @@ function speichern(inhalt, name) {
 }
 const TEIL = { alles: '', aussen: '_aussen', innen: '_innen' };
 const dxf = () => speichern(alsDxf(kontur.value, teil.value), `${basisName.value}${gedreht.value ? '_S2' : ''}${TEIL[teil.value]}.dxf`);
+// Komplettdatei für TURN PLUS: immer die ganze Kontur, dazu eine Vollstange als Rohteil (Vorschlag, änderbar)
+const gtc = reactive({ name: '', durchmesser: 0, vorn: 1, hinten: 1 });
+const gtcFertig = computed(() => gtcMasse(kontur.value));
+watch(() => (kontur.value.punkte.length ? gtcFertig.value.rMax : 0), (r) => { if (r) gtc.durchmesser = Math.ceil(2 * r + 2 - 1e-6); }, { immediate: true });
+const gtcLaenge = computed(() => gtcFertig.value.zMax - gtcFertig.value.zMin + (Number(gtc.vorn) || 0) + (Number(gtc.hinten) || 0));
+const gtcHinweis = computed(() => {
+  if (!gtcName(gtc.name)) return 'Bitte eine Programmnummer eintragen.';
+  if (!gtcNameOk(gtc.name)) return 'Programmnummer: höchstens 8 Zeichen, nur Buchstaben und Ziffern.';
+  if (!(Number(gtc.durchmesser) >= 2 * gtcFertig.value.rMax - 1e-4)) return `Das Rohteil braucht mindestens ⌀${zahl(2 * gtcFertig.value.rMax, 3)}.`;
+  if (Number(gtc.vorn) < 0 || Number(gtc.hinten) < 0) return 'Das Planaufmaß darf nicht negativ sein.';
+  return '';
+});
+function gtcSpeichern() {
+  try { speichern(alsGtc(kontur.value, { name: gtc.name, stange: gtc }), `${gtcName(gtc.name)}.gtc`); } catch (e) { ui.toast(e.message, 'warn'); }
+}
 async function kopieren() { try { await navigator.clipboard.writeText(programm.value); ui.toast('Kontur kopiert', 'ok'); } catch { speichern(programm.value, `${basisName.value}.txt`); } }
 
 const nullText = computed(() => (nullArt.value === 'rechts' ? 'rechte Planfläche' : nullArt.value === 'links' ? 'linke Planfläche' : `${zahl(nullWert.value, 3)} mm ab rechtem Ende`));
@@ -197,6 +213,20 @@ function drucken() {
           <div v-else class="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
             <div class="flex items-center gap-1"><span class="text-mute">Kontur</span><button v-for="(t, k) in { alles: 'ganz', aussen: 'nur außen', innen: 'nur innen' }" :key="k" type="button" class="wahl" :class="teil === k ? 'an' : ''" @click="teil = k">{{ t }}</button></div>
             <p v-if="angenaehert || !pr.ok" class="flex items-start gap-1.5 text-warn"><AlertTriangle :size="14" class="mt-0.5 shrink-0" /> {{ pr.ok ? 'Enthält angenäherte Abschnitte (z. B. Sechskant). Bitte vor dem Drehen selbst festlegen.' : 'Die Kontur ließ sich nicht vollständig prüfen. Nicht ungeprüft verwenden.' }}</p>
+            <div class="rounded-xl border border-line p-3">
+              <p class="font-semibold">TURN PLUS (.gtc)</p>
+              <p class="mt-0.5 text-mute">Fertigteil und Rohteil für den CNC PILOT 3190, ohne Arbeitsgänge: die planst du in TURN PLUS. Immer die ganze Kontur, Z0 und Aufspannung wie im Bild.</p>
+              <div class="mt-2 grid grid-cols-2 gap-2">
+                <label class="col-span-2 block"><span class="mb-0.5 block text-mute">Programmnummer (Dateiname an der Maschine)</span><input v-model="gtc.name" maxlength="8" class="field !py-1 tnum" placeholder="z. B. 88" @keydown.enter="gtcHinweis || !kontur.punkte.length ? null : gtcSpeichern()" /></label>
+                <label class="col-span-2 block"><span class="mb-0.5 block text-mute">Rohteil Vollstange ⌀ (mm)</span><input v-model.number="gtc.durchmesser" type="number" step="1" min="0" class="field !py-1 tnum" /></label>
+                <label class="block"><span class="mb-0.5 block text-mute">Planaufmaß rechts</span><input v-model.number="gtc.vorn" type="number" step="0.5" min="0" class="field !py-1 tnum" /></label>
+                <label class="block"><span class="mb-0.5 block text-mute">Planaufmaß links</span><input v-model.number="gtc.hinten" type="number" step="0.5" min="0" class="field !py-1 tnum" /></label>
+              </div>
+              <p class="mt-1.5 tnum text-mute">Rohteillänge {{ zahl(gtcLaenge, 3) }} mm</p>
+              <button type="button" class="btn btn-primary mt-2 !py-1.5 text-xs" :disabled="!!gtcHinweis || !kontur.punkte.length" :title="gtcHinweis" @click="gtcSpeichern"><FileDown :size="14" /> GTC speichern</button>
+              <p v-if="gtcHinweis" class="mt-1.5 text-mute">{{ gtcHinweis }}</p>
+              <p class="mt-2 flex items-start gap-1.5 text-warn"><AlertTriangle :size="14" class="mt-0.5 shrink-0" /> <span>Noch nicht an der Maschine erprobt: Kontur in TURN PLUS erst ansehen. Als Werkstoff steht immer „St 37-k“ in der Datei, bitte vor dem Arbeitsplan umstellen, sonst passen die Schnittwerte nicht.</span></p>
+            </div>
             <div class="rounded-xl border border-line p-3">
               <p class="font-semibold">DXF für TURN PLUS</p>
               <p class="mt-0.5 text-mute">Linien und Bögen auf der Ebene KONTUR, Maßstab 1:1, über der Drehmitte. Die Steuerung braucht dafür die Option DXF-Import.</p>

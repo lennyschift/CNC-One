@@ -357,8 +357,17 @@ def _oeffnen(d):
 
 
 # ------------------------------------------------------------------ Verknüpfung und Daten aus dem Dokument
+def _suche(hole):
+	"""Suche in der Fusion-API: Gibt es das Gesuchte nicht, kommt je nach Stelle und Fassung None oder ein RuntimeError
+	(„failed to find product“ bei einem Dokument ohne Fertigung). Hier immer None."""
+	try:
+		return hole()
+	except RuntimeError:
+		return None
+
+
 def _attribut(objekt, name):
-	a = objekt.attributes.itemByName(GRUPPE, name) if objekt else None
+	a = _suche(lambda: objekt.attributes.itemByName(GRUPPE, name)) if objekt else None
 	return a.value if a else ""
 
 
@@ -370,11 +379,11 @@ def _verknuepfen(design, ziel, auto=True):
 
 def _dokument():
 	"""(Design, CAM, Verknüpfung) des offenen Dokuments; CAM ist None, solange es keine Fertigung gibt."""
-	doc = app.activeDocument
+	doc = _suche(lambda: app.activeDocument)
 	if not doc:
 		return None, None, None
-	design = adsk.fusion.Design.cast(doc.products.itemByProductType("DesignProductType"))
-	cam = adsk.cam.CAM.cast(doc.products.itemByProductType("CAMProductType"))
+	design = adsk.fusion.Design.cast(_suche(lambda: doc.products.itemByProductType("DesignProductType")))
+	cam = adsk.cam.CAM.cast(_suche(lambda: doc.products.itemByProductType("CAMProductType")))
 	try:
 		ziel = json.loads(_attribut(design, "ziel") or "null")
 	except ValueError:
@@ -387,7 +396,7 @@ def _setups(cam):
 
 
 def _parameter(objekt, name):
-	p = objekt.parameters.itemByName(name)
+	p = _suche(lambda: objekt.parameters.itemByName(name))
 	try:
 		return p.value.value if p else None
 	except Exception:
@@ -733,16 +742,17 @@ def _dialog_fertig(d):
 
 
 class _Bei:
-	"""Baut aus einer Funktion den passenden Fusion-Handler und hält ihn am Leben."""
+	"""Baut aus einer Funktion den passenden Fusion-Handler und hält ihn am Leben. `nebenbei`: läuft ohne Zutun des
+	Benutzers mit, ein Fehler wird deshalb nur einmal gezeigt und stört nicht nach jedem Befehl."""
 
-	def __new__(cls, basis, funktion):
+	def __new__(cls, basis, funktion, nebenbei=False):
 		class H(basis):
 			def notify(self, args):
 				try:
 					funktion(args)
 				except Exception:
 					_log(traceback.format_exc())
-					ui.messageBox("In CNC One ist etwas schiefgegangen:\n" + traceback.format_exc(), "CNC One")
+					_hinweis("In CNC One ist etwas schiefgegangen:\n" + traceback.format_exc(), einmal=nebenbei)
 
 		h = H()
 		_handler.append(h)
@@ -813,10 +823,10 @@ def _knopf_anlegen():
 
 def _knopf_weg():
 	for c in _leisten():
-		k = c.itemById(BEFEHL)
+		k = _suche(lambda: c.itemById(BEFEHL))
 		if k:
 			k.deleteMe()
-	d = ui.commandDefinitions.itemById(BEFEHL)
+	d = _suche(lambda: ui.commandDefinitions.itemById(BEFEHL))
 	if d:
 		d.deleteMe()
 
@@ -872,7 +882,7 @@ def run(context):
 		_handler.append(h)
 		_stopp.clear()
 		_knopf_anlegen()
-		ui.commandTerminated.add(_Bei(adsk.core.ApplicationCommandEventHandler, lambda _a: _hinschauen()))
+		ui.commandTerminated.add(_Bei(adsk.core.ApplicationCommandEventHandler, lambda _a: _hinschauen(), nebenbei=True))
 		for faden in (Abholer, Versender, Beobachter):
 			faden().start()
 	except Exception:

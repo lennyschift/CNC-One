@@ -16,6 +16,7 @@ import { cadKanten, kanteAmStrahl, fangpunkt, flaechenpunkt, messen } from '../l
 import { volumenUndFlaeche, rohteile, rundmaterial, quader, flaecheGenau, flaecheZuDreieck, gewichtKg, ACHSEN, drehteilErkennen, drehrohteil, achseZuFlaeche, quaderBasis } from '../lib/messen.js';
 import { zahl } from '../lib/format.js';
 import AufmassEingabe from './AufmassEingabe.vue';
+import BauteilInfo from './BauteilInfo.vue';
 import FusionKnopf from './FusionKnopf.vue';
 import { drehprofil } from '../lib/drehkontur.js';
 import { fusionRohteil } from '../lib/fusion.js';
@@ -29,6 +30,7 @@ const props = defineProps({
   dichteGeschaetzt: { type: Boolean, default: false }, // Richtwert, am Rohmaterial ist keine Dichte gepflegt
   aufmass: { type: [Number, Object], default: 0 }, // mm je Seite oder Aufmaß-Objekt (lib/aufmass.js)
   nurAnsehen: { type: Boolean, default: false }, // z. B. in der Fertigung: nichts ans Bauteil übernehmen
+  info: { type: Array, default: () => [] }, // Angaben zum Bauteil (lib/bauteilInfo.js), nur im Vollbild
   konturStart: { type: Boolean, default: false }, // gleich mit der Drehkontur öffnen (Seite „Drehkontur“)
   fensterKnopf: { type: Boolean, default: false }, // Knopf für das eigene Fenster (zweiter Bildschirm), meldet 'fenster'
 });
@@ -1071,6 +1073,7 @@ const cm3 = (v) => `${zahl(v / 1000, 1)} cm³`;
         <!-- Kopf: Ansichten und Werkzeuge links, Datei-Knöpfe rechts; bei wenig Platz umbrechen statt überlappen.
              Darunter Schnitt, Hinweis bzw. „Drehfrästeil erkannt“ im Fluss. -->
         <div class="kopf">
+          <BauteilInfo v-if="vollbild && info.length" :info="info" class="karte w-full !px-4 !py-2" />
           <div class="kopfzeile">
             <div v-if="stand === 'bereit'" class="werkzeug flex-wrap">
               <button v-for="(a, k) in ANSICHTEN" :key="k" class="knopf" :class="ansicht === k ? 'aktiv' : ''" @click="zeigen(k)">{{ a.label }}</button>

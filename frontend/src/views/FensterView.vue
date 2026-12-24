@@ -7,6 +7,8 @@ import { useRoute } from 'vue-router';
 import { FileText, Box, Loader, MonitorUp } from '@lucide/vue';
 import { ARTEN, fensterStarten, aufAnderenBildschirm } from '../lib/fenster.js';
 
+import BauteilInfo from '../components/BauteilInfo.vue';
+
 const ModelViewer = defineAsyncComponent(() => import('../components/ModelViewer.vue'));
 const DrawingViewer = defineAsyncComponent(() => import('../components/DrawingViewer.vue'));
 
@@ -51,10 +53,11 @@ async function verschieben() { hinweis.value = await aufAnderenBildschirm(); }
     <div class="flex h-10 shrink-0 items-center gap-2 border-b border-line bg-surface px-4 text-sm">
       <FileText v-if="art !== 'modell'" :size="15" class="text-accent" /><Box v-else :size="15" class="text-accent" />
       <span class="font-medium">{{ ARTEN[art] }}</span>
-      <span v-if="inhalt?.titel" class="min-w-0 truncate text-mute">· {{ inhalt.titel }}</span>
+      <span v-if="inhalt?.titel && !inhalt.info?.length" class="min-w-0 truncate text-mute">· {{ inhalt.titel }}</span>
       <span v-if="inhalt?.name" class="ml-auto min-w-0 truncate text-xs text-mute">{{ inhalt.name }}</span>
       <button class="ml-auto inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-xs text-mute hover:bg-surface2 hover:text-ink" :class="inhalt?.name ? '!ml-2' : ''" title="Dieses Fenster auf den anderen Bildschirm legen; es geht danach immer wieder dort auf" @click="verschieben"><MonitorUp :size="14" /> Auf 2. Bildschirm</button>
     </div>
+    <BauteilInfo v-if="inhalt?.info?.length" :info="inhalt.info" class="shrink-0 border-b border-line bg-surface px-4 py-2" />
     <p v-if="hinweis" class="shrink-0 bg-warn/10 px-4 py-1.5 text-xs" @click="hinweis = ''">{{ hinweis }}</p>
     <div class="min-h-0 flex-1 p-3">
       <div v-if="inhalt === undefined" class="leer"><Loader :size="22" class="animate-spin" /><span class="mt-2">Warte auf das Hauptfenster …</span></div>

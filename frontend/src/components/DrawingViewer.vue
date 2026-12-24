@@ -5,6 +5,7 @@
 // bleibt unverändert) und sind überall zu sehen, wo die Zeichnung angezeigt wird. Ein Klick in die Zeichnung öffnet sie groß.
 // Wird nur geladen, wenn eine Zeichnung da ist (pdf.js ist groß).
 import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, nextTick } from 'vue';
+import BauteilInfo from './BauteilInfo.vue';
 import { pdfjs } from '../lib/pdf.js';
 import { call } from '../data/api.js';
 import { useEventListener } from '@vueuse/core';
@@ -22,6 +23,7 @@ const props = defineProps({
   // 'knopf': statt „In neuem Tab öffnen“ ein Knopf für das eigene Fenster (zweiter Bildschirm), meldet 'fenster';
   // 'fenster': läuft selbst im eigenen Fenster, kein Tab-Link
   fenster: { type: String, default: '' },
+  info: { type: Array, default: () => [] }, // Angaben zum Bauteil (lib/bauteilInfo.js), nur in der großen Ansicht
 });
 const emit = defineEmits(['punkt', 'fenster']);
 
@@ -436,6 +438,7 @@ onBeforeUnmount(() => {
           <a v-else-if="fenster !== 'fenster'" class="knopf" :href="url" target="_blank" rel="noopener" title="In neuem Tab öffnen"><ExternalLink :size="15" /></a>
           <button class="knopf" :title="vollbild ? 'Vollbild verlassen (Esc)' : 'Groß öffnen'" @click="vollbild = !vollbild"><Minimize2 v-if="vollbild" :size="15" /><Maximize2 v-else :size="15" /></button>
         </div>
+        <BauteilInfo v-if="vollbild && info.length" :info="info" class="shrink-0 border-b border-line bg-surface px-4 py-2" />
         <div
           ref="flaeche"
           class="relative min-h-0 flex-1 overflow-auto p-4 [contain:inline-size]"
