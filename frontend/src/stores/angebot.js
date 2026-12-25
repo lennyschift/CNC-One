@@ -184,6 +184,14 @@ export const useAngebot = defineStore('angebot', () => {
     return p?.bauteilId ?? '';
   }
 
+  // Von Hand eingefügter alter Stand (AlterStandDialog): Revisionen des Bauteils und „schon gefertigt“ nachziehen
+  function alterStandEingetragen(teil, r) {
+    const z = zuordnung.value[teil.id];
+    if (!z || z.bauteilId !== r.bauteil) return;
+    zuordnung.value = { ...zuordnung.value, [teil.id]: { ...z, ...revisionenVon(r), frueher: r.frueher } };
+    if (teil.frueher && r.frueher.gefertigt) teil.frueher = { ...r.frueher };
+  }
+
   function zuordnungAus(positionen) {
     const m = {};
     for (const p of positionen) {
@@ -1022,5 +1030,5 @@ export const useAngebot = defineStore('angebot', () => {
     } catch (e) { ui.toast(e.message, 'warn'); }
   }
 
-  return { teilenummerNachtragen, revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, spezifikationSetzen, spezifikationAnlegen, spezifikationSchreibweiseMerken, spezifikationenLaden, beispieleEinfuegen };
+  return { alterStandEingetragen, teilenummerNachtragen, revisionRegel, revisionRegelLernen, revisionRegelLoeschen, bestellungen, bestellPdfs, nurAnsicht, kopf, teile, zuordnung, fruehesterTermin, mailAnfrage, nachgereicht, nachgereichtZeigen, nachgereichtLaden, nachgereichtUebernehmen, ausMailAnfrage, ausBestellung, auswahlId, angebotId, speicherStand, uploads, erkennungen, anlernen, markierung, fokus, erkennungDialog, erkennungOeffnen, erkennungNeu, ausBauteilHinzufuegen, auswahl, ergebnisse, netto, neu, ausAngebot, speichern, hinzufuegen, duplizieren, loeschen, zusammenfuehren, verschieben, dateienHinzufuegen, dateiEntfernen, vorschaubildSetzen, vorschauAutomatisch, erkennenFuer, erkennungUebernehmen, konstrukteurEintragen, bestandUebernehmen, erkennungVerwerfen, rohmaterialAnlegen, schreibweiseMerken, spezifikationSetzen, spezifikationAnlegen, spezifikationSchreibweiseMerken, spezifikationenLaden, beispieleEinfuegen };
 });

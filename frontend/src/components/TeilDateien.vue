@@ -2,7 +2,7 @@
 // Zeichnung und 3D-Modell eines Workbench-Bauteils nebeneinander. Dateien lassen sich direkt auf die Fläche ziehen oder auswählen;
 // sie werden sofort hochgeladen. Aus dem ersten gelesenen Modell entsteht automatisch das Vorschaubild des Bauteils.
 import { ref, computed, defineAsyncComponent, onMounted, onBeforeUnmount, provide, watch } from 'vue';
-import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap, ShoppingCart, GitCompare, Tag, AlertTriangle } from '@lucide/vue';
+import { Box, FileText, Loader, UploadCloud, X, FileWarning, ScanText, Merge, MonitorUp, Undo2, ShieldCheck, ShieldAlert, Download, GraduationCap, ShoppingCart, GitCompare, Tag, AlertTriangle, History, RefreshCw } from '@lucide/vue';
 import SchwaerzenDialog from './SchwaerzenDialog.vue';
 import { useSchwaerzen } from '../stores/schwaerzen.js';
 import { fenster, oeffnen, senden, schliessen, empfangen } from '../lib/fenster.js';
@@ -10,7 +10,10 @@ import ErkennungsHinweis from './ErkennungsHinweis.vue';
 import BelegLink from './BelegLink.vue';
 import RevisionVergleichDialog from './RevisionVergleichDialog.vue';
 import VergleichWahlDialog from './VergleichWahlDialog.vue';
+import AlterStandDialog from './AlterStandDialog.vue';
+import { useWiederholung, zuletztGefertigt } from '../stores/wiederholung.js';
 import { bauteilInfo } from '../lib/bauteilInfo.js';
+import { dateiName } from '../lib/belegpdf.js';
 import { stuecke, revisionPruefen, revisionVergleichen } from '../lib/revision.js';
 const ErkennungDialog = defineAsyncComponent(() => import('./ErkennungDialog.vue'));
 import { useAngebot } from '../stores/angebot.js';
@@ -162,6 +165,20 @@ function vergleichOeffnen() {
   };
 }
 
+// Alten Stand (vor CNC One) am Bauteil einfügen: dafür muss es das Bauteil geben, sonst jetzt speichern
+const altOffen = ref(false);
+async function altEinfuegen() {
+  if (!zuordnung.value?.bauteilId && !nurAnsicht.value) await angebot.speichern();
+  if (!zuordnung.value?.bauteilId) { ui.toast('Dafür braucht das Bauteil einen Kunden und eine Teilenummer.', 'warn'); return; }
+  altOffen.value = true;
+}
+const jetzt = computed(() => ({ revision: props.teil.revision || '', zeichnung: zeichnung.value?.url ?? '', stepDatei: modell.value?.url ?? '' }));
+// Zu welchem Zeichnungsstand zuletzt gefertigt wurde
+const wdh = useWiederholung();
+watch(() => zuordnung.value?.bauteilId, (b) => wdh.anfordern(b), { immediate: true });
+const zuletzt = computed(() => zuletztGefertigt(wdh.daten[zuordnung.value?.bauteilId]));
+const zuletztAnders = computed(() => !!zuletzt.value && revisionVergleichen(zuletzt.value.revision, props.teil.revision) !== 0);
+
 // Vergleich von Hand: auch ohne erkannte neue Revision zwei beliebige Fassungen gegenüberstellen
 const wahl = ref(false);
 const wahlNeu = computed(() => ({ titel: `jetzt: ${zeichnung.value?.name || modell.value?.name || props.teil.name}`, revision: props.teil.revision || '', zeichnung: zeichnung.value?.url ?? '', stepDatei: modell.value?.url ?? '' }));
@@ -264,6 +281,8 @@ function zusammenfuehren() {
       <span v-if="teil.revisionDatei" class="inline-flex items-center gap-1 rounded-full bg-warn/15 px-2 py-0.5 text-warn"><AlertTriangle :size="12" /> Dateinamen uneinig: {{ teil.revisionDatei }}</span>
       <button v-if="basis && basisHinweis?.stufe === 'bekannt'" class="inline-flex items-center gap-1 text-accent hover:underline" :title="`${basisHinweis.text}: was hatte sich gegenüber Rev. ${basis.revision || '–'} geändert?`" @click="vergleichOeffnen"><GitCompare :size="12" /> Änderungen zu Rev. {{ basis.revision || '–' }}</button>
       <button class="inline-flex items-center gap-1 text-mute hover:text-accent hover:underline" title="Zeichnung oder 3D-Modell von Hand mit einer anderen Fassung vergleichen (andere Revision, anderes Bauteil, Datei vom PC)" @click="wahl = true"><GitCompare :size="12" /> Vergleichen …</button>
+      <button class="inline-flex items-center gap-1 text-mute hover:text-accent hover:underline" title="Zeichnung oder 3D-Modell von früher (vor CNC One) am Bauteil ablegen und gleich mit dem jetzigen Stand vergleichen" @click="altEinfuegen"><History :size="12" /> Alten Stand einfügen …</button>
+      <span v-if="zuletzt" class="inline-flex items-center gap-1 rounded-full px-2 py-0.5" :class="zuletztAnders ? 'bg-warn/15 text-warn' : 'bg-ok/15 text-ok'" title="Zeichnungsstand der letzten Fertigung"><RefreshCw :size="12" /> zuletzt gefertigt: Rev. {{ zuletzt.revision || '–' }} · {{ zuletzt.text }}</span>
       <template v-if="!nurAnsicht && angebot.kopf.kundeId && anlernName">
         <button v-if="!anlernen" class="text-mute hover:text-ink hover:underline" :title="angebot.revisionRegel ? `Regel des Kunden: ${angebot.revisionRegel.beispiel || ''}` : 'Zeigen, welches Stück des Dateinamens bei diesem Kunden die Revision ist'" @click="anlernen = true">
           {{ angebot.revisionRegel ? 'Revisionsregel ändern' : 'Revision im Dateinamen anlernen' }}
@@ -285,6 +304,7 @@ function zusammenfuehren() {
       <button class="btn btn-primary !py-1 text-sm" @click="vergleichOeffnen"><GitCompare :size="14" /> Änderungen ansehen</button>
     </div>
     <VergleichWahlDialog v-if="wahl" :kunde-id="angebot.kopf.kundeId || ''" :titel="teil.name" :bauteil-id="zuordnung?.bauteilId || ''" :neu="wahlNeu" :alt="basis ? { titel: `Bauteil Rev. ${basis.revision || '–'}`, revision: basis.revision, zeichnung: basis.zeichnung, stepDatei: basis.stepDatei } : null" :weitere="wahlWeitere" @schliessen="wahl = false" />
+    <AlterStandDialog v-if="altOffen" :bauteil-id="zuordnung.bauteilId" :kunde-id="angebot.kopf.kundeId || ''" :titel="titel" :jetzt="jetzt" @gespeichert="angebot.alterStandEingetragen(teil, $event)" @schliessen="altOffen = false" />
     <RevisionVergleichDialog v-if="vergleich" :kunde-id="angebot.kopf.kundeId || ''" :titel="teil.name" :alt="vergleich.alt" :neu="vergleich.neu" @schliessen="vergleich = null" />
 
     <div class="grid gap-4 xl:grid-cols-2">
@@ -303,6 +323,7 @@ function zusammenfuehren() {
             :title="swStand?.status === 'Freigegeben' ? 'Geschwärzte Fassung ist geprüft und freigegeben' : swStand ? 'Geschwärzter Entwurf liegt vor, noch nicht geprüft' : 'Kundendaten entfernen, prüfen und freigeben'" @click="schwaerzenOeffnen">
             <ShieldCheck v-if="swStand?.status === 'Freigegeben'" :size="13" /><ShieldAlert v-else :size="13" /> Schwärzen</button>
           <a v-if="swStand?.status === 'Freigegeben' && swStand.ergebnisUrl" :href="swStand.ergebnisUrl" :download="swStand.ergebnisName || ''" class="inline-flex items-center gap-1 text-xs text-ok hover:underline" title="Geprüfte, geschwärzte Fassung herunterladen (z. B. um sie selbst zu verschicken)"><Download :size="13" /> PDF</a>
+          <a v-if="zeichnung" :href="zeichnung.url" :download="dateiName(zeichnung.name)" class="inline-flex items-center gap-1 text-xs text-mute hover:text-ink" title="Zeichnung (PDF) auf den PC herunterladen"><Download :size="13" /> Herunterladen</a>
           <button v-if="zeichnungen.length && !nurAnsicht" class="text-xs text-mute hover:text-ink" @click="auswahlZ.click()">+ PDF</button>
           <button v-if="!fenster.zeichnung" class="inline-flex items-center gap-1 text-xs text-mute hover:text-ink" :class="zeichnung && !nurAnsicht ? '' : 'ml-auto'" title="Zeichnung in einem eigenen Fenster zeigen, z. B. auf dem zweiten Bildschirm" @click="imFenster('zeichnung')"><MonitorUp :size="13" /> 2. Bildschirm</button>
         </div>
@@ -338,8 +359,9 @@ function zusammenfuehren() {
             <span class="text-[10px] opacity-70 tnum">{{ groesse(d.groesse) }}</span>
             <button v-if="!nurAnsicht" class="opacity-60 hover:opacity-100" title="Vom Bauteil entfernen" @click="angebot.dateiEntfernen(teil, d)"><X :size="12" /></button>
           </span>
-          <button v-if="modelle.length && !nurAnsicht" class="ml-auto text-xs text-mute hover:text-ink" @click="auswahlM.click()">+ STEP</button>
-          <button v-if="!fenster.modell" class="inline-flex items-center gap-1 text-xs text-mute hover:text-ink" :class="modelle.length && !nurAnsicht ? '' : 'ml-auto'" title="3D-Modell in einem eigenen Fenster zeigen, z. B. auf dem zweiten Bildschirm" @click="imFenster('modell')"><MonitorUp :size="13" /> 2. Bildschirm</button>
+          <a v-if="modell" :href="modell.url" :download="modell.name || true" class="ml-auto inline-flex items-center gap-1 text-xs text-mute hover:text-ink" title="3D-Modell (STEP) auf den PC herunterladen"><Download :size="13" /> Herunterladen</a>
+          <button v-if="modelle.length && !nurAnsicht" class="text-xs text-mute hover:text-ink" @click="auswahlM.click()">+ STEP</button>
+          <button v-if="!fenster.modell" class="inline-flex items-center gap-1 text-xs text-mute hover:text-ink" :class="modell ? '' : 'ml-auto'" title="3D-Modell in einem eigenen Fenster zeigen, z. B. auf dem zweiten Bildschirm" @click="imFenster('modell')"><MonitorUp :size="13" /> 2. Bildschirm</button>
         </div>
         <div class="h-[460px]" @dragover.prevent="ueber = 'm'" @dragleave="ueber = ''" @drop.prevent="ablegen($event, 'STEP')">
           <div v-if="modell && fenster.modell" class="leer">

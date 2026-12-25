@@ -314,9 +314,9 @@ class TestRechnung(IntegrationTestCase):
 			rechnung.zahlung_erfassen(r["id"], 300)  # mehr als offen
 		with self.assertRaises(frappe.ValidationError):
 			rechnung.zahlung_erfassen(r["id"], 0)
-		x = rechnung.zahlung_erfassen(r["id"], 209.4, zahlungsdatum="2026-12-24")
+		x = rechnung.zahlung_erfassen(r["id"], 209.4, zahlungsdatum=add_days(today(), 1))
 		self.assertEqual((x["status"], x["bezahlt"], x["offen"]), ("Bezahlt", 309.4, 0))
-		self.assertEqual([(z["betrag"], z["datum"]) for z in x["zahlungen"]], [(100.0, str(today())), (209.4, "2026-12-24")])
+		self.assertEqual([(z["betrag"], z["datum"]) for z in x["zahlungen"]], [(100.0, str(today())), (209.4, str(add_days(today(), 1)))])
 		with self.assertRaises(frappe.ValidationError):
 			rechnung.zahlung_erfassen(r["id"], 1)  # schon bezahlt
 		zid = x["zahlungen"][1]["id"]

@@ -41,6 +41,15 @@ export const useWiederholung = defineStore('wiederholung', () => {
   return { daten, anfordern, vergessen };
 });
 
+// Zu welchem Zeichnungsstand zuletzt gefertigt wurde: Fertigung in CNC One, sonst der neueste von Hand eingefügte alte
+// Stand mit „so gefertigt“. { revision, text } oder null (nie gefertigt oder Stand unbekannt).
+export function zuletztGefertigt(d, { auftrag = '', fertigung = '' } = {}) {
+  const f = (d?.fertigungen ?? []).find((x) => x.id !== fertigung && (!auftrag || x.auftrag !== auftrag) && (x.status === 'Fertig' || x.produziert > 0));
+  if (f) return { revision: f.revision ?? '', text: `${f.auftrag || f.id}${f.datum ? `, ${new Date(f.datum).toLocaleDateString('de-DE')}` : ''}` };
+  const a = d?.altstaende?.[0];
+  return a ? { revision: a.revision, text: a.notiz || 'vor CNC One' } : null;
+}
+
 // Stand für ein Bauteil, ohne den Beleg, in dem es gerade gezeigt wird (sonst wäre jedes Teil „schon kalkuliert“).
 // { art: 'gefertigt' | 'kalkuliert' | '', text } — gefertigt geht vor kalkuliert.
 export function wiederholStand(d, { angebot = '', auftrag = '', fertigung = '', frueher = false } = {}) {
@@ -48,10 +57,11 @@ export function wiederholStand(d, { angebot = '', auftrag = '', fertigung = '', 
   const fert = (d?.fertigungen ?? []).filter((f) => f.id !== fertigung && (!auftrag || f.auftrag !== auftrag) && (f.status === 'Fertig' || f.produziert > 0));
   const ang = (d?.angebote ?? []).filter((a) => a.id !== angebot);
   const datum = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '');
-  if (fert.length || d?.frueher || frueher) {
+  if (fert.length || d?.frueher || frueher || d?.altstaende?.length) {
     const teile = [];
-    if (fert.length) teile.push(`${fert.length}× gefertigt, zuletzt ${datum(fert[0].datum)} (${fert[0].auftrag || fert[0].id})`);
-    if (d?.frueher || frueher) teile.push('schon vor CNC One gefertigt');
+    if (fert.length) teile.push(`${fert.length}× gefertigt, zuletzt ${datum(fert[0].datum)} (${fert[0].auftrag || fert[0].id}${fert[0].revision ? `, Rev. ${fert[0].revision}` : ''})`);
+    const alt = d?.altstaende?.[0];
+    if (d?.frueher || frueher || alt) teile.push(`schon vor CNC One gefertigt${alt ? ` (Rev. ${alt.revision || '–'}${alt.notiz ? `, ${alt.notiz}` : ''})` : ''}`);
     if (ang.length) teile.push(`${ang.length} Angebot${ang.length === 1 ? '' : 'e'}`);
     return { art: 'gefertigt', text: `Wiederholteil: ${teile.join(' · ')}` };
   }

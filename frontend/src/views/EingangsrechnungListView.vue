@@ -31,6 +31,7 @@ const vorgefiltert = computed(() => {
   return liste.value.filter((r) => FILTER[filter.value](r) && (!q || `${r.id} ${r.lieferantName} ${r.lieferantId} ${r.rechnungsnr} ${r.bestellreferenz}`.toLowerCase().includes(q)));
 });
 const zeilen = ref([]);
+const anzahl = ref(0); // nach den Spaltenfiltern
 const beschriftungen = { status: 'Status', lieferantName: 'Rechnungssteller', rechnungsnr: 'Rechnungsnummer', rechnungsdatum: 'Rechnungsdatum', faelligAm: 'Fällig am', brutto: 'Brutto', format: 'Format' };
 const offen = computed(() => liste.value.filter(FILTER.Offen));
 const summe = (l) => l.reduce((n, r) => n + (r.brutto || 0), 0);
@@ -40,10 +41,10 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–');
 const SPALTEN = [
   { key: 'lieferantName', label: 'Rechnungssteller' },
   { key: 'rechnungsnr', label: 'Rechnungsnummer' },
-  { key: 'rechnungsdatum', label: 'Datum' },
+  { key: 'rechnungsdatum', label: 'Datum', typ: 'datum' },
   { key: 'bestellreferenz', label: 'Bestellung' },
   { key: 'format', label: 'Format' },
-  { key: 'faelligAm', label: 'Fällig' },
+  { key: 'faelligAm', label: 'Fällig', typ: 'datum' },
   { key: 'brutto', label: 'Brutto', rechts: true },
   { key: 'status', label: 'Status' },
 ];
@@ -94,7 +95,7 @@ watch(() => ui.abgelegt, (x) => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1500px]">
+  <div class="mx-auto max-w-[1800px]">
     <RechnungNav />
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <div class="rounded-2xl bg-surface2 px-4 py-2.5"><div class="label">Offen (Neu und geprüft)</div><div class="text-xl font-semibold tnum">{{ eur(summe(offen)) }}</div><div class="text-[11px] text-mute">{{ offen.length }} Rechnung{{ offen.length === 1 ? '' : 'en' }}</div></div>
@@ -112,13 +113,13 @@ watch(() => ui.abgelegt, (x) => {
         <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input v-model="suche" class="field !w-64 !pl-9" placeholder="Lieferant, Nummer, Bestellung …" />
       </label>
-      <span class="ml-auto text-sm text-mute tnum">{{ zeilen.length }} von {{ liste.length }}</span>
+      <span class="ml-auto text-sm text-mute tnum">{{ anzahl }} von {{ liste.length }}</span>
     </div>
-    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="eingangsrechnungen" :beschriftungen="beschriftungen" :standard-angeheftet="['lieferantName']" />
+    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="eingangsrechnungen" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
 
     <div v-if="!geladen" class="card p-6 text-sm text-mute">Wird geladen …</div>
-    <ListenTabelle v-else :spalten="SPALTEN" :zeilen="zeilen" :link="(r) => `/eingangsrechnungen/${r.id}`" min-breite="1000px">
-      <template #lieferantName="{ x }"><div class="flex items-center gap-2"><span class="truncate font-medium">{{ x.lieferantName || 'Rechnungssteller fehlt' }}</span><span v-if="!x.lieferantId" class="text-xs text-warn">kein Lieferant</span><AlertTriangle v-if="x.hinweise.length" :size="14" class="shrink-0 text-warn" :title="x.hinweise.join('\n')" /></div><div class="text-[11px] text-mute tnum">{{ x.id }}</div></template>
+    <ListenTabelle v-else :spalten="SPALTEN" :zeilen="zeilen" v-model:anzahl="anzahl" modul="eingangsrechnungen" :link="(r) => `/eingangsrechnungen/${r.id}`" min-breite="1000px">
+      <template #lieferantName="{ x }"><div class="flex items-center gap-2"><span class="[overflow-wrap:anywhere] font-medium">{{ x.lieferantName || 'Rechnungssteller fehlt' }}</span><span v-if="!x.lieferantId" class="text-xs text-warn">kein Lieferant</span><AlertTriangle v-if="x.hinweise.length" :size="14" class="shrink-0 text-warn" :title="x.hinweise.join('\n')" /></div><div class="text-[11px] text-mute tnum">{{ x.id }}</div></template>
       <template #rechnungsnr="{ x }"><span class="tnum">{{ x.rechnungsnr || 'ohne Nummer' }}</span></template>
       <template #rechnungsdatum="{ x }"><span class="tnum">{{ de(x.rechnungsdatum) }}</span></template>
       <template #bestellreferenz="{ x }"><span class="tnum">{{ x.bestellreferenz || '–' }}</span></template>

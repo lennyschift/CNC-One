@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { stuecke, regelAnlernen, revisionAusName, revisionVergleichen, revisionPruefen } from './revision.js';
+import { altGegenNeu, stuecke, regelAnlernen, revisionAusName, revisionVergleichen, revisionPruefen } from './revision.js';
 
 describe('Revision aus dem Dateinamen', () => {
   const regel = regelAnlernen('216039_10241758_dra_B.pdf', 3);
@@ -35,5 +35,19 @@ describe('Revisionen vergleichen', () => {
     expect(revisionPruefen('A', ['A', 'B'], 'B').stufe).toBe('gleich');
     expect(revisionPruefen('A', ['C'], 'C').stufe).toBe('warn');
     expect(revisionPruefen('B', [], '')).toBeNull();
+  });
+});
+
+describe('altGegenNeu', () => {
+  const neu = { revision: 'C', zeichnung: '/c.pdf', stepDatei: '/c.step' };
+  it('vergleicht nur, was es auf beiden Seiten gibt', () => {
+    const r = altGegenNeu({ revision: 'B', zeichnung: '/b.pdf', stepDatei: '' }, neu);
+    expect(r.alt).toEqual({ revision: 'B', zeichnung: '/b.pdf', stepDatei: '' });
+    expect(r.neu).toEqual({ revision: 'C', zeichnung: '/c.pdf', stepDatei: '' });
+  });
+  it('erkennt dieselbe Datei und fehlende Gegenstücke', () => {
+    expect(altGegenNeu({ zeichnung: '/c.pdf' }, neu)).toMatchObject({ alt: null, gleich: true });
+    expect(altGegenNeu({ stepDatei: '/b.step' }, { zeichnung: '/c.pdf' })).toMatchObject({ alt: null, gleich: false });
+    expect(altGegenNeu({ zeichnung: '/b.pdf', stepDatei: '/c.step' }, neu).alt).toEqual({ revision: '', zeichnung: '/b.pdf', stepDatei: '' });
   });
 });

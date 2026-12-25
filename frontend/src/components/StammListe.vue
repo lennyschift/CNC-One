@@ -2,7 +2,6 @@
 // Liste mit Suche und Bearbeiten-Dialog für einfache Stammdaten (Lieferanten, Maschinen, Materialien).
 // Welche Spalten und Felder es gibt, steht in der Beschreibung `felder`, die die Seite übergibt.
 import { ref, computed, onMounted } from 'vue';
-import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { Plus, Search } from '@lucide/vue';
 import StammNav from './StammNav.vue';
 import StammDialog from './StammDialog.vue';
@@ -10,6 +9,7 @@ import MailFeld from './MailFeld.vue';
 import NumField from './NumField.vue';
 import Toggle from './Toggle.vue';
 import FilterLeiste from './FilterLeiste.vue';
+import ListenTabelle from './ListenTabelle.vue';
 import { useStammdaten } from '../stores/stammdaten.js';
 import { eur } from '../lib/format.js';
 
@@ -72,10 +72,21 @@ const anzeige = (x, key) => {
   return v || '–';
 };
 const kopf = (key) => (props.kopfnamen[key] ?? (key === 'name' ? 'Name' : props.felder.find((g) => g.key === key)?.label ?? key));
+// Tabelle: Name und die Spalten der Seite; eigene Zellen (Slot „zelle“) ohne Wert am Eintrag lassen sich nur verschieben
+const tabelle = computed(() => [{ key: 'name', label: kopf('name'), minBreite: '200px' }, ...props.spalten.map((key) => {
+  const f = props.felder.find((g) => g.key === key);
+  const auswahl = f?.typ === 'auswahl';
+  const eigene = !f && !liste.value.some((x) => key in x);
+  return {
+    key, label: kopf(key), sortierbar: !eigene, filterbar: !eigene, einzeilig: false,
+    wert: (x) => (auswahl ? (x[key] ? anzeige(x, key) : '') : Array.isArray(x[key]) ? x[key].join(', ') : x[key]),
+    filter: (x) => (auswahl ? (x[key] ? anzeige(x, key) : '') : x[key]),
+  };
+})]);
 </script>
 
 <template>
-  <div :class="nav ? 'mx-auto max-w-[1100px]' : ''">
+  <div :class="nav ? 'mx-auto max-w-[1800px]' : ''">
     <StammNav v-if="nav" />
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <div class="mr-auto"><p class="text-sm text-mute">{{ beschreibung }}</p></div>
@@ -89,18 +100,11 @@ const kopf = (key) => (props.kopfnamen[key] ?? (key === 'name' ? 'Name' : props.
 
     <slot name="filter" />
     <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" :modul="`stamm-${art}`" :beschriftungen="beschriftungen" />
-    <div class="card overflow-hidden">
-      <div class="grid items-center gap-4 border-b border-line bg-surface2 px-5 py-2.5 text-xs font-medium text-mute" :style="{ gridTemplateColumns: `minmax(180px,1.4fr) repeat(${spalten.length}, minmax(80px,1fr))` }">
-        <span>{{ kopf('name') }}</span><span v-for="s in spalten" :key="s">{{ kopf(s) }}</span>
-      </div>
-      <div v-auto-animate>
-        <button v-for="x in zeilen" :key="x.id" class="grid w-full items-center gap-4 border-b border-line px-5 py-3 text-left text-sm transition last:border-0 hover:bg-surface2" :style="{ gridTemplateColumns: `minmax(180px,1.4fr) repeat(${spalten.length}, minmax(80px,1fr))` }" @click="oeffnen(x)">
-          <span class="flex items-center gap-2.5 font-medium"><slot name="name" :x="x"><component :is="icon" :size="16" class="text-mute" />{{ x.name }}</slot><span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span>
-          <span v-for="s in spalten" :key="s" class="min-w-0 break-words text-mute tnum"><slot name="zelle" :x="x" :s="s">{{ anzeige(x, s) }}</slot></span>
-        </button>
-      </div>
-      <p v-if="!zeilen.length" class="px-6 py-12 text-center text-sm text-mute">{{ store.listen[art] === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : `Noch keine ${einzahl}-Einträge.` }}</p>
-    </div>
+    <ListenTabelle :spalten="tabelle" :zeilen="zeilen" :modul="`stamm-${art}`" min-breite="760px" @oeffnen="oeffnen">
+      <template #name="{ x }"><span class="flex items-center gap-2.5 py-1 font-medium"><slot name="name" :x="x"><component :is="icon" :size="16" class="shrink-0 text-mute" />{{ x.name }}</slot><span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span></template>
+      <template v-for="s in spalten" :key="s" #[s]="{ x }"><span class="break-words text-mute tnum"><slot name="zelle" :x="x" :s="s">{{ anzeige(x, s) }}</slot></span></template>
+      <template #leer><p class="px-6 py-12 text-center text-sm text-mute">{{ store.listen[art] === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : `Noch keine ${einzahl}-Einträge.` }}</p></template>
+    </ListenTabelle>
 
     <StammDialog v-if="bearbeitet" :breite="dialogBreite" :titel="neu ? `Neu: ${einzahl}` : bearbeitet.name" :untertitel="neu ? '' : einzahl" :neu="neu" :schreibgeschuetzt="!darf" :speichert="speichert" :gueltig="!!bearbeitet.name.trim()" @schliessen="bearbeitet = null" @speichern="speichern" @loeschen="loeschen">
       <label class="block"><span class="label mb-1 block">Name</span>

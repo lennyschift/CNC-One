@@ -1,7 +1,7 @@
 <script setup>
 import FilterLeiste from '../components/FilterLeiste.vue';
+import ListenTabelle from '../components/ListenTabelle.vue';
 import { ref, computed, onMounted } from 'vue';
-import { vAutoAnimate } from '@formkit/auto-animate/vue';
 import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark, ClipboardCheck, ChevronDown, Mail } from '@lucide/vue';
 import KundeSchwaerzen from '../components/KundeSchwaerzen.vue';
 import { ZEUGNISSE, zeugnisKurz } from '../lib/werkstoffbaum.js';
@@ -34,6 +34,11 @@ const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
   return liste.value.filter((k) => (inaktive.value || k.aktiv) && (!q || `${k.name} ${k.kuerzel} ${k.id} ${ort(k)} ${kontakt(k)} ${k.ustId}`.toLowerCase().includes(q)));
 });
+
+const SPALTEN = [
+  { key: 'name', label: 'Name', minBreite: '200px' }, { key: 'kuerzel', label: 'Kürzel' }, { key: 'ort', label: 'Ort', wert: ort },
+  { key: 'kontakt', label: 'Ansprechpartner', wert: kontakt, filter: (k) => k.kontakte.map((c) => [c.vorname, c.nachname].filter(Boolean).join(' ')) }, { key: 'id', label: 'Nummer', einzeilig: true },
+];
 
 const leerAdresse = () => ({ typ: 'Rechnung und Lieferung', strasse: '', plz: '', ort: '', land: '', standard: false });
 const TELEFON_ARTEN = ['Arbeit', 'Mobil', 'Zentrale', 'Fax', 'Privat', 'Sonstige'];
@@ -124,7 +129,7 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1100px]">
+  <div class="mx-auto max-w-[1800px]">
     <StammNav />
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <p class="mr-auto text-sm text-mute">Firmen, für die Angebote, Aufträge und Rechnungen entstehen.</p>
@@ -136,22 +141,12 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
       <button v-if="darf" class="btn btn-primary" @click="oeffnen()"><Plus :size="16" /> Neuer Kunde</button>
     </div>
 
-    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="kunden" :beschriftungen="beschriftungen" :standard-angeheftet="['adressen.ort']" />
-    <div class="card overflow-hidden">
-      <div class="grid grid-cols-[minmax(200px,1.6fr)_80px_minmax(120px,1fr)_minmax(120px,1fr)_100px] items-center gap-4 border-b border-line bg-surface2 px-5 py-2.5 text-xs font-medium text-mute">
-        <span>Name</span><span>Kürzel</span><span>Ort</span><span>Ansprechpartner</span><span>Nummer</span>
-      </div>
-      <div v-auto-animate>
-        <button v-for="x in zeilen" :key="x.id" class="grid w-full grid-cols-[minmax(200px,1.6fr)_80px_minmax(120px,1fr)_minmax(120px,1fr)_100px] items-center gap-4 border-b border-line px-5 py-3 text-left text-sm transition last:border-0 hover:bg-surface2" @click="oeffnen(x)">
-          <span class="flex items-center gap-2.5 font-medium"><Building2 :size="16" class="text-mute" />{{ x.name }}<span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span>
-          <span class="text-mute">{{ x.kuerzel || '–' }}</span>
-          <span class="truncate text-mute">{{ ort(x) || '–' }}</span>
-          <span class="truncate text-mute">{{ kontakt(x) || '–' }}</span>
-          <span class="text-mute tnum">{{ x.id }}</span>
-        </button>
-      </div>
-      <p v-if="!zeilen.length" class="px-6 py-12 text-center text-sm text-mute">{{ store.listen.kunde === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : 'Noch keine Kunden.' }}</p>
-    </div>
+    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="kunden" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
+    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" modul="kunden" min-breite="760px" @oeffnen="oeffnen">
+      <template #name="{ x }"><span class="flex items-center gap-2.5 py-1 font-medium"><Building2 :size="16" class="shrink-0 text-mute" /><span class="[overflow-wrap:anywhere]">{{ x.name }}</span><span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span></template>
+      <template #id="{ x }"><span class="tnum">{{ x.id }}</span></template>
+      <template #leer><p class="px-6 py-12 text-center text-sm text-mute">{{ store.listen.kunde === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : 'Noch keine Kunden.' }}</p></template>
+    </ListenTabelle>
 
     <StammDialog v-if="k" :titel="neu ? 'Neuer Kunde' : k.name" :untertitel="neu ? '' : k.id" breite="1180px" :neu="neu" :schreibgeschuetzt="!darf" :speichert="speichert" :gueltig="!!k.name.trim()" @schliessen="k = null" @speichern="speichern" @loeschen="loeschen">
       <nav class="-mt-1 flex flex-wrap gap-1 border-b border-line pb-2" role="tablist">

@@ -113,7 +113,7 @@ const akzent = { Offen: 'bg-mute', 'In Fertigung': 'bg-warn', Fertig: 'bg-ok' };
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1600px]">
+  <div class="mx-auto max-w-[1800px]">
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <div class="flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
         <button v-for="a in ANSICHTEN" :key="a.id" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition" :class="ansicht === a.id ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="ansicht = a.id"><component :is="a.icon" :size="15" /> {{ a.label }}</button>
@@ -174,7 +174,7 @@ const akzent = { Offen: 'bg-mute', 'In Fertigung': 'bg-warn', Fertig: 'bg-ok' };
       </div>
     </template>
 
-    <FertigungListe v-else-if="ansicht === 'liste'" :liste="gefiltert" :parallel-zu="parallelZu" />
+    <FertigungListe v-else-if="ansicht === 'liste'" :liste="gefiltert" :filter-aus="!!auftragFilter" :parallel-zu="parallelZu" />
     <FertigungKalender v-else-if="ansicht === 'kalender'" :liste="gefiltert" :maschinen="maschinen" />
     <FertigungAuslastung v-else-if="ansicht === 'auslastung'" :liste="gefiltert" :maschinen="maschinen" />
     <FertigungAuswertung v-else-if="ansicht === 'auswertung'" :liste="gefiltert" />

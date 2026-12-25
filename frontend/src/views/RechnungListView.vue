@@ -38,6 +38,7 @@ const passt = (r) => {
 };
 // Filter (anpassbar, siehe FilterLeiste): erst die Schnellfilter oben, dann die gespeicherten/angehefteten Filter
 const zeilen = ref([]);
+const anzahl = ref(0); // nach den Spaltenfiltern
 const beschriftungen = {'status': 'Status', 'kundeName': 'Kunde', 'nummer': 'Rechnungsnummer', 'projekt': 'Projekt', 'netto': 'Netto', 'brutto': 'Brutto', 'datum': 'Rechnungsdatum', 'faelligAm': 'Fällig am', 'tageUeberfaellig': 'Tage überfällig', 'auftragId': 'Auftrag'};
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
@@ -50,9 +51,9 @@ const SPALTEN = [
   { key: 'kundeName', label: 'Kunde' },
   { key: 'projekt', label: 'Projekt', wert: projektVon },
   { key: 'auftragId', label: 'Auftrag' },
-  { key: 'art', label: 'Art' },
-  { key: 'rechnungsdatum', label: 'Datum' },
-  { key: 'faelligAm', label: 'Fällig' },
+  { key: 'art', label: 'Art', wert: (r) => r.art || 'Rechnung' },
+  { key: 'rechnungsdatum', label: 'Datum', typ: 'datum' },
+  { key: 'faelligAm', label: 'Fällig', typ: 'datum' },
   { key: 'brutto', label: 'Brutto', rechts: true },
   { key: 'offen', label: 'Offen', rechts: true, wert: (r) => (offenStatus(r) ? r.offen : 0) },
   { key: 'status', label: 'Status' },
@@ -60,13 +61,13 @@ const SPALTEN = [
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1500px]">
+  <div class="mx-auto max-w-[1800px]">
     <RechnungNav />
     <div class="mb-4 flex flex-wrap items-center gap-3">
       <div class="rounded-2xl bg-surface2 px-4 py-2.5"><div class="label">Offene Posten</div><div class="text-xl font-semibold tnum">{{ eur(summe(offene)) }}</div><div class="text-[11px] text-mute">{{ offene.length }} Rechnung{{ offene.length === 1 ? '' : 'en' }}</div></div>
       <div v-if="ueberfaellige.length" class="rounded-2xl bg-accent-soft px-4 py-2.5 text-accent"><div class="label !text-accent">Überfällig</div><div class="text-xl font-semibold tnum">{{ eur(summe(ueberfaellige)) }}</div><div class="text-[11px]">{{ ueberfaellige.length }} Rechnung{{ ueberfaellige.length === 1 ? '' : 'en' }}</div></div>
       <button v-if="store.nichtBerechnet.length" type="button" class="rounded-2xl bg-warn/10 px-4 py-2.5 text-left text-warn transition hover:bg-warn/15" @click="vergessenOffen = !vergessenOffen"><div class="label !text-warn">Geliefert, nicht berechnet</div><div class="text-xl font-semibold tnum">{{ eur(summeVergessen) }}</div><div class="text-[11px]">netto · {{ store.nichtBerechnet.length }} Auftr{{ store.nichtBerechnet.length === 1 ? 'ag' : 'äge' }}</div></button>
-      <span class="ml-auto text-sm text-mute tnum">{{ zeilen.length }} von {{ store.rechnungen.length }}</span>
+      <span class="ml-auto text-sm text-mute tnum">{{ anzahl }} von {{ store.rechnungen.length }}</span>
     </div>
     <!-- Komplett ausgelieferte Aufträge ohne (vollständige) Rechnung -->
     <section v-if="store.nichtBerechnet.length && vergessenOffen" class="card mb-5 overflow-hidden border-warn/40">
@@ -96,10 +97,10 @@ const SPALTEN = [
       </label>
     </div>
 
-    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="rechnungen" :beschriftungen="beschriftungen" :standard-angeheftet="['kundeName']" />
-    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(r) => `/rechnungen/${r.id}`" min-breite="1100px">
+    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="rechnungen" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
+    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" v-model:anzahl="anzahl" modul="rechnungen" :link="(r) => `/rechnungen/${r.id}`" min-breite="1100px">
       <template #nummer="{ x }"><span class="font-semibold tnum" :class="x.status === 'Storniert' ? 'text-mute line-through' : ''">{{ x.nummer || 'Entwurf' }}</span></template>
-      <template #kundeName="{ x }"><div class="truncate">{{ x.kundeName }}</div><div v-if="x.kundenbestellnr" class="truncate text-xs text-mute">Bestellung {{ x.kundenbestellnr }}</div></template>
+      <template #kundeName="{ x }"><div class="[overflow-wrap:anywhere]">{{ x.kundeName }}</div><div v-if="x.kundenbestellnr" class="[overflow-wrap:anywhere] text-xs text-mute">Bestellung {{ x.kundenbestellnr }}</div></template>
       <template #projekt="{ x }"><ProjektMarke v-if="projektVon(x)" :projekt="projektVon(x)" /><span v-else class="text-mute">–</span></template>
       <template #auftragId="{ x }"><span class="tnum">{{ x.auftragId || '–' }}</span></template>
       <template #art="{ x }"><span class="text-xs">{{ x.art || 'Rechnung' }}</span></template>

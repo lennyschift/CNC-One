@@ -34,7 +34,7 @@ def _revisionen(bauteil):
 	aktuell = frappe.db.get_value("Bauteil", bauteil, "revision") or ""
 	zeilen = frappe.get_all(
 		"Bauteil Revision", filters={"parent": bauteil, "parenttype": "Bauteil"}, order_by="idx asc",
-		fields=["revision", "zeichnung", "step_datei", "vorschaubild", "angebot", "datum"],
+		fields=["name", "revision", "zeichnung", "step_datei", "vorschaubild", "angebot", "datum", "von_hand", "gefertigt", "notiz"],
 	)
 	return {
 		"bauteilRevision": aktuell, "bauteilRevisionen": list(dict.fromkeys(r for r in namen if r)),

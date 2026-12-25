@@ -56,7 +56,7 @@ const SPALTEN = [
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1100px]">
+  <div class="mx-auto max-w-[1800px]">
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <div class="flex gap-1 rounded-xl border border-line bg-surface p-1">
         <button class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition" :class="gruppe === 'fertig' ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="gruppe = 'fertig'"><Package :size="15" /> Fertigbauteil Lager</button>
@@ -76,7 +76,7 @@ const SPALTEN = [
       </div>
 
       <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="lager" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
-      <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" zeilen-key="bauteilId" min-breite="800px" @oeffnen="oeffnen">
+      <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" modul="lager" zeilen-key="bauteilId" min-breite="800px" @oeffnen="oeffnen">
         <template #bauteil="{ x }"><div class="flex items-center gap-3"><PartImage :teil="x.teil" :groesse="36" /><div class="min-w-0"><div class="font-medium [overflow-wrap:anywhere]">{{ x.teil.name || 'Ohne Bezeichnung' }}</div><div v-if="x.teil.material" class="text-xs text-mute [overflow-wrap:anywhere]">{{ x.teil.material }}</div></div></div></template>
         <template #teilenummer="{ x }"><span class="tnum">{{ x.teil.teilenummer || '–' }}</span></template>
         <template #zeichnungsnr="{ x }"><span class="tnum">{{ x.teil.zeichnungsnr || '–' }}</span></template>

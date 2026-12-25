@@ -41,6 +41,7 @@ const passtZuAngebot = (x) => angebotFilter.value === 'alle' || x.angebotId === 
 
 // Filter (anpassbar, siehe FilterLeiste): erst die Schnellfilter oben, dann die gespeicherten/angehefteten Filter
 const zeilen = ref([]);
+const anzahl = ref(0); // nach den Spaltenfiltern
 const beschriftungen = {'status': 'Status', 'lieferantName': 'Lieferant', 'art': 'Art', 'angebotId': 'Angebot', 'kundeName': 'Kunde', 'vorgang': 'Vorgang', 'positionen.teil.name': 'Bezeichnung / Bauteil', 'positionen.teil.material': 'Werkstoff', 'positionen.agName': 'Leistung', 'erstellt': 'Angelegt am', 'zuschlag': 'Zuschlag', 'neueAntwort': 'Neue Antwort', 'versendetAm': 'Per Mail versendet am'};
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
@@ -57,11 +58,11 @@ const de = (iso) => new Date(iso).toLocaleDateString('de-DE');
 const kunde = (x) => x.kundeName || belege.angebot(x.angebotId)?.kopf.kundeName || '';
 const SPALTEN = [
   { key: 'id', label: 'Nummer', breite: '130px' },
-  { key: 'inhalt', label: 'Inhalt', wert: (x) => titel(x) },
+  { key: 'inhalt', label: 'Inhalt', minBreite: '240px', wert: (x) => titel(x), filter: (x) => x.positionen.flatMap((p) => [p.teil.name, p.teil.teilenummer, p.agName]) },
   { key: 'lieferantName', label: 'Lieferant' },
   { key: 'bezug', label: 'Bezug', wert: (x) => x.angebotId || x.art },
   { key: 'kunde', label: 'Kunde', wert: kunde },
-  { key: 'erstellt', label: 'Angelegt' },
+  { key: 'erstellt', label: 'Angelegt', typ: 'datum' },
   { key: 'status', label: 'Status' },
 ];
 const titel = (x) => {
@@ -71,7 +72,7 @@ const titel = (x) => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1500px]">
+  <div class="mx-auto max-w-[1800px]">
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <div class="flex gap-1 rounded-xl border border-line bg-surface p-1">
         <button v-for="f in filterListe" :key="f" class="rounded-lg px-3 py-1.5 text-sm transition" :class="filter === f ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="filter = f">{{ f }}</button>
@@ -84,22 +85,22 @@ const titel = (x) => {
         <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input v-model="suche" class="field !w-60 !pl-9" placeholder="Nummer, Lieferant, Bauteil …" />
       </label>
-      <span class="ml-auto text-sm text-mute tnum">{{ zeilen.length }} von {{ a.liste.length }}</span>
+      <span class="ml-auto text-sm text-mute tnum">{{ anzahl }} von {{ a.liste.length }}</span>
       <button class="btn" title="Angebots-PDFs von Lieferanten einlesen und vergleichen, auch wenn die Anfrage außerhalb von CNC One lief" @click="einlesenDialog = true"><ScanText :size="16" /> Angebote einlesen</button>
       <button class="btn btn-primary" @click="neuDialog = true"><Plus :size="16" /> Neue Anfrage</button>
     </div>
     <FreieAnfrageDialog v-if="neuDialog" @schliessen="neuDialog = false" @angelegt="angelegt" />
     <AngeboteVergleichDialog v-if="einlesenDialog" @schliessen="einlesenDialog = false" />
 
-    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="anfragen" :beschriftungen="beschriftungen" :standard-angeheftet="['lieferantName']" />
-    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(x) => `/anfragen/${x.id}`" min-breite="1000px">
+    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="anfragen" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
+    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" v-model:anzahl="anzahl" modul="anfragen" :link="(x) => `/anfragen/${x.id}`" min-breite="1000px">
       <template #id="{ x }"><span class="font-semibold tnum">{{ x.id }}</span></template>
       <template #inhalt="{ x }"><div class="flex items-center gap-3">
               <div class="flex shrink-0 -space-x-2.5">
                 <PartImage v-for="(p, i) in x.positionen.slice(0, 3)" :key="i" :teil="p.teil" :groesse="34" class="ring-2 ring-surface" />
                 <div v-if="x.positionen.length > 3" class="grid h-[34px] w-[34px] place-items-center rounded-lg border border-line bg-surface2 text-[10px] font-medium text-mute ring-2 ring-surface">+{{ x.positionen.length - 3 }}</div>
               </div>
-              <div class="min-w-0 max-w-[220px]"><div class="truncate font-medium">{{ titel(x) }}</div><div class="truncate text-xs text-mute">{{ x.positionen.length }} Position{{ x.positionen.length === 1 ? '' : 'en' }}</div></div>
+              <div class="min-w-0"><div class="[overflow-wrap:anywhere] font-medium">{{ titel(x) }}</div><div class="[overflow-wrap:anywhere] text-xs text-mute">{{ x.positionen.length }} Position{{ x.positionen.length === 1 ? '' : 'en' }}</div></div>
             </div></template>
       <template #bezug="{ x }">
         <span v-if="x.angebotId" class="inline-flex items-center gap-1 text-xs tnum"><FileText :size="12" class="text-mute" /> {{ x.angebotId }}</span>

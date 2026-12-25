@@ -9,7 +9,10 @@
   "step_datei",
   "vorschaubild",
   "angebot",
-  "datum"
+  "datum",
+  "von_hand",
+  "gefertigt",
+  "notiz"
  ],
  "fields": [
   {
@@ -47,10 +50,26 @@
    "fieldtype": "Datetime",
    "label": "Übernommen am",
    "read_only": 1
+  },
+  {
+   "fieldname": "von_hand",
+   "fieldtype": "Check",
+   "label": "Von Hand eingefügt (alter Stand)",
+   "read_only": 1
+  },
+  {
+   "fieldname": "gefertigt",
+   "fieldtype": "Check",
+   "label": "So gefertigt (vor CNC One)"
+  },
+  {
+   "fieldname": "notiz",
+   "fieldtype": "Data",
+   "label": "Notiz zum alten Stand"
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-24 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Bauteil Revision",

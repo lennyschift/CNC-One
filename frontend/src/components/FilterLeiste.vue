@@ -7,7 +7,8 @@ import { ref, computed, watch, onMounted } from 'vue';
 import { onClickOutside, useDebounceFn } from '@vueuse/core';
 import { call } from '../data/api.js';
 import { ListFilter, Plus, X, Pin, PinOff, Bookmark, Trash2, Search, ArrowUpDown, ArrowUp, ArrowDown } from '@lucide/vue';
-import { felderAus, neuerFilter, anwenden, aktiv, beschreibung, sortieren } from '../lib/filter.js';
+import { felderAus, neuerFilter, anwenden, aktiv, beschreibung, sortieren } from '../lib/filter.js';
+import { spaltenAnsicht, spaltenAnsichtSetzen } from '../lib/tabellenStand.js';
 import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({
@@ -118,12 +119,13 @@ function fertig() { offen.value = null; }
 function ansichtSpeichern() {
   const name = (prompt('Name der Ansicht (z. B. „Offene Aufträge Alpha“):') || '').trim();
   if (!name) return;
-  ansichten.value = [...ansichten.value.filter((a) => a.name !== name), { name, filter: JSON.parse(JSON.stringify(filter.value)), sortierung: sortierung.value }];
+  ansichten.value = [...ansichten.value.filter((a) => a.name !== name), { name, filter: JSON.parse(JSON.stringify(filter.value)), sortierung: sortierung.value, spalten: spaltenAnsicht(props.modul) }];
   menu.value = false;
 }
 function ansichtLaden(a) {
   filter.value = JSON.parse(JSON.stringify(a.filter));
   if (a.sortierung !== undefined) sortierung.value = a.sortierung;
+  spaltenAnsichtSetzen(props.modul, a.spalten);
   menu.value = false; offen.value = null;
 }
 function ansichtLoeschen(a) { ansichten.value = ansichten.value.filter((x) => x !== a); }
@@ -177,7 +179,7 @@ function ansichtLoeschen(a) { ansichten.value = ansichten.value.filter((x) => x 
           <button type="button" class="flex min-w-0 flex-1 items-center gap-2 px-2.5 py-1.5 text-left text-sm" @click="ansichtLaden(a)"><Bookmark :size="13" class="text-mute" /><span class="truncate">{{ a.name }}</span></button>
           <button type="button" class="px-2 text-mute opacity-0 group-hover:opacity-100 hover:text-ink" title="Ansicht löschen" @click="ansichtLoeschen(a)"><Trash2 :size="13" /></button>
         </div>
-        <button type="button" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-accent hover:bg-surface2 disabled:opacity-40" :disabled="!anzahlAktiv" @click="ansichtSpeichern"><Plus :size="13" /> Aktuelle Filter als Ansicht speichern</button>
+        <button type="button" class="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm text-accent hover:bg-surface2 disabled:opacity-40" :disabled="!anzahlAktiv && !spaltenAnsicht(modul)?.filter.length" @click="ansichtSpeichern"><Plus :size="13" /> Aktuelle Filter als Ansicht speichern</button>
       </div>
     </div>
 

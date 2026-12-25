@@ -25,14 +25,16 @@ export async function pdfLaden(url) {
 // Öffnet das PDF in einem neuen Tab im PDF-Betrachter des Browsers: dort Drucken, Herunterladen oder Weiterleiten.
 // (Früher: Drucken über einen unsichtbaren Rahmen – Chrome lieferte dabei oft leere, weiße Seiten, auch bei „Als PDF speichern“.)
 // Der Tab wird sofort beim Klick geöffnet, sonst blockiert der Browser ihn als Popup; das PDF kommt nach dem Laden hinein.
-export async function pdfDrucken(url) {
+// `quelle`: Adresse oder Funktion, die die Bytes liefert (z. B. Zeichnung mit Notizen).
+const pdfHolen = (quelle) => (typeof quelle === 'function' ? quelle() : pdfLaden(quelle));
+export async function pdfDrucken(quelle) {
   const fenster = window.open('', '_blank');
   if (fenster) {
     try { fenster.document.title = 'PDF wird geladen …'; fenster.document.body.textContent = 'PDF wird geladen …'; } catch { /* egal */ }
   }
   let daten;
   try {
-    daten = await pdfLaden(url);
+    daten = await pdfHolen(quelle);
   } catch (e) {
     fenster?.close();
     throw e;
@@ -43,9 +45,15 @@ export async function pdfDrucken(url) {
   else throw new Error('Der Browser hat den neuen Tab blockiert. Bitte Popups für CNC One erlauben oder „PDF herunterladen“ nutzen.');
 }
 
+// Name für den Download-Ordner: ohne verbotene Zeichen und immer mit der passenden Endung
+export function dateiName(name, endung = 'pdf') {
+  const n = String(name || '').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Zeichnung';
+  return n.toLowerCase().endsWith(`.${endung}`) ? n : `${n}.${endung}`;
+}
+
 // Speichert das PDF unter einem sprechenden Namen im Download-Ordner (zum Weiterschicken oder Zeigen)
-export async function pdfHerunterladen(url, name = 'Beleg.pdf') {
-  const daten = await pdfLaden(url);
+export async function pdfHerunterladen(quelle, name = 'Beleg.pdf') {
+  const daten = await pdfHolen(quelle);
   const link = document.createElement('a');
   link.href = URL.createObjectURL(new Blob([daten], { type: 'application/pdf' }));
   link.download = name.replace(/[\\/:*?"<>|]+/g, '-');

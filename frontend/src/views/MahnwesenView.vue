@@ -36,15 +36,15 @@ const SPALTEN = [
   { key: 'stufe', label: 'Stufe' },
   { key: 'kundeName', label: 'Kunde' },
   { key: 'rechnungNummer', label: 'Rechnung' },
-  { key: 'datum', label: 'Datum' },
+  { key: 'datum', label: 'Datum', typ: 'datum' },
   { key: 'betrag', label: 'Betrag', rechts: true, wert: (m) => m.offenerBetrag + m.gebuehr },
-  { key: 'fristBis', label: 'Zahlen bis' },
+  { key: 'fristBis', label: 'Zahlen bis', typ: 'datum' },
   { key: 'status', label: 'Status' },
 ];
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1200px]">
+  <div class="mx-auto max-w-[1800px]">
     <RechnungNav />
 
     <section class="mb-8">
@@ -75,7 +75,7 @@ const SPALTEN = [
         <div class="flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1"><button v-for="f in filterListe" :key="f" class="rounded-lg px-3 py-1.5 text-sm transition" :class="filter === f ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="filter = f">{{ f }}</button></div>
       </div>
       <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="mahnungen" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
-      <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(m) => `/mahnungen/${m.id}`" min-breite="900px" leer-text="Noch keine Mahnungen in diesem Filter.">
+      <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" modul="mahnungen" :link="(m) => `/mahnungen/${m.id}`" min-breite="900px" leer-text="Noch keine Mahnungen in diesem Filter.">
         <template #id="{ x }"><span class="font-semibold tnum" :class="x.status === 'Zurückgezogen' ? 'text-mute line-through' : ''">{{ x.id }}</span></template>
         <template #rechnungNummer="{ x }"><span class="tnum">{{ x.rechnungNummer || '–' }}</span></template>
         <template #datum="{ x }"><span class="tnum">{{ de(x.datum) || '–' }}</span></template>

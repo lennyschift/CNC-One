@@ -52,19 +52,19 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–');
 const frist = (x) => (x.status === 'Entwurf' ? fristStand(x.kopf.angebotsfrist) : null);
 const SPALTEN = [
   { key: 'id', label: 'Nummer', breite: '130px' },
-  { key: 'bauteile', label: 'Bauteile', wert: (x) => x.positionen.length },
+  { key: 'bauteile', label: 'Bauteile', wert: (x) => x.positionen.length, filter: (x) => x.positionen.flatMap((p) => [p.teil.name, p.teil.teilenummer]), sortText: ['Wenige zuerst', 'Viele zuerst'] },
   { key: 'kunde', label: 'Kunde', wert: (x) => x.kopf.kundeName },
   { key: 'projekt', label: 'Projekt', wert: (x) => x.kopf.projekt },
   { key: 'anfrageNr', label: 'Anfragenr.', wert: (x) => x.kopf.anfrageNr },
-  { key: 'frist', label: 'Frist', wert: (x) => x.kopf.angebotsfrist || '' },
+  { key: 'frist', label: 'Frist', typ: 'datum', wert: (x) => x.kopf.angebotsfrist || '' },
   { key: 'netto', label: 'Netto', rechts: true },
-  { key: 'datum', label: 'Datum', wert: (x) => x.versandt ?? x.erstellt },
+  { key: 'datum', label: 'Datum', typ: 'datum', wert: (x) => x.versandt ?? x.erstellt },
   { key: 'status', label: 'Status', wert: (x) => x.anzeige },
 ];
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1500px]">
+  <div class="mx-auto max-w-[1800px]">
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div class="flex gap-1 rounded-xl border border-line bg-surface p-1">
         <button v-for="f in filterListe" :key="f" class="rounded-lg px-3 py-1.5 text-sm transition" :class="filter === f ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="filter = f">{{ f }}</button>
@@ -80,8 +80,8 @@ const SPALTEN = [
       <AbsageAuswertung :angebote="b.angebote.filter((x) => x.status === 'Abgelehnt')" @grund="grundFilter = $event" />
       <button v-if="grundFilter" class="mb-3 inline-flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1 text-xs font-medium text-accent" @click="grundFilter = ''">Grund: {{ grundFilter }} <X :size="12" /></button>
     </template>
-    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="angebote" :beschriftungen="beschriftungen" :standard-angeheftet="['kopf.kundeName']" />
-    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(x) => `/angebote/${x.id}`" min-breite="1050px">
+    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="angebote" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
+    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" modul="angebote" :link="(x) => `/angebote/${x.id}`" min-breite="1050px">
       <template #id="{ x }"><span class="font-semibold tnum">{{ x.id }}</span>
         <span v-if="anfragenZu(x).length" class="ml-1.5 inline-flex items-center gap-1 rounded-full bg-surface2 px-1.5 py-0.5 text-[10px]" :class="anfragenZu(x).every((z) => z.status !== 'Gesendet') ? 'text-ok' : 'text-warn'" title="Lieferantenanfragen zu diesem Angebot"><Send :size="10" />{{ anfragenZu(x).length }}</span>
       </template>
@@ -90,7 +90,7 @@ const SPALTEN = [
               <span v-if="x.positionen.length > 12" class="grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface2 text-[11px] font-medium text-mute">+{{ x.positionen.length - 12 }}</span>
               <span v-if="!x.positionen.length" class="text-mute">–</span>
             </div></template>
-      <template #kunde="{ x }"><div class="truncate">{{ x.kopf.kundeName || '–' }}</div><div v-if="ansprechpartner(x)" class="truncate text-xs text-mute">{{ ansprechpartner(x) }}</div></template>
+      <template #kunde="{ x }"><div class="[overflow-wrap:anywhere]">{{ x.kopf.kundeName || '–' }}</div><div v-if="ansprechpartner(x)" class="[overflow-wrap:anywhere] text-xs text-mute">{{ ansprechpartner(x) }}</div></template>
       <template #projekt="{ x }"><ProjektMarke v-if="x.kopf.projekt" :projekt="x.kopf.projekt" /><span v-else class="text-mute">–</span></template>
       <template #anfrageNr="{ x }"><span class="tnum">{{ x.kopf.anfrageNr || '–' }}</span></template>
       <template #frist="{ x }"><span class="tnum" :class="frist(x)?.klasse === 'text-accent' ? 'font-semibold text-accent' : ''">{{ x.kopf.angebotsfrist ? de(x.kopf.angebotsfrist) : '–' }}</span><div v-if="frist(x)" class="text-[11px]" :class="frist(x).klasse">{{ frist(x).text }}</div></template>

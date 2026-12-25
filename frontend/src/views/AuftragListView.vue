@@ -20,14 +20,14 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '–');
 const termin = (x) => x.positionen.filter((p) => !p.entfallen).map((p) => p.termin).filter(Boolean).sort()[0] ?? '';
 const SPALTEN = [
   { key: 'id', label: 'Nummer', breite: '130px' },
-  { key: 'bauteile', label: 'Bauteile', wert: (x) => x.positionen.length },
+  { key: 'bauteile', label: 'Bauteile', wert: (x) => x.positionen.length, filter: (x) => x.positionen.flatMap((p) => [p.teil.name, p.teil.teilenummer]), sortText: ['Wenige zuerst', 'Viele zuerst'] },
   { key: 'kunde', label: 'Kunde', wert: (x) => x.kundeName },
   { key: 'projekt', label: 'Projekt' },
   { key: 'kundenbestellnr', label: 'Bestellnr.' },
-  { key: 'termin', label: 'Liefertermin', wert: termin },
+  { key: 'termin', label: 'Liefertermin', typ: 'datum', wert: termin },
   { key: 'netto', label: 'Netto', rechts: true },
-  { key: 'datum', label: 'Angelegt' },
-  { key: 'status', label: 'Status' },
+  { key: 'datum', label: 'Angelegt', typ: 'datum' },
+  { key: 'status', label: 'Status', filter: (x) => [x.status, x.lieferung.geliefert ? x.lieferung.status : ''] },
 ];
 const suche = ref('');
 // Bauteile, die auch in anderen offenen Aufträgen laufen (lib/parallel.js): Marke in der Liste und Schnellfilter
@@ -42,6 +42,7 @@ const router = useRouter();
 function bestellungFertig(rec) { bestellung.value = false; router.push(`/auftraege/${rec.id}`); }
 // Filter (anpassbar, siehe FilterLeiste): erst die Schnellfilter oben, dann die gespeicherten/angehefteten Filter
 const zeilen = ref([]);
+const anzahl = ref(0); // nach den Spaltenfiltern
 const beschriftungen = {'status': 'Status', 'kundeName': 'Kunde', 'projekt': 'Projekt', 'kundenbestellnr': 'Bestellnummer des Kunden', 'kontaktName': 'Ansprechpartner', 'netto': 'Netto', 'datum': 'Angelegt am', 'lieferung.status': 'Lieferstand', 'abrechnung.status': 'Abrechnung', 'positionen.teil.name': 'Bauteil', 'positionen.teil.teilenummer': 'Teilenummer', 'positionen.teil.material': 'Werkstoff', 'positionen.termin': 'Liefertermin', 'ab.gesendetAm': 'AB gesendet am'};
 const vorgefiltert = computed(() => {
   const q = suche.value.trim().toLowerCase();
@@ -50,26 +51,26 @@ const vorgefiltert = computed(() => {
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1500px]">
+  <div class="mx-auto max-w-[1800px]">
     <div class="mb-5 flex flex-wrap items-center gap-3">
       <label class="relative">
         <Search :size="15" class="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-mute" />
         <input v-model="suche" class="field !w-64 !pl-9" placeholder="Nummer, Projekt, Kunde, Bestellung …" />
       </label>
       <button class="btn" :class="nurParallel ? '!border-accent !bg-accent-soft !text-accent' : ''" title="Nur Aufträge mit Bauteilen, die auch in einem anderen offenen Auftrag laufen (zusammen fertigen)" @click="nurParallel = !nurParallel"><Layers :size="15" /> Gleiche Teile</button>
-      <span class="ml-auto text-sm text-mute tnum">{{ zeilen.length }} von {{ b.auftraege.length }}</span>
+      <span class="ml-auto text-sm text-mute tnum">{{ anzahl }} von {{ b.auftraege.length }}</span>
       <button class="btn btn-primary" title="PDF der Bestellung einlesen, mit Angeboten und früheren Aufträgen abgleichen und als Auftrag anlegen" @click="bestellung = true"><FileUp :size="16" /> Auftrag aus Bestellung</button>
     </div>
-    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="auftraege" :beschriftungen="beschriftungen" :standard-angeheftet="['kundeName']" />
-    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" :link="(x) => `/auftraege/${x.id}`" min-breite="1100px">
-      <template #id="{ x }"><div class="font-semibold tnum">{{ x.id }}</div><div class="truncate text-[11px] text-mute">{{ x.angebote?.length ? `aus ${x.angebote.join(', ')}` : 'aus Bestellung' }}</div></template>
+    <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="auftraege" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
+    <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" v-model:anzahl="anzahl" modul="auftraege" :link="(x) => `/auftraege/${x.id}`" min-breite="1100px">
+      <template #id="{ x }"><div class="font-semibold tnum">{{ x.id }}</div><div class="[overflow-wrap:anywhere] text-[11px] text-mute">{{ x.angebote?.length ? `aus ${x.angebote.join(', ')}` : 'aus Bestellung' }}</div></template>
       <template #bauteile="{ x }"><div class="flex max-w-[330px] flex-wrap gap-1.5">
               <span v-for="(p, i) in x.positionen.slice(0, 12)" :key="i" class="rounded-lg" :class="parallelTeil(x, p) ? 'ring-2 ring-accent/70 ring-offset-1 ring-offset-surface' : ''" :title="[p.teil.name, p.teil.teilenummer, parallelTeil(x, p) ? 'läuft auch in einem anderen Auftrag' : ''].filter(Boolean).join(' · ') || 'Bauteil'"><PartImage :teil="p.teil" :groesse="40" /></span>
               <span v-if="x.positionen.length > 12" class="grid h-10 w-10 place-items-center rounded-lg border border-line bg-surface2 text-[11px] font-medium text-mute">+{{ x.positionen.length - 12 }}</span>
               <span v-if="!x.positionen.length" class="text-mute">–</span>
               <ParallelHinweis klein :stellen="parallelVon(x)" class="basis-full !w-fit" />
             </div></template>
-      <template #kunde="{ x }"><div class="truncate">{{ x.kundeName || '–' }}</div><div v-if="x.kontaktName" class="truncate text-xs text-mute">{{ x.kontaktName }}</div></template>
+      <template #kunde="{ x }"><div class="[overflow-wrap:anywhere]">{{ x.kundeName || '–' }}</div><div v-if="x.kontaktName" class="[overflow-wrap:anywhere] text-xs text-mute">{{ x.kontaktName }}</div></template>
       <template #projekt="{ x }"><ProjektMarke v-if="x.projekt" :projekt="x.projekt" /><span v-else class="text-mute">–</span></template>
       <template #kundenbestellnr="{ x }"><span class="tnum">{{ x.kundenbestellnr || '–' }}</span></template>
       <template #termin="{ x }"><span class="tnum">{{ de(termin(x)) }}</span></template>

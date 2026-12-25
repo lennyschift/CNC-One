@@ -64,6 +64,7 @@ class TestBauteilDateien(IntegrationTestCase):
 		self.assertEqual((b.step_datei, b.zeichnung, b.vorschaubild), (step, pdf, bild))
 		ui = bauteil.bauteil_ui(b)
 		self.assertEqual((ui["stepDatei"], ui["zeichnung"], ui["vorschaubild"]), (step, pdf, bild))
+		self.assertEqual(ui["erstellt"], str(frappe.db.get_value("Bauteil", b.name, "creation"))[:19])
 		for url in (step, pdf, bild):
 			self.assertTrue(frappe.db.exists("File", {"file_url": url, "attached_to_doctype": "Bauteil", "attached_to_name": b.name}), url)
 			self.assertEqual(frappe.db.count("File", {"file_url": url}), 1, url)  # umgehängt, nicht kopiert

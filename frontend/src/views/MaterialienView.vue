@@ -75,7 +75,7 @@ onMounted(async () => { letzte.value = (await ws.letzteEinkaeufe()) ?? {}; });
 </script>
 
 <template>
-  <div class="mx-auto max-w-[1100px]">
+  <div class="mx-auto max-w-[1800px]">
     <StammNav />
     <div class="mb-4 flex flex-wrap gap-1 rounded-xl border border-line bg-surface p-1">
       <button v-for="r in REITER" :key="r.id" type="button" class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition" :class="reiter === r.id ? 'bg-accent-soft font-medium text-accent' : 'text-mute hover:text-ink'" @click="reiter = r.id">

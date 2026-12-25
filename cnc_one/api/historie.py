@@ -158,7 +158,8 @@ def kalkulation(angebot, position_key):
 def wiederholung(bauteile=None):
 	"""Für das Wiederholteil-Zeichen (Pfeile im Kreis) vieler Bauteile auf einmal: schon gefertigt (Fertigungsbauteile mit
 	gefertigten Stücken oder Status Fertig, oder von Hand „schon gefertigt (vor CNC One)“) und schon kalkuliert (Angebote).
-	{ bauteil: { frueher, fertigungen: [{ id, auftrag, status, produziert, datum }], angebote: [{ id, status, datum }] } }.
+	{ bauteil: { frueher, altstaende: [{ revision, notiz }], fertigungen: [{ id, auftrag, status, produziert, datum, revision }],
+	angebote: [{ id, status, datum }] } }. `altstaende`: von Hand eingefügte, früher gefertigte Revisionen, neueste zuerst.
 	Den aktuellen Beleg schließt die Oberfläche selbst aus."""
 	nur_cnc()
 	if isinstance(bauteile, str):
@@ -166,13 +167,15 @@ def wiederholung(bauteile=None):
 	ids = [str(b) for b in (bauteile or []) if b][:400]
 	if not ids:
 		return {}
-	out = {b: {"frueher": False, "fertigungen": [], "angebote": []} for b in ids}
+	out = {b: {"frueher": False, "altstaende": [], "fertigungen": [], "angebote": []} for b in ids}
 	for b in frappe.get_all("Bauteil", filters={"name": ["in", ids]}, fields=["name", "frueher_gefertigt"]):
 		out[b.name]["frueher"] = bool(b.frueher_gefertigt)
+	for r in frappe.get_all("Bauteil Revision", filters={"parent": ["in", ids], "parenttype": "Bauteil", "gefertigt": 1}, fields=["parent", "revision", "notiz"], order_by="idx desc"):
+		out[r.parent]["altstaende"].append({"revision": r.revision or "", "notiz": r.notiz or ""})
 	for f in frappe.get_all(
-		"Fertigungsbauteil", filters={"bauteil": ["in", ids]}, fields=["name", "bauteil", "auftrag", "status", "produziert", "modified"], order_by="modified desc", limit=4000,
+		"Fertigungsbauteil", filters={"bauteil": ["in", ids]}, fields=["name", "bauteil", "auftrag", "status", "produziert", "revision", "modified"], order_by="modified desc", limit=4000,
 	):
-		out[f.bauteil]["fertigungen"].append({"id": f.name, "auftrag": f.auftrag or "", "status": f.status, "produziert": f.produziert or 0, "datum": iso(f.modified)})
+		out[f.bauteil]["fertigungen"].append({"id": f.name, "auftrag": f.auftrag or "", "status": f.status, "produziert": f.produziert or 0, "revision": f.revision or "", "datum": iso(f.modified)})
 	for a in frappe.db.sql(
 		"""select p.bauteil, k.name, k.status, coalesce(k.versandt_am, k.creation) as datum
 		from `tabAngebotsposition` p join `tabAngebot` k on k.name = p.parent

@@ -59,11 +59,11 @@ const iso = (c) => isoGruppe(c.werkstoff, ws.werkstoff(c.werkstoff)?.isoGruppe ?
 const bestand = (c) => (c.form === 'Platte' ? `${c.stueck > 1 ? `${c.stueck} × ` : ''}${zahl(c.breite, 0)} × ${zahl(c.laenge, 0)} mm` : `${c.stueck} × ${zahl(c.laenge, 0)} mm`);
 const summe = (g) => (g.form === 'Platte' ? `${g.stueck} Platte${g.stueck === 1 ? '' : 'n'} · ${zahl(g.qm, 2)} m²` : `${g.stueck} Stange${g.stueck === 1 ? '' : 'n'} · ${zahl(g.meter, 2)} m`);
 const SPALTEN = [
-  { key: 'artikel', label: 'Material', wert: (c) => `${c.werkstoff} ${c.zustand} ${c.abmessungText}` },
+  { key: 'artikel', label: 'Material', minBreite: '220px', wert: (c) => `${c.werkstoff} ${c.zustand} ${c.abmessungText}`, filter: (c) => c.werkstoff },
   { key: 'id', label: 'Charge', wert: (c) => c.interneNr || c.id },
   { key: 'lieferant', label: 'Lieferant' },
-  { key: 'eingang', label: 'Eingang' },
-  { key: 'bestand', label: 'Bestand', rechts: true, wert: (c) => c.laenge * (c.form === 'Platte' ? c.breite : c.stueck) },
+  { key: 'eingang', label: 'Eingang', typ: 'datum' },
+  { key: 'bestand', label: 'Bestand', rechts: true, filterbar: false, sortText: ['Kleinste zuerst', 'Größte zuerst'], wert: (c) => c.laenge * (c.form === 'Platte' ? c.breite : c.stueck) },
   { key: 'zeugnis', label: 'Zeugnis' },
   { key: 'lagerplatz', label: 'Platz' },
 ];
@@ -205,12 +205,12 @@ async function speichern() {
       </div>
     </div>
 
-    <ListenTabelle v-else :spalten="SPALTEN" :zeilen="gefiltert" min-breite="900px" @oeffnen="oeffnen">
+    <ListenTabelle v-else :spalten="SPALTEN" :zeilen="gefiltert" modul="rohmateriallager" min-breite="900px" @oeffnen="oeffnen">
       <template #artikel="{ x }">
         <div class="flex items-center gap-2.5" :class="x.status === 'Aufgebraucht' ? 'opacity-50' : ''">
           <span class="grid h-8 w-8 shrink-0 place-items-center rounded-lg text-sm font-bold" :style="iso(x) ? { background: iso(x).farbe, color: iso(x).schrift } : {}">{{ iso(x)?.code ?? '?' }}</span>
           <FormSymbol :form="x.form" :groesse="22" :farbe="iso(x)?.farbe || ''" />
-          <div class="min-w-0"><div class="truncate font-medium">{{ artikelText(x.werkstoff, { zustand: x.zustand, form: x.form, abmessung: x.abmessungText, ausfuehrung: x.ausfuehrung }) }}</div>
+          <div class="min-w-0"><div class="[overflow-wrap:anywhere] font-medium">{{ artikelText(x.werkstoff, { zustand: x.zustand, form: x.form, abmessung: x.abmessungText, ausfuehrung: x.ausfuehrung }) }}</div>
             <div v-if="x.pruefungen.length || x.spezifikationen?.length" class="text-[11px] text-mute"><ShieldCheck :size="10" class="inline" /> {{ [...(x.spezifikationen ?? []).map((s) => `nach ${s}`), ...x.pruefungen].join(', ') }}</div></div>
         </div>
       </template>

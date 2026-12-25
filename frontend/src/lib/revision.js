@@ -62,3 +62,17 @@ export function revisionPruefen(neu, bekannte = [], aktuell = '') {
   if (v < 0) return { stufe: 'warn', text: `Revision ${r} ist älter als die zuletzt bekannte ${neueste}.` };
   return { stufe: 'ok', text: `Neue Revision ${r} (bisher ${neueste}).` };
 }
+
+// Alten Stand (von Hand eingefügt) gegen den jetzigen stellen: { alt, neu, gleich, text } – `alt`/`neu` für den
+// Revisionsvergleich oder null, wenn es nichts zu vergleichen gibt (nur Zeichnung gegen nur Modell oder dieselben Dateien).
+export function altGegenNeu(alt, jetzt) {
+  const paar = (feld) => (alt?.[feld] && jetzt?.[feld] ? (alt[feld] === jetzt[feld] ? 'gleich' : 'anders') : '');
+  const z = paar('zeichnung');
+  const m = paar('stepDatei');
+  if (z !== 'anders' && m !== 'anders') {
+    const was = [z && 'Zeichnung', m && '3D-Modell'].filter(Boolean).join(' und ');
+    return { alt: null, neu: null, gleich: !!was, text: was ? `${was}: dieselbe Datei wie im jetzigen Stand, nichts geändert.` : 'Zum Vergleichen fehlt auf einer Seite die Zeichnung oder das 3D-Modell.' };
+  }
+  const seite = (x) => ({ revision: x.revision ?? '', zeichnung: z === 'anders' ? x.zeichnung : '', stepDatei: m === 'anders' ? x.stepDatei : '' });
+  return { alt: seite(alt), neu: seite(jetzt), gleich: false, text: '' };
+}

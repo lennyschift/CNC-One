@@ -14,6 +14,7 @@ from cnc_one.logic.daten import als_json
 def bauteil_ui(d):
 	return {
 		"id": d.name,
+		"erstellt": str(d.creation or "")[:19],  # seit wann das Bauteil im System ist
 		"kundeId": d.kunde,
 		"teilenummer": d.teilenummer,
 		"name": d.bezeichnung or "",
@@ -50,6 +51,7 @@ def revisionen_ui(d):
 			"revision": z.revision or "", "zeichnung": z.zeichnung or "", "stepDatei": z.step_datei or "",
 			"vorschaubild": z.vorschaubild or "", "angebot": z.angebot or "", "datum": str(z.datum or ""),
 			"aktuell": schluessel == _rev(d.revision) and schluessel not in gesehen, "aeltereFassung": schluessel in gesehen,
+			"id": z.name or "", "vonHand": bool(z.von_hand), "gefertigt": bool(z.gefertigt), "notiz": z.notiz or "",
 		})
 		gesehen.add(schluessel)
 	return out
@@ -114,13 +116,15 @@ def vorherige_revision(name, revision=""):
 	if not b:
 		return None
 	ziel = _rev(revision or b.revision)
-	zeilen = frappe.get_all("Bauteil Revision", filters={"parent": name, "parenttype": "Bauteil"}, fields=["revision", "zeichnung", "step_datei"], order_by="idx desc")
+	zeilen = frappe.get_all("Bauteil Revision", filters={"parent": name, "parenttype": "Bauteil"}, fields=["revision", "zeichnung", "step_datei", "von_hand"], order_by="idx desc")
 	jetzt = next((z for z in zeilen if _rev(z.revision) == ziel), None) or b
 	gefunden = not any(_rev(z.revision) == ziel for z in zeilen)
 	for z in zeilen:
 		if _rev(z.revision) == ziel:
 			gefunden = True
-			continue
+			# gleiche Revision nur, wenn der alte Stand von Hand eingefügt ist (Zeichnung ohne neuen Index geändert)
+			if z is jetzt or not z.von_hand:
+				continue
 		if gefunden and ((z.zeichnung and z.zeichnung != jetzt.zeichnung) or (z.step_datei and z.step_datei != jetzt.step_datei)):
 			return {"revision": z.revision or "", "zeichnung": z.zeichnung or "", "stepDatei": z.step_datei or ""}
 	return None
@@ -331,11 +335,7 @@ def revision_uebernehmen(bauteil, teil, angebot):
 	if weg and not any(_rev(x.revision) == _rev(doc.revision) for x in doc.revisionen):
 		doc.revision = doc.revisionen[-1].revision if doc.revisionen else ""
 
-	# Die Felder am Bauteil zeigen immer die neueste Fassung der aktuellen Revision
-	aktuell = next((x for x in reversed(doc.revisionen) if _rev(x.revision) == _rev(doc.revision)), None)
-	if aktuell:
-		for f in DATEIFELDER:
-			doc.set(f, aktuell.get(f) or "")
+	felder_aus_aktueller(doc)
 	nachher = [(x.revision, *(x.get(f) for f in DATEIFELDER), x.angebot) for x in doc.revisionen] + [doc.revision, *(doc.get(f) for f in DATEIFELDER)]
 	if nachher != vorher:
 		for x in doc.revisionen:
@@ -344,6 +344,14 @@ def revision_uebernehmen(bauteil, teil, angebot):
 					_an_bauteil_haengen(x.get(f), bauteil, f)
 		doc.save()
 	return rev
+
+
+def felder_aus_aktueller(doc):
+	"""Die Felder am Bauteil zeigen immer die neueste Fassung der aktuellen Revision."""
+	aktuell = next((x for x in reversed(doc.revisionen) if _rev(x.revision) == _rev(doc.revision)), None)
+	if aktuell:
+		for f in DATEIFELDER:
+			doc.set(f, aktuell.get(f) or "")
 
 
 def revision_setzen(doc, revision):
@@ -405,7 +413,10 @@ def _anderweitig_verwendet(name):
 
 
 def aufraeumen(name):
-	"""Löscht ein von einem Angebot neu angelegtes Bauteil wieder, wenn es nirgends gebraucht wird."""
+	"""Löscht ein von einem Angebot neu angelegtes Bauteil wieder, wenn es nirgends gebraucht wird. Mit von Hand eingefügten
+	alten Ständen bleibt es."""
+	if frappe.db.exists("Bauteil Revision", {"parent": name, "parenttype": "Bauteil", "von_hand": 1}):
+		return
 	try:
 		frappe.delete_doc("Bauteil", name)
 	except frappe.LinkExistsError:

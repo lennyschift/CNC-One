@@ -8,10 +8,12 @@ import { ref, shallowRef, computed, onMounted, onBeforeUnmount, watch, nextTick 
 import BauteilInfo from './BauteilInfo.vue';
 import { pdfjs } from '../lib/pdf.js';
 import { call } from '../data/api.js';
+import { dateiName } from '../lib/belegpdf.js';
+import DruckMenu from './DruckMenu.vue';
 import { useEventListener } from '@vueuse/core';
 import {
   Maximize2, Minimize2, ZoomIn, ZoomOut, MoveHorizontal, Hand, TextCursor, ExternalLink, MonitorUp, Loader, AlertTriangle,
-  RotateCw, RotateCcw, Highlighter, Square, MoveUpRight, PenLine, StickyNote, Eraser, Undo2, Eye, EyeOff,
+  RotateCw, RotateCcw, Highlighter, Square, MoveUpRight, PenLine, StickyNote, Eraser, Undo2, Eye, EyeOff, Download,
 } from '@lucide/vue';
 
 const props = defineProps({
@@ -434,6 +436,8 @@ onBeforeUnmount(() => {
           </template>
           <span v-if="seiten > 1" class="ml-1 text-xs text-mute">{{ seiten }} Seiten</span>
           <span class="flex-1" />
+          <DruckMenu class="knopf" :url="url" :name="name" :notizen="{ markierungen, drehung }" />
+          <a class="knopf" :href="url" :download="dateiName(name)" title="PDF herunterladen"><Download :size="15" /></a>
           <button v-if="fenster === 'knopf'" class="knopf" title="Im eigenen Fenster zeigen (auf den zweiten Bildschirm ziehen)" @click="emit('fenster')"><MonitorUp :size="15" /></button>
           <a v-else-if="fenster !== 'fenster'" class="knopf" :href="url" target="_blank" rel="noopener" title="In neuem Tab öffnen"><ExternalLink :size="15" /></a>
           <button class="knopf" :title="vollbild ? 'Vollbild verlassen (Esc)' : 'Groß öffnen'" @click="vollbild = !vollbild"><Minimize2 v-if="vollbild" :size="15" /><Maximize2 v-else :size="15" /></button>
