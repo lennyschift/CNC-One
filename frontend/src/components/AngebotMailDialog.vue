@@ -57,11 +57,14 @@ onMounted(async () => {
   } catch (e) { ui.toast(e.message, 'warn'); emit('schliessen'); }
 });
 
+const ohneERechnung = ref(false); // PDF ohne Rechnungsdaten: nur mit ausdrücklicher Zustimmung
+const gesperrt = computed(() => !v.value || !v.value.bereit || !v.value.an.trim() || (!!v.value.keineERechnung && !ohneERechnung.value));
+
 async function senden() {
   sendet.value = true;
   try {
     if (re.value) {
-      const r = await call('cnc_one.api.mail.rechnung_senden', { rechnung: props.rechnung.id, an: v.value.an, cc: v.value.cc, betreff: v.value.betreff, text: v.value.text });
+      const r = await call('cnc_one.api.mail.rechnung_senden', { rechnung: props.rechnung.id, an: v.value.an, cc: v.value.cc, betreff: v.value.betreff, text: v.value.text, ohne_erechnung: ohneERechnung.value ? 1 : 0 });
       ui.toast(`Rechnung an ${v.value.an} geschickt`, 'ok');
       if (r.hinweis) ui.toast(r.hinweis, 'warn');
       emit('gesendet', r);
@@ -124,6 +127,10 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
           <div v-if="!v" class="flex items-center gap-2 p-6 text-sm text-mute"><Loader :size="15" class="animate-spin" /> Wird vorbereitet …</div>
           <div v-else class="min-h-0 space-y-3 overflow-auto px-6 py-5">
             <p v-if="v.ohneAdresse" class="flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-sm text-warn"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /> Beim Kunden ist keine E-Mail für Rechnungen hinterlegt (Stammdaten → Kunden → Steuer und Rechnung). Bitte die Adresse hier eintragen.</p>
+ <div v-if="v.keineERechnung" class="space-y-2 rounded-xl border border-accent/50 bg-accent-soft px-3 py-2 text-sm text-accent" role="alert">
+              <p class="flex items-start gap-2"><AlertTriangle :size="15" class="mt-0.5 shrink-0" /><span><strong>Das ist keine E-Rechnung,</strong> nur ein normales PDF. {{ v.keineERechnung }} Besser zuerst die fehlenden Angaben ergänzen und in der Rechnung „E-Rechnung neu erzeugen“ drücken.</span></p>
+              <label class="flex cursor-pointer items-center gap-2"><input v-model="ohneERechnung" type="checkbox" class="accent-[var(--accent)]" /> Trotzdem als normales PDF senden</label>
+            </div>
             <p v-if="v.gesendetAm" class="rounded-xl bg-surface2 px-3 py-2 text-sm">Schon gesendet am {{ zeit(v.gesendetAm) }}. Erneut senden schickt die aktuelle Fassung.</p>
             <p v-if="nf" class="flex items-start gap-2 rounded-xl bg-accent-soft/60 px-3 py-2 text-sm"><BellRing :size="15" class="mt-0.5 shrink-0 text-accent" />
               <span>Angebot gesendet am {{ zeit(v.versandt) }}<template v-if="v.anzahl">, schon {{ v.anzahl }}× nachgefasst (zuletzt {{ zeit(v.nachgefasst) }})</template>.
@@ -156,7 +163,7 @@ const zeit = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-dig
             <span v-if="nf" class="mr-auto text-xs text-mute">Am Angebot wird „nachgefasst am“ vermerkt; die Klingel erinnert erst nach der eingestellten Frist wieder.</span>
             <span v-else-if="!ab && !re && angebot.status === 'Entwurf'" class="mr-auto text-xs text-mute">Nach dem Senden steht das Angebot auf „Gesendet“.</span>
             <button class="btn" @click="emit('schliessen')">Abbrechen</button>
-            <button class="btn btn-primary" :disabled="!v || !v.bereit || sendet || !v.an.trim()" :class="!v || !v.bereit || !v.an.trim() ? 'pointer-events-none opacity-40' : ''" @click="senden">
+            <button class="btn btn-primary" :disabled="gesperrt || sendet" :class="gesperrt ? 'pointer-events-none opacity-40' : ''" @click="senden">
               <Send :size="15" /> {{ sendet ? 'Wird gesendet …' : 'Senden' }}
             </button>
           </footer>

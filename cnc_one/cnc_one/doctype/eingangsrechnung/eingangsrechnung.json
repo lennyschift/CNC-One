@@ -11,12 +11,15 @@
   "rechnungsnr",
   "rechnungsdatum",
   "faellig_am",
+  "leistung_von",
+  "leistung_bis",
   "art",
   "format",
   "sb_betraege",
   "netto",
   "steuer",
   "brutto",
+  "zahlbetrag",
   "waehrung",
   "iban",
   "bestellreferenz",
@@ -28,9 +31,11 @@
   "xml_datei",
   "pruefhinweise",
   "lieferant_daten",
+  "angaben",
   "bemerkung",
   "geprueft_von",
-  "geprueft_am"
+  "geprueft_am",
+  "erstmals_geprueft_am"
  ],
  "fields": [
   {
@@ -80,6 +85,16 @@
    "label": "Fällig am"
   },
   {
+   "fieldname": "leistung_von",
+   "fieldtype": "Date",
+   "label": "Leistungsdatum von"
+  },
+  {
+   "fieldname": "leistung_bis",
+   "fieldtype": "Date",
+   "label": "Leistungsdatum bis"
+  },
+  {
    "fieldname": "art",
    "fieldtype": "Select",
    "label": "Art",
@@ -117,6 +132,13 @@
    "fieldtype": "Currency",
    "label": "Brutto",
    "precision": "2"
+  },
+  {
+   "fieldname": "zahlbetrag",
+   "fieldtype": "Currency",
+   "label": "Zahlbetrag",
+   "precision": "2",
+   "description": "abweichend vom Brutto, z. B. nach einer Anzahlung"
   },
   {
    "fieldname": "waehrung",
@@ -182,6 +204,13 @@
    "description": "Name, Anschrift, USt-IdNr., E-Mail, Telefon, IBAN: Vorschlag für einen neuen Lieferanten"
   },
   {
+   "fieldname": "angaben",
+   "fieldtype": "JSON",
+   "label": "Weitere Angaben der E-Rechnung",
+   "read_only": 1,
+   "description": "Empfänger, Steuern, Zu- und Abschläge, Zahlung, Bezüge, Texte"
+  },
+  {
    "fieldname": "bemerkung",
    "fieldtype": "Small Text",
    "label": "Bemerkung"
@@ -197,10 +226,17 @@
    "fieldtype": "Datetime",
    "label": "Geprüft am",
    "read_only": 1
+  },
+  {
+   "fieldname": "erstmals_geprueft_am",
+   "fieldtype": "Datetime",
+   "label": "Erstmals geprüft am",
+   "read_only": 1,
+   "description": "ab dann nicht mehr löschbar (Aufbewahrungspflicht)"
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-26 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Eingangsrechnung",

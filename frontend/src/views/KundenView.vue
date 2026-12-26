@@ -1,8 +1,10 @@
 <script setup>
 import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
-import { ref, computed, onMounted } from 'vue';
-import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark, ClipboardCheck, ChevronDown, Mail } from '@lucide/vue';
+import { ref, computed, onMounted, watch } from 'vue';
+import { useRoute } from 'vue-router';
+import { fehltAnAdresse, ohneERechnung } from '../lib/rechnungsadresse.js';
+import { Plus, Search, Building2, Trash2, MapPin, UserRound, Phone, X, ShieldCheck, FileScan, Landmark, ClipboardCheck, ChevronDown, Mail, TriangleAlert } from '@lucide/vue';
 import KundeSchwaerzen from '../components/KundeSchwaerzen.vue';
 import { ZEUGNISSE, zeugnisKurz } from '../lib/werkstoffbaum.js';
 import { useWerkstoff } from '../stores/werkstoff.js';
@@ -35,6 +37,7 @@ const vorgefiltert = computed(() => {
   return liste.value.filter((k) => (inaktive.value || k.aktiv) && (!q || `${k.name} ${k.kuerzel} ${k.id} ${ort(k)} ${kontakt(k)} ${k.ustId}`.toLowerCase().includes(q)));
 });
 
+const adresseFehlt = (x) => { const f = fehltAnAdresse(x); return ohneERechnung(x) ? `Keine E-Rechnung möglich: ${f.join(', ')} fehlt` : ''; };
 const SPALTEN = [
   { key: 'name', label: 'Name', minBreite: '200px' }, { key: 'kuerzel', label: 'Kürzel' }, { key: 'ort', label: 'Ort', wert: ort },
   { key: 'kontakt', label: 'Ansprechpartner', wert: kontakt, filter: (k) => k.kontakte.map((c) => [c.vorname, c.nachname].filter(Boolean).join(' ')) }, { key: 'id', label: 'Nummer', einzeilig: true },
@@ -76,6 +79,15 @@ function oeffnen(x) {
   bereichAktiv.value = 'Einkauf';
   offen.value = new Set(k.value.id ? [] : k.value.kontakte);
 }
+
+// Sprung aus der Rechnung: ?kunde=…&reiter=adressen öffnet den Kunden gleich
+const route = useRoute();
+watch(() => [route.query.kunde, liste.value.length], ([id]) => {
+  const x = id && !k.value && liste.value.find((y) => y.id === id);
+  if (!x) return;
+  oeffnen(x);
+  if (TABS.some((t) => t.id === route.query.reiter)) tab.value = route.query.reiter;
+}, { immediate: true });
 
 // ---- Ansprechpartner nach Bereich: Reiter je Bereich, in der Liste zuerst nur Namen, aufklappbar
 const bereichAktiv = ref('Einkauf');
@@ -144,6 +156,7 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
     <FilterLeiste v-model="zeilen" class="mb-4" :liste="vorgefiltert" modul="kunden" :beschriftungen="beschriftungen" :standard-angeheftet="[]" />
     <ListenTabelle :spalten="SPALTEN" :zeilen="zeilen" modul="kunden" min-breite="760px" @oeffnen="oeffnen">
       <template #name="{ x }"><span class="flex items-center gap-2.5 py-1 font-medium"><Building2 :size="16" class="shrink-0 text-mute" /><span class="[overflow-wrap:anywhere]">{{ x.name }}</span><span v-if="!x.aktiv" class="rounded-full bg-surface2 px-2 py-0.5 text-[10px] font-normal text-mute">inaktiv</span></span></template>
+      <template #ort="{ x }"><span v-if="x.aktiv && adresseFehlt(x)" class="inline-flex items-start gap-1 text-xs text-warn"><TriangleAlert :size="13" class="mt-0.5 shrink-0" /> {{ adresseFehlt(x) }}</span><span v-else>{{ ort(x) }}</span></template>
       <template #id="{ x }"><span class="tnum">{{ x.id }}</span></template>
       <template #leer><p class="px-6 py-12 text-center text-sm text-mute">{{ store.listen.kunde === null ? 'Lädt …' : liste.length ? 'Keine Treffer.' : 'Noch keine Kunden.' }}</p></template>
     </ListenTabelle>
@@ -155,6 +168,7 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
           <component :is="t.icon" :size="14" /> {{ t.label }}<span v-if="t.anzahl?.()" class="rounded-full bg-surface2 px-1.5 text-[10px] tnum">{{ t.anzahl() }}</span>
         </button>
       </nav>
+      <button v-if="ohneERechnung(k) && tab !== 'adressen'" type="button" class="flex w-full items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-left text-xs text-warn" @click="tab = 'adressen'"><TriangleAlert :size="14" class="mt-0.5 shrink-0" /><span>In der Rechnungsadresse fehlt: {{ fehltAnAdresse(k).join(', ') }}. Ohne PLZ und Ort kann CNC One für diesen Kunden keine E-Rechnung erzeugen. <span class="underline">Jetzt eintragen</span></span></button>
       <div class="min-h-[58vh] space-y-5">
       <template v-if="tab === 'allgemein'">
       <div class="grid gap-3 sm:grid-cols-[1fr_140px]">
@@ -228,6 +242,7 @@ async function loeschen() { if (await store.loeschen('kunde', k.value.id)) k.val
 
       <section v-if="tab === 'adressen'">
         <div class="mb-2 flex items-center justify-between"><h3 class="flex items-center gap-2 text-sm font-semibold"><MapPin :size="15" class="text-accent" /> Adressen</h3><button type="button" class="btn !py-1 !text-xs" @click="k.adressen.push(leerAdresse())"><Plus :size="13" /> Adresse</button></div>
+        <p v-if="ohneERechnung(k)" class="mb-2 flex items-start gap-2 rounded-xl bg-warn/10 px-3 py-2 text-xs text-warn"><TriangleAlert :size="14" class="mt-0.5 shrink-0" /> In der Rechnungsadresse fehlt: {{ fehltAnAdresse(k).join(', ') }}. Ohne PLZ und Ort gibt es keine E-Rechnung.</p>
         <div class="space-y-2">
           <div v-for="(a, i) in k.adressen" :key="i" class="rounded-xl border border-line p-3">
             <div class="grid gap-2 sm:grid-cols-[1fr_1fr]">

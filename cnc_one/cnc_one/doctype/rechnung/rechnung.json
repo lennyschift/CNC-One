@@ -14,6 +14,8 @@
   "rechnungsdatum",
   "leistung_von",
   "leistung_bis",
+  "leistung_text",
+  "leistung_termin",
   "zahlungsziel_tage",
   "faellig_am",
   "sb_summen",
@@ -130,6 +132,19 @@
    "fieldname": "leistung_bis",
    "fieldtype": "Date",
    "label": "Leistungsdatum bis"
+  },
+  {
+   "fieldname": "leistung_text",
+   "fieldtype": "Data",
+   "label": "Leistungsdatum als Text",
+   "read_only": 1,
+   "description": "noch nicht geliefert: voraussichtlicher Termin aus dem Auftrag"
+  },
+  {
+   "fieldname": "leistung_termin",
+   "fieldtype": "Date",
+   "label": "Voraussichtliche Lieferung",
+   "read_only": 1
   },
   {
    "fieldname": "zahlungsziel_tage",
@@ -366,7 +381,7 @@
   }
  ],
  "links": [],
- "modified": "2026-10-18 09:00:00.000000",
+ "modified": "2026-12-26 09:00:00.000000",
  "modified_by": "Administrator",
  "module": "CNC One",
  "name": "Rechnung",

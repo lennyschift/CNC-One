@@ -12,6 +12,7 @@ import { useFirma } from '../stores/firma.js';
 import { eur } from '../lib/format.js';
 import { r2 } from '../lib/calc.js';
 import { useRechnung } from '../stores/rechnung.js';
+import RechnungPruefung from './RechnungPruefung.vue';
 import DatumFeld from './DatumFeld.vue';
 
 const props = defineProps({ auftragId: { type: String, required: true } });
@@ -143,6 +144,8 @@ const de = (iso) => (iso ? new Date(iso).toLocaleDateString('de-DE') : '');
         </div>
       </section>
       <p v-if="fehler && zeilen.length" class="flex items-center gap-1.5 text-xs text-accent"><AlertTriangle :size="13" /> {{ fehler }}</p>
+
+      <RechnungPruefung :punkte="daten.warnungen ?? []" :kunde-id="daten.kundeId" />
 
       <div class="grid gap-3 sm:grid-cols-[200px_1fr]">
         <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><DatumFeld v-model="kopf.rechnungsdatum" /><span class="mt-1 block text-[11px] text-mute">Beim Festschreiben gilt das Tagesdatum.</span></label>

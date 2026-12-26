@@ -8,7 +8,8 @@ als eigene Komponente „Rohteil …“ an der richtigen Stelle (im CAM-Setup al
 Zurück zu CNC One: Ein so geöffnetes Modell weiß, zu welchem Bauteil oder Fertigungsbauteil es gehört (Attribut „ziel“ am
 Dokument, wird mit ihm gespeichert). Nach jedem Postprozess erkennt das Add-in die neue Programmdatei und schickt sie an den
 Arbeitsgang der Aufspannung, dazu ein Bild der Aufspannung als Rüstblatt. Beim ersten Mal fragt es, welche Aufspannung
-(Setup) welcher Arbeitsgang ist. Dasselbe von Hand: Knopf „An CNC One senden“. Gepostet wird immer von Fusion selbst; das
+(Setup) welcher Arbeitsgang ist; solange das offen ist, fragt es bei jedem Postprozess wieder. Hat das Bauteil noch keinen
+Arbeitsplan, lässt sich der Arbeitsgang dort gleich anlegen. Dasselbe von Hand: Knopf „An CNC One senden“. Gepostet wird immer von Fusion selbst; das
 Add-in liest nur die fertige Datei.
 
 config.json (liegt neben dieser Datei): {"server": "http://…", "schluessel": "cnc1_…"} – eigener Schlüssel dieses PCs,
@@ -55,6 +56,7 @@ _beobachtet = []  # Programmdateien des offenen Dokuments: [{ name, ordner, stam
 _gesendet = {}  # { Pfad: Änderungszeit }: schon geschickt
 _gemeldet = set()  # Hinweise, die in dieser Sitzung schon gezeigt wurden
 _letzter_blick = 0.0
+_dialog = {"offen": False, "gefragt": 0.0}  # damit mehrere Programme auf einmal nur einen Dialog öffnen
 
 
 def _log(text):
@@ -232,7 +234,7 @@ class Versender(threading.Thread):
 				except Exception as e:
 					_log(traceback.format_exc())
 					fehler.append(f"{d['name']}: {_fehlertext(e)}")
-			_melden(ergebnis={"ok": ok, "hinweise": list(dict.fromkeys(hinweise)), "fehler": fehler, "auto": p["auto"]})
+			_melden(ergebnis={"ok": ok, "hinweise": list(dict.fromkeys(hinweise)), "fehler": fehler, "angelegt": p.get("angelegt") or "", "auto": p["auto"]})
 
 
 def _programmdatei(e):
@@ -493,15 +495,20 @@ def _bild(setup, modus):
 
 
 # ------------------------------------------------------------------ Senden
-def _senden(wahl, auto, nur_programm=None):
-	"""`wahl`: { Setup-Name: { ag, agName, bild } }. Sammelt Programme und Bilder ein und gibt sie dem Versender."""
+def _senden(wahl, auto, nur_programm=None, angelegt="", offen=()):
+	"""`wahl`: { Setup-Name: { ag, agName, bild } }. Sammelt Programme und Bilder ein und gibt sie dem Versender. `angelegt`:
+	Text für die Ergebnismeldung, `offen`: Aufspannungen, für die noch kein Arbeitsgang gewählt ist."""
 	_design, cam, ziel = _dokument()
 	if not cam or not ziel:
+		if not auto:
+			_hinweis("Es wurde nichts gesendet: In diesem Dokument gibt es noch keine Fertigung mit Aufspannung (Setup).")
 		return
 	basis = {k: ziel.get(k) or "" for k in ("bauteil", "fb", "revision")}
 	dateien, probleme = [], []
 	betroffen = set(wahl)
+	mit_programm = set()
 	for e in _nc_programme(cam):
+		mit_programm.update(e["setups"])
 		if nur_programm and e["name"] != nur_programm:
 			continue
 		ags = {wahl[s]["ag"]: wahl[s] for s in e["setups"] if s in wahl}
@@ -534,11 +541,16 @@ def _senden(wahl, auto, nur_programm=None):
 			_log(traceback.format_exc())
 			probleme.append(f"Bild von {s.name}: {e}")
 	if dateien:
-		_sendungen.put({"dateien": dateien, "auto": auto})
+		_sendungen.put({"dateien": dateien, "auto": auto, "angelegt": angelegt})
+	if not auto:
+		probleme += [f"{n}: noch kein Arbeitsgang gewählt." for n in offen]
+		if not dateien:
+			probleme += [f"{n}: noch kein NC-Programm in Fusion angelegt, und beim Rüstblatt steht „kein Bild“." for n in wahl if n not in mit_programm]
+			if not wahl and not offen:
+				probleme.append("Alle Aufspannungen stehen auf „nicht senden“.")
+			probleme = ["Es wurde nichts gesendet."] + ([angelegt] if angelegt else []) + probleme + ["", "Ändern: Knopf „An CNC One senden“ und dort je Aufspannung den Arbeitsgang wählen."]
 	if probleme:
 		_hinweis("\n".join(probleme), einmal=auto)
-	elif not dateien and not auto:
-		ui.messageBox("Es gibt nichts zu senden: kein gepostetes Programm und kein Bild gewählt.", "CNC One")
 
 
 def _hinweis(text, einmal=False):
@@ -548,32 +560,37 @@ def _hinweis(text, einmal=False):
 	ui.messageBox(text, "CNC One")
 
 
+def _gemerkt(setup):
+	"""Gemerkte Zuordnung einer Aufspannung: { ag, agName, bild, nicht } oder None. „nicht“: bewusst nicht senden."""
+	try:
+		return json.loads(_attribut(setup, "arbeitsgang") or "null")
+	except ValueError:
+		return None
+
+
+def _entschieden(w):
+	"""Ein leerer Arbeitsgang ohne „nicht“ stammt aus Fassung 2.0 (dort nicht von „noch nichts gewählt“ zu unterscheiden)
+	und gilt deshalb als offen."""
+	return bool(w and (w.get("ag") or w.get("nicht")))
+
+
 def _wahl_aus_setups(cam):
 	"""Die gemerkte Zuordnung der Aufspannungen: { Setup-Name: { ag, agName, bild } }, nur die mit Arbeitsgang."""
-	out = {}
-	for s in _setups(cam):
-		try:
-			w = json.loads(_attribut(s, "arbeitsgang") or "null")
-		except ValueError:
-			w = None
-		if w and w.get("ag"):
-			out[s.name] = w
-	return out
+	return {s.name: w for s in _setups(cam) for w in [_gemerkt(s)] if w and w.get("ag")}
 
 
 def _gepostet(name):
-	"""Neue Programmdatei gefunden: ist der Arbeitsgang bekannt, gleich senden, sonst einmal nachfragen."""
+	"""Neue Programmdatei gefunden: ist der Arbeitsgang bekannt, gleich senden, sonst nachfragen (bei jedem Postprozess
+	wieder, bis ein Arbeitsgang oder „nicht senden“ gewählt ist)."""
 	design, cam, ziel = _dokument()
 	if not cam or not ziel or _attribut(design, "auto") != "1":
 		return
 	e = next((x for x in _nc_programme(cam) if x["name"] == name), None)
 	if not e:
 		return
-	entschieden = {s.name for s in _setups(cam) if _attribut(s, "arbeitsgang")}
-	if [s for s in e["setups"] if s not in entschieden]:
-		schluessel = "frage:" + app.activeDocument.name + ":" + name
-		if schluessel not in _gemeldet:
-			_gemeldet.add(schluessel)
+	if any(s.name in e["setups"] and not _entschieden(_gemerkt(s)) for s in _setups(cam)):
+		if not _dialog["offen"] and time.time() - _dialog["gefragt"] > 10:
+			_dialog["gefragt"] = time.time()
 			ui.commandDefinitions.itemById(BEFEHL).execute()
 		return
 	_senden(_wahl_aus_setups(cam), True, nur_programm=name)
@@ -592,6 +609,7 @@ def _hinschauen():
 # ------------------------------------------------------------------ Dialog „An CNC One senden“
 NICHT = "– nicht senden –"
 WAEHLEN = "– bitte wählen –"
+AG_WAEHLEN = "– bitte Arbeitsgang wählen –"
 BILDER = (("auto", "Bild automatisch (schräg von oben, wie an der Maschine)"), ("ansicht", "Bild: genau die jetzige Ansicht"), ("", "kein Bild"))
 
 
@@ -602,6 +620,25 @@ def _zieltext(z):
 
 def _ag_text(a):
 	return f"{a['nr']}. {a['name']}{' (' + a['maschine'] + ')' if a.get('maschine') else ''}"
+
+
+def _art_von(name):
+	"""Fräsen oder Drehen, soweit es der Name des Arbeitsgangs verrät: Teilmenge von {"fräsen", "drehen"}."""
+	n = (name or "").lower()
+	return {art for art, wort in (("fräsen", "fräs"), ("drehen", "dreh")) if wort in n}
+
+
+def _art_der_aufspannung(setup):
+	typ = _suche(lambda: setup.operationType)
+	return {adsk.cam.OperationTypes.MillingOperation: "fräsen", adsk.cam.OperationTypes.TurningOperation: "drehen"}.get(typ, "")
+
+
+def _passend(art, namen):
+	"""Stellen in `namen`, die zur Aufspannung passen. Beim Fräsen zählt „Drehfräsen“ nur, wenn es kein reines Fräsen gibt;
+	eine Dreh-Aufspannung kann beides sein."""
+	treffer = [n for n, x in enumerate(namen) if art and art in _art_von(x)]
+	rein = [n for n in treffer if _art_von(namen[n]) == {art}]
+	return rein or treffer if art == "fräsen" else treffer
 
 
 def _suchwort(name):
@@ -641,20 +678,15 @@ class Dialog:
 		for i, s in enumerate(self.setups):
 			e.addDropDownCommandInput(f"ag{i}", s.name, adsk.core.DropDownStyles.TextListDropDownStyle)
 			b = e.addDropDownCommandInput(f"bild{i}", "Rüstblatt", adsk.core.DropDownStyles.TextListDropDownStyle)
-			gemerkt = self._gemerkt(s)
+			gemerkt = _gemerkt(s)
 			for wert, text in BILDER:
 				b.listItems.add(text, wert == (gemerkt["bild"] if gemerkt else "auto"))
 			e.addTextBoxCommandInput(f"datei{i}", "Programm", self._dateitext(s), 2, True)
 		if not self.setups:
 			e.addTextBoxCommandInput("leer", "", "In diesem Dokument gibt es noch keine Aufspannung (Setup).", 2, True)
 		e.addBoolValueInput("auto", "Künftig nach jedem Postprozess automatisch senden", True, "", _attribut(self.design, "auto") != "0")
+		e.addTextBoxCommandInput("stand", "", "", 4, True)
 		self.ziele_zeigen()
-
-	def _gemerkt(self, s):
-		try:
-			return json.loads(_attribut(s, "arbeitsgang") or "null")
-		except ValueError:
-			return None
 
 	def _dateitext(self, s):
 		zeilen = []
@@ -675,30 +707,76 @@ class Dialog:
 		self.ags_zeigen()
 
 	def ags_zeigen(self):
+		"""Auswahl je Aufspannung. `self.auswahl` hält zu jedem Listeneintrag, was er bedeutet: ("offen",), ("ag", Arbeitsgang),
+		("neu", Arbeitsgangart) oder ("nicht",)."""
 		ags = self.gewaehlt["ags"] if self.gewaehlt else []
+		arten = (self.gewaehlt.get("arten") or []) if self.gewaehlt else []
+		self.auswahl = [("offen",)] + [("ag", a) for a in ags] + [("neu", n) for n in arten] + [("nicht",)]
+		texte = [AG_WAEHLEN] + [_ag_text(a) for a in ags] + [f"+ neu: {n}" for n in arten] + [NICHT]
 		for i, s in enumerate(self.setups):
 			liste = self.ein.itemById(f"ag{i}").listItems
 			liste.clear()
-			nr = self._vorschlag(i, s, ags)
-			liste.add(NICHT, nr is None)
-			for n, a in enumerate(ags):
-				liste.add(_ag_text(a), n == nr)
+			nr = self._vorschlag(s, ags, arten)
+			for n, t in enumerate(texte):
+				liste.add(t, n == nr)
+		self.stand_zeigen()
 
-	def _vorschlag(self, i, s, ags):
-		"""Gemerkter Arbeitsgang, sonst der gleichnamige, sonst der Reihe nach (nur bei gleicher Anzahl)."""
-		g = self._gemerkt(s)
-		if g:
-			if not g.get("ag"):
-				return None
-			for n, a in enumerate(ags):
-				if a["id"] == g["ag"]:
-					return n
-			gleich = [n for n, a in enumerate(ags) if a["name"] == g.get("agName")]
-			return gleich[0] if len(gleich) == 1 else None
-		gleich = [n for n, a in enumerate(ags) if a["name"].lower() == s.name.lower()]
+	def _vorschlag(self, s, ags, arten):
+		"""Stelle in `self.auswahl`: gemerkte Wahl, sonst der gleichnamige Arbeitsgang, sonst der zur Art der Aufspannung
+		passende, sonst der Reihe nach (nur bei gleicher Anzahl). Was nicht eindeutig ist, bleibt offen (0)."""
+		g = _gemerkt(s) or {}
+		if g.get("nicht"):
+			return len(self.auswahl) - 1
+		namen = [a["name"] for a in ags]
+		if g.get("ag"):
+			treffer = [n for n, a in enumerate(ags) if a["id"] == g["ag"]] or [n for n, x in enumerate(namen) if x == g.get("agName")]
+			if len(treffer) == 1:
+				return treffer[0] + 1
+		gleich = [n for n, x in enumerate(namen) if x.lower() == s.name.lower()]
 		if len(gleich) == 1:
-			return gleich[0]
-		return i if len(ags) == len(self.setups) else None
+			return gleich[0] + 1
+		art = _art_der_aufspannung(s)
+		if not ags:
+			passend = _passend(art, arten)
+			return passend[0] + 1 if len(passend) == 1 else 0
+		passend = _passend(art, namen)
+		if len(passend) == 1:
+			return passend[0] + 1
+		verwandt = [x for x in self.setups if _art_der_aufspannung(x) == art]
+		if passend and len(passend) == len(verwandt):
+			return passend[[x.name for x in verwandt].index(s.name)] + 1
+		# Namen, die weder Fräsen noch Drehen verraten: der Reihe nach
+		if len(ags) == len(self.setups) and not any(_art_von(x) for x in namen):
+			return [x.name for x in self.setups].index(s.name) + 1
+		return 0
+
+	def wahl(self, i):
+		gewaehlt = self.ein.itemById(f"ag{i}").selectedItem
+		return self.auswahl[gewaehlt.index] if gewaehlt and 0 <= gewaehlt.index < len(self.auswahl) else ("offen",)
+
+	def gueltig(self):
+		"""Darf „Senden“ gedrückt werden? Ja, wenn es etwas zu senden oder zu merken gibt."""
+		if not self.gewaehlt:
+			return False
+		wahl = [self.wahl(i)[0] for i in range(len(self.setups))]
+		return "ag" in wahl or "neu" in wahl or "offen" not in wahl or not self.ein.itemById("auto").value
+
+	def stand_zeigen(self):
+		"""Unten im Dialog steht, was noch fehlt."""
+		z, zeilen = self.gewaehlt, []
+		if not z:
+			zeilen.append("<b>Noch offen:</b> zu welchem Bauteil gehört dieses Dokument?")
+		else:
+			if z.get("ausAngebot"):
+				zeilen.append("Das Bauteil hat noch keinen Arbeitsplan. Beim Senden wird der aus dem Angebot am Bauteil gespeichert.")
+			elif z.get("arten"):
+				zeilen.append("Das Bauteil hat noch keinen eigenen Arbeitsgang. „+ neu“ legt ihn beim Senden am Bauteil an, die Zeiten trägst du später in CNC One nach.")
+			elif not z["ags"]:
+				zeilen.append("<b>Hier gibt es keinen eigenen Arbeitsgang.</b> Bitte zuerst in CNC One einen anlegen und diesen Dialog neu öffnen.")
+			offen = [s.name for i, s in enumerate(self.setups) if self.wahl(i)[0] == "offen"]
+			if offen and (z["ags"] or z.get("arten")):
+				zeilen.append(f"<b>Noch offen:</b> Arbeitsgang für {', '.join(offen)} wählen, sonst wird davon nichts gesendet.")
+		self.ein.itemById("stand").formattedText = "<br>".join(zeilen)
 
 	def geaendert(self, eingabe):
 		if eingabe.id == "suchen":
@@ -714,17 +792,40 @@ class Dialog:
 			n = eingabe.selectedItem.index - (1 if len(self.ziele) != 1 else 0)
 			self.gewaehlt = self.ziele[n] if 0 <= n < len(self.ziele) else None
 			self.ags_zeigen()
+		elif eingabe.id.startswith("ag"):
+			self.stand_zeigen()
 
 	def ergebnis(self):
 		"""Eingaben als einfache Daten; gesendet wird erst, wenn der Dialog zu ist."""
 		if not self.gewaehlt:
 			return None
-		ags = self.gewaehlt["ags"]
 		setups = {}
 		for i, s in enumerate(self.setups):
-			n = self.ein.itemById(f"ag{i}").selectedItem.index - 1
-			setups[s.name] = {"ag": ags[n]["id"] if n >= 0 else "", "agName": ags[n]["name"] if n >= 0 else "", "bild": BILDER[self.ein.itemById(f"bild{i}").selectedItem.index][0]}
-		return {"ziel": {k: self.gewaehlt[k] for k in ("bauteil", "fb", "revision", "teilenummer", "bezeichnung")}, "setups": setups, "auto": self.ein.itemById("auto").value}
+			w = self.wahl(i)
+			e = {"ag": "", "agName": "", "bild": BILDER[self.ein.itemById(f"bild{i}").selectedItem.index][0]}
+			if w[0] == "ag":
+				e.update(ag=w[1]["id"], agName=w[1]["name"])
+			elif w[0] == "neu":
+				e.update(neu=True, agName=w[1])
+			elif w[0] == "nicht":
+				e["nicht"] = True
+			setups[s.name] = e
+		return {"ausAngebot": bool(self.gewaehlt.get("ausAngebot")), "ziel": {k: self.gewaehlt[k] for k in ("bauteil", "fb", "revision", "teilenummer", "bezeichnung")}, "setups": setups, "auto": self.ein.itemById("auto").value}
+
+
+def _plan_anlegen(d):
+	"""Fehlt am Bauteil der Arbeitsgang, legt CNC One ihn jetzt an. Liefert den Text für die Meldung."""
+	neu = [w for w in d["setups"].values() if w.pop("neu", False)]
+	if neu:
+		namen = list(dict.fromkeys(w["agName"] for w in neu))
+		ags = {a["name"].lower(): a for a in _fragen("plan_anlegen", {"bauteil": d["ziel"]["bauteil"], "namen": json.dumps(namen)}, zeit=20)}
+		for w in neu:
+			w["ag"] = ags[w["agName"].lower()]["id"]
+		return "Am Bauteil angelegt: " + ", ".join(namen) + " (Zeiten bitte in CNC One nachtragen)."
+	if d.get("ausAngebot") and any(w["ag"] for w in d["setups"].values()):
+		_fragen("plan_anlegen", {"bauteil": d["ziel"]["bauteil"]}, zeit=20)
+		return "Der Arbeitsplan aus dem Angebot steht jetzt am Bauteil."
+	return ""
 
 
 def _dialog_fertig(d):
@@ -732,12 +833,21 @@ def _dialog_fertig(d):
 	if not design:
 		return
 	_verknuepfen(design, d["ziel"], d["auto"])
+	try:
+		angelegt = _plan_anlegen(d)
+	except Exception as e:
+		# nichts merken: Beim nächsten Mal wird wieder gefragt
+		_log(traceback.format_exc())
+		_hinweis("Es wurde nichts gesendet, weil sich der Arbeitsgang nicht anlegen ließ:\n" + _fehlertext(e))
+		return
 	for s in _setups(cam):
 		if s.name in d["setups"]:
+			# Offenes bleibt offen (ohne „ag“ und „nicht“), nur die Bildwahl wird gemerkt
 			s.attributes.add(GRUPPE, "arbeitsgang", json.dumps(d["setups"][s.name]))
 	global _letzter_blick
 	_letzter_blick = 0.0
-	_senden({n: w for n, w in d["setups"].items() if w["ag"]}, False)
+	offen = [n for n, w in d["setups"].items() if not _entschieden(w)]
+	_senden({n: w for n, w in d["setups"].items() if w["ag"]}, False, angelegt=angelegt, offen=offen)
 	_hinschauen()
 
 
@@ -764,13 +874,19 @@ def _befehl_offen(args):
 	d = Dialog(befehl)
 	befehl.isExecutedWhenPreEmpted = False
 	befehl.okButtonText = "Senden"
-	befehl.setDialogInitialSize(460, 520)
+	befehl.setDialogInitialSize(460, 600)
 	d.aufbauen()
+	_dialog["offen"] = True
 
 	def ausfuehren(_a):
 		e = d.ergebnis()
 		_melden(dialog=e) if e else _melden(fehler="Es wurde kein Bauteil gewählt, deshalb wurde nichts gesendet.")
 
+	def pruefen(a):
+		a.areInputsValid = d.gueltig()
+
+	befehl.validateInputs.add(_Bei(adsk.core.ValidateInputsEventHandler, pruefen, nebenbei=True))
+	befehl.destroy.add(_Bei(adsk.core.CommandEventHandler, lambda _a: _dialog.update(offen=False), nebenbei=True))
 	befehl.inputChanged.add(_Bei(adsk.core.InputChangedEventHandler, lambda a: d.geaendert(a.input)))
 	befehl.execute.add(_Bei(adsk.core.CommandEventHandler, ausfuehren))
 
@@ -837,6 +953,8 @@ def _ergebnis_zeigen(e):
 	text = []
 	if e["ok"] and not e["auto"]:
 		text.append("An CNC One gesendet:\n" + "\n".join(e["ok"]))
+	if e.get("angelegt"):
+		text.append(e["angelegt"])
 	if e["hinweise"]:
 		text.append("Dort nicht geändert:\n" + "\n".join(e["hinweise"]))
 	if e["fehler"]:

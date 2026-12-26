@@ -9,6 +9,7 @@ from cnc_one.logic.rechnung import bank_waehlen, euro, faellig_am, iban_gueltig,
 from cnc_one.tests.test_angebot import teil
 
 PLAN = [{"id": "p1", "name": "Drehen", "typ": "intern"}]
+TERMIN = str(add_days(today(), 20))
 HEUTE = frappe.utils.getdate(today()).strftime("%d.%m.%Y")
 SPARKASSE = "DE64 6225 0030 0005 4437 72"
 VR = "DE50 6229 0110 0502 1440 09"
@@ -71,7 +72,7 @@ class TestRechnung(IntegrationTestCase):
 		k = frappe.get_doc("Kunde", self.kunde)
 		k.append("adressen", {"typ": "Rechnung und Lieferung", "strasse": "Weg 1", "plz": "72461", "ort": "Albstadt", "standard": 1})
 		k.save()
-		firma.speichern({"firmenname": "ZZ Firma", "banken": [{"bezeichnung": "Sparkasse SHA", "iban": SPARKASSE}, {"bezeichnung": "VR Bank SHA", "iban": VR}], "mahngebuehr": 5, "mahnfristTage": 7})
+		firma.speichern({"firmenname": "ZZ Firma", "strasse": "Hauptstraße 1", "plz": "74523", "ort": "Schwäbisch Hall", "ustId": "DE123456788", "banken": [{"bezeichnung": "Sparkasse SHA", "iban": SPARKASSE}, {"bezeichnung": "VR Bank SHA", "iban": VR}], "mahngebuehr": 5, "mahnfristTage": 7})
 
 	def tearDown(self):
 		frappe.set_user("Administrator")
@@ -82,7 +83,7 @@ class TestRechnung(IntegrationTestCase):
 		if serien:
 			frappe.db.set_value("Bauteil", bauteil.finden(self.kunde, nr), "seriennummern", 1)
 		a = angebot.senden(a["id"])
-		return auftrag.aus_angebot(a["id"], "PO-9", [{"angebotKey": "t1", "menge": menge, "arbeitsgaenge": PLAN, **kw}])
+		return auftrag.aus_angebot(a["id"], "PO-9", [{"angebotKey": "t1", "menge": menge, "arbeitsgaenge": PLAN, "termin": TERMIN, **kw}])
 
 	def liefern(self, auf, menge):
 		return lieferschein.anlegen(self.kunde, [{"auftrag": auf["id"], "auftragsposition": auf["positionen"][0]["key"], "menge": menge}])

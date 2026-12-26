@@ -1437,12 +1437,14 @@ def rechnung_vorschlag(rechnung):
 		"an": an, "cc": "", "betreff": _rechnung_betreff(r), "text": (s.get("rechnung_vorlage") or RECHNUNG_VORLAGE).format_map(werte),
 		"anhang": f"{r.rechnungsnummer}.pdf", "bereit": bereit, "absender": s.benutzer or "",
 		"gesendetAm": _iso(r.gesendet_am) if r.get("gesendet_am") else "", "ohneAdresse": not an,
+		"keineERechnung": "" if r.erechnung_status == "ZUGFeRD" else (r.erechnung_hinweis or _("Die E-Rechnung ist noch nicht erzeugt.")),
 	}
 
 
 @frappe.whitelist(methods=["POST"])
-def rechnung_senden(rechnung, an, cc="", betreff="", text=""):
-	"""Schickt die festgeschriebene Rechnung (PDF mit ZUGFeRD) per Mail, legt eine Kopie in „Gesendet“ ab und vermerkt,
+def rechnung_senden(rechnung, an, cc="", betreff="", text="", ohne_erechnung=0):
+	"""Ein PDF ohne E-Rechnungsdaten geht nur raus, wenn der Benutzer das ausdrücklich bestätigt (`ohne_erechnung`).
+	Schickt die festgeschriebene Rechnung (PDF mit ZUGFeRD) per Mail, legt eine Kopie in „Gesendet“ ab und vermerkt,
 	wann und an wen sie ging."""
 	nur_cnc()
 	zeichnungsschutz.nur_buero()
@@ -1473,6 +1475,9 @@ def rechnung_senden(rechnung, an, cc="", betreff="", text=""):
 		name = ablage._datei_suchen(r)
 	if not name:
 		frappe.throw(_("Zu dieser Rechnung gibt es noch kein PDF."))
+	status, grund = frappe.db.get_value("Rechnung", r.name, ["erechnung_status", "erechnung_hinweis"])
+	if status != "ZUGFeRD" and not frappe.utils.cint(ohne_erechnung):
+		frappe.throw(_("Diese Rechnung ist keine E-Rechnung, nur ein normales PDF. {0}").format(grund or ""), title=_("Keine E-Rechnung"))
 	datei = frappe.get_doc("File", name)
 	with open(datei.get_full_path(), "rb") as fh:
 		inhalt = fh.read()

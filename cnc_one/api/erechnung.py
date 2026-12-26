@@ -10,7 +10,7 @@ import frappe
 from frappe import _
 
 from cnc_one.api.firma import firma_ui
-from cnc_one.api.rechnung import BUCHHALTUNG, FESTGESCHRIEBEN, kaeufer_felder, rechnung_ui
+from cnc_one.api.rechnung import BUCHHALTUNG, FESTGESCHRIEBEN, empfaenger_unvollstaendig, kaeufer_felder, rechnung_ui, rechnungsadresse
 from cnc_one.api.stamm import nur_cnc
 from cnc_one.logic import briefbogen, erechnung, pdf, richtext
 from cnc_one.logic.kalkulation import r2
@@ -48,18 +48,37 @@ def _firma(doc):
 
 
 def _kaeufer(doc):
+	if empfaenger_unvollstaendig(doc) and doc.kunde and frappe.db.exists("Kunde", doc.kunde):
+		# Anschrift fehlte beim Anlegen: die aktuellen Stammdaten des Kunden (dort inzwischen ergänzt?)
+		doc = {"kunde_name": doc.kunde_name, "rechnungsadresse": doc.rechnungsadresse, "kunde_ust_id": doc.kunde_ust_id, **kaeufer_felder(frappe.get_doc("Kunde", doc.kunde))}
 	felder = {
 		"email": doc.get("kunde_email"), "strasse": doc.get("kunde_strasse"), "plz": doc.get("kunde_plz"), "ort": doc.get("kunde_ort"),
 		"land": doc.get("kunde_land"),
 	}
-	if not (felder["plz"] or felder["ort"]) and doc.kunde and frappe.db.exists("Kunde", doc.kunde):
-		# ältere Rechnung ohne Empfänger-Snapshot: aktuelle Stammdaten des Kunden
-		neu = kaeufer_felder(frappe.get_doc("Kunde", doc.kunde))
-		felder = {k.removeprefix("kunde_"): v for k, v in neu.items()}
 	return {
-		"name": doc.kunde_name or (doc.rechnungsadresse or "").split("\n")[0], "ust_id": doc.kunde_ust_id or "",
+		"name": doc.get("kunde_name") or (doc.get("rechnungsadresse") or "").split("\n")[0], "ust_id": doc.get("kunde_ust_id") or "",
 		**{k: (v or "").strip() for k, v in felder.items()},
 	}
+
+
+def _rechtliches(firma):
+	"""Pflichtangaben einer GmbH auf Geschäftsbriefen (§ 35a GmbHG), wie sie im Fuß des PDFs stehen."""
+	gf = (firma.get("geschaeftsfuehrer") or "").strip()
+	return " · ".join(x for x in ((firma.get("handelsregister") or "").strip(), f"Geschäftsführer: {gf}" if gf else "") if x)
+
+
+def _texte(doc):
+	"""Alle freien Texte der Rechnung, damit das XML dasselbe sagt wie das PDF (das XML ist der maßgebliche Teil)."""
+	leistung = doc.get("leistung_text") or ""
+	texte = ["Teilrechnung" if doc.art == "Teilrechnung" else "", richtext.klartext(doc.einleitung), f"Leistungsdatum: {leistung}" if leistung else "", richtext.klartext(doc.bemerkung), (doc.fusstext or "").strip()]
+	return [t for t in texte if t]
+
+
+def _bestellpositionen(doc):
+	"""{ Schlüssel der Auftragsposition: Position in der Bestellung des Kunden }"""
+	if not doc.auftrag:
+		return {}
+	return {k: (b or "").strip() for k, b in frappe.get_all("Auftragsposition", filters={"parent": doc.auftrag, "parenttype": "Auftrag"}, fields=["position_key", "bestellposition"], as_list=True)}
 
 
 def _voller_name(firma):
@@ -82,7 +101,7 @@ def _hinweis(p):
 def _zeilen(doc):
 	"""Die Positionen der E-Rechnung. Sonderkosten (Zeile 1.1, 1.2 …) hängen als Zuschläge an ihrer Bauteilposition (BG-28), die Zeilensumme
 	enthält sie. Eine Sonderkosten-Zeile ohne Bauteilposition bleibt eine eigene Zeile."""
-	zeilen, eltern = [], {}
+	zeilen, eltern, bestellpos = [], {}, _bestellpositionen(doc)
 	for p in doc.positionen:
 		nr = (p.zeilen_id or "").split(".")[0]
 		if p.art == "Sonderkosten" and nr in eltern:
@@ -93,7 +112,7 @@ def _zeilen(doc):
 		z = {
 			"id": p.zeilen_id, "name": p.bezeichnung or p.teilenummer or "Position", "teilenummer": p.teilenummer or "", "zeichnungsnr": p.zeichnungsnr or "",
 			"menge": p.menge, "einheit": EINHEITEN.get(p.einheit or "Stk", erechnung.EINHEIT_STUECK), "einzelpreis": p.einzelpreis or 0,
-			"netto": p.netto or 0, "hinweis": _hinweis(p), "zuschlaege": [],
+			"netto": p.netto or 0, "hinweis": _hinweis(p), "zuschlaege": [], "bestellposition": bestellpos.get(p.auftragsposition_key, "") if p.auftragsposition_key else "",
 		}
 		zeilen.append(z)
 		if p.art == "Bauteil":
@@ -114,7 +133,9 @@ def daten_aus_rechnung(doc, firma=None):
 		if v:
 			vorgaenger = {"nummer": v.rechnungsnummer, "datum": v.rechnungsdatum}
 	lieferscheine = []
-	for p in doc.positionen:
+	# die Stornorechnung nennt die Lieferscheine der stornierten Rechnung
+	quelle = frappe.get_doc("Rechnung", doc.storno_zu) if storno and doc.storno_zu else doc
+	for p in quelle.positionen:
 		for x in (json.loads(p.lieferungen) if p.lieferungen and isinstance(p.lieferungen, str) else (p.lieferungen or [])):
 			if x["lieferschein"] not in lieferscheine:
 				lieferscheine.append(x["lieferschein"])
@@ -122,13 +143,13 @@ def daten_aus_rechnung(doc, firma=None):
 	tage = doc.zahlungsziel_tage or 0
 	return {
 		"nummer": doc.rechnungsnummer, "art": doc.art, "datum": doc.rechnungsdatum, "faellig": doc.faellig_am or doc.rechnungsdatum,
-		"leistung_von": doc.leistung_von or doc.rechnungsdatum, "leistung_bis": doc.leistung_bis or doc.rechnungsdatum,
+		"leistung_von": doc.leistung_von or doc.leistung_bis, "leistung_bis": doc.leistung_bis or doc.leistung_von, "auftrag": doc.auftrag or "",
 		"waehrung": "EUR", "bestellnr": bestellnr, "kaeufer_referenz": (doc.leitweg_id or bestellnr or doc.auftrag),
 		"lieferscheine": lieferscheine, "vorgaenger": vorgaenger,
-		"bemerkung": (doc.einleitung or "") if storno else "",
+		"hinweise": _texte(doc),
 		"zahlungsbedingung": f"Zahlbar innerhalb von {tage} Tagen ohne Abzug bis {_de(doc.faellig_am)}" if tage else f"Sofort zahlbar ohne Abzug, fällig am {_de(doc.faellig_am)}",
 		"verkaeufer": {
-			"name": _voller_name(firma), "strasse": firma.get("strasse", ""), "plz": firma.get("plz", ""), "ort": firma.get("ort", ""),
+			"name": _voller_name(firma), "rechtliches": _rechtliches(firma), "strasse": firma.get("strasse", ""), "plz": firma.get("plz", ""), "ort": firma.get("ort", ""),
 			"land": firma.get("land", ""), "ust_id": firma.get("ustId", ""), "steuernummer": firma.get("steuernummer", ""),
 			"ansprechpartner": firma.get("ansprechpartner", ""), "telefon": firma.get("telefon", ""), "email": firma.get("email", ""),
 			"iban": "".join((bank.get("iban") or "").split()), "bic": bank.get("bic", ""),
@@ -163,6 +184,8 @@ def _html(doc, firma, bearbeiten=False):
 
 	r = rechnung_ui(doc)
 	r["firma"] = firma
+	if empfaenger_unvollstaendig(doc) and doc.kunde and frappe.db.exists("Kunde", doc.kunde):  # wie im XML
+		r["adresse"] = [z for z in rechnungsadresse(frappe.get_doc("Kunde", doc.kunde)) if z]
 	_zuschlaege_markieren(r["positionen"])
 	for p in r["positionen"]:
 		p["bild"] = _bild(vorschau(p["bauteilId"])) if mit_bildern(doc) and p.get("art") == "Bauteil" and p.get("bauteilId") else ""
@@ -170,7 +193,7 @@ def _html(doc, firma, bearbeiten=False):
 	von, bis = _de(doc.leistung_von), _de(doc.leistung_bis)
 	kontext = {
 		"r": r, "f": firma, "storno": storno, "de": _de, "eur": _eur, "rahmen": briefbogen.rahmen(firma),
-		"leistung": von if von == bis else f"{von} – {bis}" if von and bis else "",
+		"leistung": von if von == bis else f"{von} – {bis}" if von and bis else (doc.get("leistung_text") or ""),
 		"vorgaenger_nummer": frappe.db.get_value("Rechnung", doc.storno_zu, "rechnungsnummer") if doc.storno_zu else "",
 		**richtext.vorlagen_kontext(bearbeiten),
 	}
@@ -217,6 +240,9 @@ def erzeugen(doc):
 	d = daten_aus_rechnung(doc, firma)
 	fehlt = erechnung.fehlende_angaben(d)
 	xml = erechnung.baue_cii(d) if not fehlt else None
+	abweichung = erechnung.gegenprobe(xml, d) if xml else []
+	if abweichung:
+		frappe.throw(_("Die E-Rechnung stimmt nicht mit der Rechnung überein: {0}").format("; ".join(abweichung)))
 	titel = f"{'Stornorechnung' if doc.art == 'Storno' else 'Rechnung'} {doc.rechnungsnummer}"
 	_ablegen(doc, pdf.pdf_a3(_html(doc, firma), xml, titel=titel, autor=firma.get("firmenname", "")))
 	if fehlt:
@@ -233,13 +259,49 @@ def erzeugen_sicher(doc):
 		return None  # die übrigen Tests sollen keine Dateien auf der Platte hinterlassen
 	try:
 		return erzeugen(frappe.get_doc("Rechnung", doc.name))
-	except Exception:
+	except Exception as e:
 		frappe.log_error(title=f"E-Rechnung {doc.name}")
-		_status_setzen(doc, STATUS_FEHLER, "Die E-Rechnung ließ sich nicht erzeugen. Bitte über „E-Rechnung neu erzeugen“ erneut versuchen.")
+		grund = f" ({frappe.utils.strip_html(str(e))[:400]})" if isinstance(e, frappe.ValidationError) else ""
+		frappe.clear_messages()
+		_status_setzen(doc, STATUS_FEHLER, f"Die E-Rechnung ließ sich nicht erzeugen{grund}. Bitte über „E-Rechnung neu erzeugen“ erneut versuchen.")
 		return STATUS_FEHLER
 
 
+# ------------------------------------------------------------------ Prüfung vor dem Festschreiben
+def pruefung(doc, storno=False):
+	"""Was vor dem Festschreiben (oder Stornieren) zu klären ist: [{ art, text, stopp }]. `stopp` hält an, bis der Benutzer
+	ausdrücklich „Trotzdem“ sagt; alles andere ist ein Hinweis."""
+	d = daten_aus_rechnung(doc)
+	out = []
+	fehlt = erechnung.fehlende_angaben(d)
+	if fehlt:
+		out.append({"art": "fehlt", "stopp": True, "text": _("Es entsteht keine E-Rechnung, nur ein normales PDF. Es fehlt: {0}.").format(", ".join(fehlt))})
+	if storno:
+		return out
+	land = erechnung.laendercode(d["kaeufer"].get("land"))
+	if land and land != "DE":
+		out.append({"art": "ausland", "stopp": True, "text": _("Der Kunde sitzt im Ausland ({0}), die Rechnung weist aber {1} % deutsche Umsatzsteuer aus. Steuerfreie Lieferungen ins Ausland kann CNC One noch nicht berechnen; bitte mit dem Steuerberater klären.").format(land, int(d["steuersatz"]))})
+	if not d["leistung_bis"]:
+		if doc.get("leistung_termin"):
+			out.append({"art": "lieferung", "stopp": False, "text": _("Noch nichts geliefert: Auf der Rechnung steht „{0}“. Ist doch schon geliefert, bitte das Leistungsdatum eintragen.").format(doc.leistung_text)})
+		else:
+			out.append({"art": "lieferung", "stopp": True, "text": _("Das Leistungsdatum fehlt (Pflichtangabe). Es gibt weder einen Lieferschein noch einen Liefertermin im Auftrag. Bitte das Leistungsdatum eintragen.")})
+	elif any("noch nicht geliefert:" in (p.lieferungen_text or "") for p in doc.positionen) or any(p.art == "Bauteil" and p.lieferungen_text == "Noch nicht geliefert" for p in doc.positionen):
+		out.append({"art": "lieferung", "stopp": False, "text": _("Ein Teil der Menge ist noch nicht geliefert und wird schon berechnet. Bei den Positionen steht, wie viel.")})
+	out += [{"art": "angabe", "stopp": False, "text": t} for t in erechnung.warnungen(d)]
+	return out
+
+
 # ------------------------------------------------------------------ API
+@frappe.whitelist(methods=["POST"])
+def pruefen(id, storno=0):
+	"""Die Prüfung für die Oberfläche: vor dem Festschreiben oder vor dem Stornieren."""
+	nur_cnc()
+	doc = frappe.get_doc("Rechnung", id)
+	doc.check_permission("read")
+	return pruefung(doc, storno=bool(frappe.utils.cint(storno)))
+
+
 @frappe.whitelist(methods=["POST"])
 def neu_erzeugen(id):
 	"""Erzeugt die E-Rechnung einer festgeschriebenen Rechnung neu (z. B. nachdem Firmen- oder Kundendaten ergänzt wurden)."""

@@ -1,7 +1,7 @@
 """Archivregeln: Aufbewahrungsfristen je Dokumentart, Löschsperre für abgeschlossene Dokumente, Protokoll.
 
 Die Frist beginnt mit dem Schluss des Kalenderjahres, in dem das Dokument entstanden ist (§ 147 Abs. 4 AO).
-Gesperrt ist ein Dokument, wenn sein Beleg abgeschlossen ist (Rechnung festgeschrieben, Angebot gesendet, Lieferschein
+Gesperrt ist ein Dokument, wenn sein Beleg abgeschlossen ist (Rechnung festgeschrieben, Eingangsrechnung eingegangen, Angebot gesendet, Lieferschein
 geliefert, Mahnung versendet, Anfrage mit Angebot, Zeichnung einer bestellten Revision) und die Frist noch läuft.
 Entwürfe bleiben frei, damit sie sich ändern lassen.
 """
@@ -65,7 +65,10 @@ def abgeschlossen(dt, name, url=""):
 		return frappe.db.get_value(dt, name, "status") != "Angelegt"
 	if dt == "Mail Anfrage":
 		a = frappe.db.get_value(dt, name, ["angebot", "status"], as_dict=True)
-		return bool(a.angebot) or a.status == "Beantwortet"
+		# auch die Mail zu einer Eingangsrechnung bleibt: sie ist die Rechnung im Original
+		return bool(a.angebot) or a.status == "Beantwortet" or bool(frappe.db.exists("Eingangsrechnung", {"mail": name}))
+	if dt == "Eingangsrechnung":
+		return True  # eine empfangene Rechnung ist mit dem Eingang aufzubewahren, nicht erst nach dem Prüfen
 	if dt == "Bauteil":
 		# Fertigungsunterlage: nach dieser Revision wurde bestellt bzw. gefertigt
 		rev = _revision_der_datei(name, url)

@@ -150,15 +150,15 @@ class TestERechnung(IntegrationTestCase):
 		frappe.flags.erechnung_testen = False
 		frappe.db.rollback()
 
-	def auftrag(self, menge=10):
+	def auftrag(self, menge=10, **kw):
 		a = angebot.entwurf_speichern({"id": None, "kopf": {"kundeId": self.kunde}, "teile": [teil("t1", "Flansch", "ZZ-E1")]})
 		a = angebot.senden(a["id"])
-		return auftrag.aus_angebot(a["id"], "PO-9", [{"angebotKey": "t1", "menge": menge, "arbeitsgaenge": PLAN}])
+		return auftrag.aus_angebot(a["id"], "PO-9", [{"angebotKey": "t1", "menge": menge, "arbeitsgaenge": PLAN, "bestellposition": "0010", **kw}])
 
-	def festgeschrieben(self, menge=10, liefern=10):
+	def festgeschrieben(self, menge=10, liefern=10, trotzdem=0):
 		auf = self.auftrag(menge)
 		lieferschein.anlegen(self.kunde, [{"auftrag": auf["id"], "auftragsposition": auf["positionen"][0]["key"], "menge": liefern}])
-		return rechnung.festschreiben(rechnung.anlegen(auf["id"], "Gesamtrechnung")["id"])
+		return rechnung.festschreiben(rechnung.anlegen(auf["id"], "Gesamtrechnung")["id"], trotzdem=trotzdem)
 
 	def pdf(self, r):
 		name = ablage._datei_suchen(frappe.get_doc("Rechnung", r["id"]))
@@ -196,7 +196,9 @@ class TestERechnung(IntegrationTestCase):
 
 	def test_fehlen_pflichtangaben_gibt_es_nur_pdf_und_einen_hinweis(self):
 		firma.speichern({**FIRMA, "ustId": "", "steuernummer": ""})
-		r = self.festgeschrieben()
+		with self.assertRaisesRegex(frappe.ValidationError, "keine E-Rechnung"):
+			self.festgeschrieben()  # nicht still: es hält an und sagt, was fehlt
+		r = self.festgeschrieben(trotzdem=1)
 		self.assertEqual(r["eRechnung"]["status"], "Nur PDF")
 		self.assertIn("USt-IdNr. oder Steuernummer der Firma", r["eRechnung"]["hinweis"])
 		self.assertEqual((r["eRechnung"]["pdf"], r["eRechnung"]["zugferd"]), (True, False))
@@ -208,7 +210,7 @@ class TestERechnung(IntegrationTestCase):
 
 	def test_nachtraeglich_ergaenzte_firmendaten_gelten_beim_neu_erzeugen(self):
 		firma.speichern({**FIRMA, "ustId": "", "steuernummer": ""})
-		r = self.festgeschrieben()
+		r = self.festgeschrieben(trotzdem=1)
 		self.assertEqual(r["eRechnung"]["status"], "Nur PDF")
 		firma.speichern(FIRMA)
 		r = ablage.neu_erzeugen(r["id"])
@@ -250,3 +252,127 @@ class TestERechnung(IntegrationTestCase):
 		self.assertEqual(r["status"], "Offen")
 		self.assertEqual(r["eRechnung"]["status"], "Fehler")
 		self.assertTrue(r["nummer"])
+
+	# --------------------------------------------------------------- Warnungen, Leistungsdatum, Inhalt des XML
+	def ohne_plz(self):
+		k = frappe.get_doc("Kunde", self.kunde)
+		k.adressen[0].plz = ""
+		k.save()
+
+	def arten(self, r, **kw):
+		return {p["art"]: p["stopp"] for p in ablage.pruefen(r["id"], **kw)}
+
+	def test_ohne_plz_des_kunden_warnt_der_entwurf_und_haelt_an(self):
+		self.ohne_plz()
+		auf = self.auftrag(termin="2030-01-15")
+		self.assertTrue(rechnung.vorschlag(auf["id"])["warnungen"])
+		r = rechnung.anlegen(auf["id"], "Gesamtrechnung")
+		self.assertTrue(next(p for p in r["pruefung"] if p["art"] == "fehlt")["stopp"])
+		self.assertIn("PLZ und Ort des Kunden", r["pruefung"][0]["text"])
+		with self.assertRaisesRegex(frappe.ValidationError, "PLZ und Ort des Kunden"):
+			rechnung.festschreiben(r["id"])
+		self.assertEqual(frappe.db.get_value("Rechnung", r["id"], "status"), "Entwurf")  # keine Nummer verbraucht
+		# beim Kunden ergänzt: gilt sofort auch für den schon angelegten Entwurf
+		k = frappe.get_doc("Kunde", self.kunde)
+		k.adressen[0].plz = "72461"
+		k.save()
+		self.assertNotIn("fehlt", self.arten(r))
+		r = rechnung.festschreiben(r["id"])
+		self.assertTrue(r["eRechnung"]["zugferd"])
+		self.assertIn("72461 Albstadt", r["adresse"])
+
+	def test_storno_ohne_angaben_haelt_auch_an(self):
+		firma.speichern({**FIRMA, "ustId": "", "steuernummer": ""})
+		r = self.festgeschrieben(trotzdem=1)
+		self.assertEqual(self.arten(r, storno=1), {"fehlt": True})
+		with self.assertRaisesRegex(frappe.ValidationError, "keine E-Rechnung"):
+			rechnung.stornieren(r["id"], "Fehler")
+		self.assertEqual(frappe.db.get_value("Rechnung", r["id"], "status"), "Offen")
+		firma.speichern(FIRMA)
+		self.assertTrue(rechnung.stornieren(r["id"], "Fehler")["storno"]["eRechnung"]["zugferd"])
+
+	def test_auslaendischer_kunde_wird_gewarnt(self):
+		k = frappe.get_doc("Kunde", self.kunde)
+		k.adressen[0].land = "Österreich"
+		k.save()
+		r = rechnung.anlegen(self.auftrag(termin="2030-01-15")["id"], "Gesamtrechnung")
+		self.assertTrue(self.arten(r)["ausland"])
+		with self.assertRaisesRegex(frappe.ValidationError, "Ausland"):
+			rechnung.festschreiben(r["id"])
+
+	def test_nicht_geliefert_steht_kein_erfundenes_leistungsdatum(self):
+		r = rechnung.anlegen(self.auftrag(termin="2030-01-15")["id"], "Gesamtrechnung")
+		self.assertEqual((r["leistungBis"], r["leistungText"], r["leistungFrei"]), ("", "noch nicht geliefert, voraussichtlich 15.01.2030", True))
+		self.assertEqual(self.arten(r), {"lieferung": False})
+		r = rechnung.festschreiben(r["id"])
+		xr = self.xml(r)
+		self.assertTrue(r["eRechnung"]["zugferd"])
+		self.assertEqual(wert(xr, "//ram:ActualDeliverySupplyChainEvent"), [])
+		self.assertIn("Leistungsdatum: noch nicht geliefert, voraussichtlich 15.01.2030", wert(xr, "//rsm:ExchangedDocument/ram:IncludedNote/ram:Content/text()"))
+
+	def test_ohne_termin_und_lieferung_muss_das_leistungsdatum_eingetragen_werden(self):
+		r = rechnung.anlegen(self.auftrag()["id"], "Gesamtrechnung")
+		self.assertEqual(self.arten(r), {"lieferung": True})
+		with self.assertRaisesRegex(frappe.ValidationError, "Leistungsdatum fehlt"):
+			rechnung.festschreiben(r["id"])
+		with self.assertRaisesRegex(frappe.ValidationError, "Zukunft"):
+			rechnung.speichern(r["id"], {"leistungsdatum": "2099-01-01"})
+		r = rechnung.speichern(r["id"], {"leistungsdatum": "2026-10-20"})
+		self.assertEqual((r["leistungVon"], r["leistungBis"], r["pruefung"], r["positionen"][0]["lieferungenText"]), ("2026-10-20", "2026-10-20", [], ""))
+		xr = self.xml(rechnung.festschreiben(r["id"]))
+		self.assertEqual(wert(xr, "//ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString/text()"), ["20261020"])
+
+	def test_storno_nennt_leistungsdatum_und_lieferschein_der_urspruenglichen_rechnung(self):
+		r = self.festgeschrieben()
+		frappe.db.set_value("Rechnung", r["id"], {"leistung_von": "2026-10-01", "leistung_bis": "2026-10-05"})
+		s = rechnung.stornieren(r["id"], "falscher Preis")["storno"]
+		self.assertEqual((s["leistungVon"], s["leistungBis"]), ("2026-10-01", "2026-10-05"))
+		xr = self.xml(s)
+		self.assertEqual(wert(xr, "//ram:ActualDeliverySupplyChainEvent/ram:OccurrenceDateTime/udt:DateTimeString/text()"), ["20261005"])
+		self.assertEqual(wert(xr, "//ram:DespatchAdviceReferencedDocument/ram:IssuerAssignedID/text()"), [r["lieferscheine"][0]["id"]])
+		self.assertTrue(any("falscher Preis" in t for t in wert(xr, "//rsm:ExchangedDocument/ram:IncludedNote/ram:Content/text()")))
+
+	def test_alle_texte_und_bezuege_stehen_im_xml(self):
+		firma.speichern({**FIRMA, "handelsregister": "HRB 123456, Amtsgericht Stuttgart", "geschaeftsfuehrer": "Max Muster", "rechnungFusstext": "Eigentumsvorbehalt bis zur Bezahlung"})
+		auf = self.auftrag(termin="2030-01-15")
+		r = rechnung.anlegen(auf["id"], "Gesamtrechnung", bemerkung="<b>Skonto</b> nach Absprache")
+		xr = self.xml(rechnung.festschreiben(r["id"]))
+		texte = " | ".join(wert(xr, "//rsm:ExchangedDocument/ram:IncludedNote/ram:Content/text()"))
+		self.assertIn("Skonto nach Absprache", texte)
+		self.assertIn("Eigentumsvorbehalt bis zur Bezahlung", texte)
+		self.assertNotIn("<b>", texte)
+		self.assertEqual(wert(xr, "//ram:SellerOrderReferencedDocument/ram:IssuerAssignedID/text()"), [auf["id"]])
+		self.assertEqual(wert(xr, "//ram:SellerTradeParty/ram:Description/text()"), ["HRB 123456, Amtsgericht Stuttgart · Geschäftsführer: Max Muster"])
+		bestellpos = frappe.db.get_value("Auftragsposition", {"parent": auf["id"]}, "bestellposition")
+		self.assertEqual(wert(xr, "//ram:SpecifiedLineTradeAgreement/ram:BuyerOrderReferencedDocument/ram:LineID/text()"), [bestellpos] if bestellpos else [])
+
+	def test_gegenprobe_findet_abweichungen(self):
+		d = {**beispiel(), "hinweise": ["Danke für den Auftrag"]}
+		xml = erechnung.baue_cii(d)
+		self.assertEqual(erechnung.gegenprobe(xml, d), [])
+		falsch = erechnung.gegenprobe(xml.replace(b"RE-2026-0099", b"RE-2026-0098").replace(b"74523", b"74500"), d)
+		self.assertEqual(len(falsch), 2)
+		self.assertTrue(any("Rechnungsnummer" in f for f in falsch))
+		self.assertTrue(erechnung.gegenprobe(xml, {**d, "hinweise": ["Fehlender Text"]}))
+
+	def test_negative_sonderkosten_sind_ein_abschlag(self):
+		d = beispiel()
+		z = d["zeilen"][0]
+		alt = z["zuschlaege"][0]["betrag"]
+		z["zuschlaege"][0]["betrag"] = -10.0
+		differenz = alt + 10.0
+		steuer = round((d["netto"] - differenz) * 0.19, 2)
+		d.update(netto=d["netto"] - differenz, steuer=steuer, brutto=round(d["netto"] - differenz + steuer, 2))
+		xml = erechnung.baue_cii(d)
+		b = etree.fromstring(xml)
+		self.assertEqual(wert(b, "//ram:SpecifiedTradeAllowanceCharge/ram:ChargeIndicator/udt:Indicator/text()"), ["false"])
+		self.assertEqual(wert(b, "//ram:SpecifiedTradeAllowanceCharge/ram:ActualAmount/text()"), ["10.00"])
+
+	def test_pdf_ohne_rechnungsdaten_geht_nicht_unbemerkt_per_mail_raus(self):
+		from cnc_one.api import mail as mail_api
+
+		firma.speichern({**FIRMA, "ustId": "", "steuernummer": ""})
+		r = self.festgeschrieben(trotzdem=1)
+		self.assertIn("USt-IdNr.", mail_api.rechnung_vorschlag(r["id"])["keineERechnung"])
+		with self.assertRaisesRegex(frappe.ValidationError, "keine E-Rechnung"):
+			mail_api.rechnung_senden(r["id"], "zz@example.invalid", "", "Rechnung", "Text")

@@ -10,6 +10,7 @@ from frappe.utils import now_datetime
 
 from cnc_one.api.stamm import nur_cnc
 from cnc_one.logic import eingangsrechnung as logik
+from cnc_one.logic import erechnung_angaben as angaben
 from cnc_one.logic.daten import datum, iso
 from cnc_one.logic.kalkulation import num, r2
 
@@ -18,7 +19,7 @@ HINWEIS_OHNE_LIEFERANT = "ist noch kein Lieferant"  # Hinweis beim Einlesen; ent
 FELDER = {
 	"lieferantId": "lieferant", "lieferantName": "lieferant_name", "lieferantUstId": "lieferant_ust_id", "rechnungsnr": "rechnungsnr",
 	"rechnungsdatum": "rechnungsdatum", "faelligAm": "faellig_am", "art": "art", "netto": "netto", "steuer": "steuer", "brutto": "brutto",
-	"waehrung": "waehrung", "iban": "iban", "bestellreferenz": "bestellreferenz", "bemerkung": "bemerkung",
+	"leistungVon": "leistung_von", "leistungBis": "leistung_bis", "waehrung": "waehrung", "iban": "iban", "bestellreferenz": "bestellreferenz", "bemerkung": "bemerkung",
 }
 
 
@@ -30,13 +31,15 @@ def er_ui(d, kurz=False):
 		"waehrung": d.waehrung or "EUR", "iban": d.iban or "", "bestellreferenz": d.bestellreferenz or "", "mailId": d.mail or "",
 		"pdf": d.pdf_datei or "", "xml": d.xml_datei or "", "hinweise": [x for x in (d.pruefhinweise or "").splitlines() if x.strip() and not (d.lieferant and HINWEIS_OHNE_LIEFERANT in x)],
 		"bemerkung": d.bemerkung or "", "geprueftVon": d.geprueft_von or "", "geprueftAm": iso(d.geprueft_am) if d.geprueft_am else "",
-		"erstellt": iso(d.creation),
+		"erstellt": iso(d.creation), "leistungVon": datum(d.leistung_von), "leistungBis": datum(d.leistung_bis),
+		"zahlbetrag": d.zahlbetrag if d.zahlbetrag else (d.brutto or 0), "loeschbar": d.status == "Neu" and not d.erstmals_geprueft_am,
 		# Rechnungssteller laut Rechnung, solange kein Lieferant zugeordnet ist: Vorschlag zum Anlegen
 		"lieferantDaten": (_daten(d.lieferant_daten) or None) if not d.lieferant else None,
 	}
 	if not kurz:
+		out["angaben"] = _daten(d.angaben) or None
 		out["positionen"] = [
-			{"bezeichnung": p.bezeichnung or "", "menge": p.menge or 0, "einheit": p.einheit or "", "einzelpreis": p.einzelpreis or 0, "betrag": p.betrag or 0, "steuersatz": p.steuersatz or 0}
+			{"bezeichnung": p.bezeichnung or "", "artikelnr": p.artikelnr or "", "beschreibung": p.beschreibung or "", "menge": p.menge or 0, "einheit": p.einheit or "", "einzelpreis": p.einzelpreis or 0, "betrag": p.betrag or 0, "steuersatz": p.steuersatz or 0}
 			for p in d.positionen
 		]
 	return out
@@ -81,7 +84,7 @@ def speichern(id, daten):
 			wert = wert or None
 			if wert and not frappe.db.exists("Lieferant", wert):
 				frappe.throw(_("Den Lieferanten {0} gibt es nicht.").format(wert))
-		elif feld in ("rechnungsdatum", "faellig_am"):
+		elif feld in ("rechnungsdatum", "faellig_am", "leistung_von", "leistung_bis"):
 			wert = wert or None
 		elif isinstance(wert, str):
 			wert = wert.strip()
@@ -95,7 +98,8 @@ def speichern(id, daten):
 				continue
 			d.append("positionen", {
 				"bezeichnung": (p.get("bezeichnung") or "").strip(), "menge": num(p.get("menge")), "einheit": (p.get("einheit") or "").strip(),
-				"einzelpreis": r2(num(p.get("einzelpreis"))), "betrag": r2(num(p.get("betrag"))), "steuersatz": num(p.get("steuersatz")),
+				"artikelnr": (p.get("artikelnr") or "").strip(), "beschreibung": (p.get("beschreibung") or "").strip(),
+				"einzelpreis": round(num(p.get("einzelpreis")), 4), "betrag": r2(num(p.get("betrag"))), "steuersatz": num(p.get("steuersatz")),
 			})
 	if d.rechnungsnr and logik.doppelt(d.lieferant, d.lieferant_name, d.rechnungsnr) not in (None, d.name):
 		frappe.throw(_("Die Rechnung {0} dieses Lieferanten gibt es schon.").format(d.rechnungsnr))
@@ -117,6 +121,8 @@ def status_setzen(id, status):
 	if status == "Geprüft" and d.status == "Neu":
 		d.geprueft_von = frappe.session.user
 		d.geprueft_am = now_datetime()
+	if status != "Neu" and not d.erstmals_geprueft_am:
+		d.erstmals_geprueft_am = now_datetime()  # ab jetzt nicht mehr löschbar, auch nicht nach „Wieder öffnen“
 	if status == "Neu":
 		d.geprueft_von, d.geprueft_am = "", None
 	d.status = status
@@ -153,6 +159,72 @@ def aus_datei(file_url, mail=""):
 		if not doc.lieferant and frappe.db.get_value("Mail Anfrage", mail, "lieferant"):
 			doc.db_set("lieferant", frappe.db.get_value("Mail Anfrage", mail, "lieferant"))
 	return {"rechnung": er_ui(frappe.get_doc("Eingangsrechnung", doc.name)), "hinweis": hinweis}
+
+
+def _original(d):
+	"""(XML, PDF) der Eingangsrechnung aus den abgelegten Originaldateien."""
+	def inhalt(url):
+		name = url and frappe.db.get_value("File", {"file_url": url, "attached_to_doctype": d.doctype, "attached_to_name": d.name}, "name")
+		roh = frappe.get_doc("File", name).get_content() if name else None
+		return roh.encode("utf-8") if isinstance(roh, str) else roh
+
+	pdf = inhalt(d.pdf_datei)
+	return inhalt(d.xml_datei) or (logik.xml_aus_pdf(pdf) if pdf else None), pdf
+
+
+@frappe.whitelist(methods=["POST"])
+def alles(id):
+	"""Jede einzelne Angabe der E-Rechnungsdaten (nichts weggelassen) und die mitgeschickten Anlagen."""
+	nur_cnc()
+	d = frappe.get_doc("Eingangsrechnung", id)
+	d.check_permission("read")
+	xml, _pdf = _original(d)
+	if not xml:
+		return {"angaben": [], "anlagen": []}
+	baum = logik._baum(xml)
+	return {
+		"angaben": angaben.alle_angaben(baum),
+		"anlagen": [{"nr": i, "name": n, "text": t, "ladbar": inhalt is not None, "groesse": len(inhalt or b"")} for i, (n, t, inhalt) in enumerate(angaben.anlagen(baum))],
+	}
+
+
+@frappe.whitelist(methods=["GET"])
+def anlage(id, nr):
+	"""Eine Anlage, die in der E-Rechnung steckt (z. B. Stundennachweis), zum Herunterladen."""
+	nur_cnc()
+	d = frappe.get_doc("Eingangsrechnung", id)
+	d.check_permission("read")
+	xml, _pdf = _original(d)
+	liste_ = angaben.anlagen(logik._baum(xml)) if xml else []
+	nr = frappe.utils.cint(nr)
+	if not 0 <= nr < len(liste_) or liste_[nr][2] is None:
+		frappe.throw(_("Diese Anlage gibt es nicht."))
+	frappe.local.response.filename = liste_[nr][0]
+	frappe.local.response.filecontent = liste_[nr][2]
+	frappe.local.response.type = "download"  # immer als Datei, nie im Browser öffnen
+
+
+@frappe.whitelist(methods=["POST"])
+def neu_einlesen(id):
+	"""Liest eine noch ungeprüfte E-Rechnung noch einmal aus dem Original ein (z. B. nach einer Verbesserung des Einlesens).
+	Von Hand geänderte Angaben werden dabei überschrieben, Lieferant und Bemerkung bleiben."""
+	nur_cnc()
+	d = _geladen(id)
+	if d.status != "Neu":
+		frappe.throw(_("Eine geprüfte Rechnung lässt sich nicht mehr ändern; bitte zuerst wieder öffnen."))
+	xml, pdf = _original(d)
+	if not xml:
+		frappe.throw(_("Die Rechnung enthält keine E-Rechnungsdaten."))
+	daten, hinweise = logik.einlesen(xml, pdf)
+	d.update({k: None if k in ("rechnungsdatum", "faellig_am", "leistung_von", "leistung_bis") else 0 if k in ("netto", "steuer", "brutto", "zahlbetrag") else "" for k in logik.KOPF if k not in ("art", "waehrung")})
+	d.update(logik.felder(daten))
+	d.angaben = frappe.as_json(daten["angaben"])
+	d.set("positionen", [logik.zeile(p) for p in daten["positionen"]])
+	if not d.lieferant:
+		hinweise.append(_("Rechnungssteller {0} ist noch kein Lieferant.").format(daten.get("lieferant_name") or "?"))
+	d.pruefhinweise = "\n".join(hinweise + logik.iban_geaendert(d.lieferant, d.iban, d.name))
+	d.save()
+	return er_ui(d)
 
 
 def _daten(wert):
@@ -203,8 +275,8 @@ def loeschen(id):
 	"""Nur neue (ungeprüfte) Eingangsrechnungen, z. B. eine versehentlich übernommene Datei. Die Mail bleibt."""
 	nur_cnc()
 	d = _geladen(id)
-	if d.status != "Neu":
-		frappe.throw(_("Nur neue, ungeprüfte Rechnungen lassen sich löschen."))
+	if d.status != "Neu" or d.erstmals_geprueft_am:
+		frappe.throw(_("Diese Rechnung wurde schon geprüft und muss aufbewahrt werden. Löschen lassen sich nur neue Einträge, die nie geprüft wurden (z. B. eine falsche Datei)."))
 	frappe.flags.archivsperre_aus = True
 	try:
 		frappe.delete_doc("Eingangsrechnung", d.name)

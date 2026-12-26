@@ -67,30 +67,35 @@ export const useRechnung = defineStore('rechnung', () => {
     return true;
   }
 
-  async function festschreiben(id) {
-    const rec = await sicher(() => call('cnc_one.api.rechnung.festschreiben', { id }));
+  async function festschreiben(id, trotzdem = false) {
+    const rec = await sicher(() => call('cnc_one.api.rechnung.festschreiben', { id, trotzdem: trotzdem ? 1 : 0 }));
     if (!rec) return null;
     einsetzen(rechnungen, rec);
     await sicher(nachAenderung);
-    ui.toast(`${rec.nummer} festgeschrieben`, 'ok');
+    if (rec.eRechnung?.zugferd) ui.toast(`${rec.nummer} festgeschrieben`, 'ok');
+    else ui.toast(`${rec.nummer} festgeschrieben, aber ohne E-Rechnung`, 'warn');
     return rec;
   }
 
-  async function stornieren(id, grund) {
-    const res = await sicher(() => call('cnc_one.api.rechnung.stornieren', { id, grund }));
+  async function stornieren(id, grund, trotzdem = false) {
+    const res = await sicher(() => call('cnc_one.api.rechnung.stornieren', { id, grund, trotzdem: trotzdem ? 1 : 0 }));
     if (!res) return null;
     einsetzen(rechnungen, res.original);
     einsetzen(rechnungen, res.storno);
     await sicher(nachAenderung);
-    ui.toast(`${res.original.nummer} storniert, Stornorechnung ${res.storno.nummer}`, 'ok');
+    if (res.storno.eRechnung?.zugferd) ui.toast(`${res.original.nummer} storniert, Stornorechnung ${res.storno.nummer}`, 'ok');
+    else ui.toast(`${res.original.nummer} storniert, aber die Stornorechnung ${res.storno.nummer} ist keine E-Rechnung`, 'warn');
     return res;
   }
 
   async function eRechnungNeu(id) {
     const rec = await sicher(() => call('cnc_one.api.erechnung.neu_erzeugen', { id }));
-    if (rec) { einsetzen(rechnungen, rec); ui.toast(rec.eRechnung.hinweis ? 'E-Rechnung erzeugt, es fehlen noch Angaben' : 'E-Rechnung erzeugt', rec.eRechnung.hinweis ? 'warn' : 'ok'); }
+    if (rec) { einsetzen(rechnungen, rec); ui.toast(rec.eRechnung.zugferd ? 'E-Rechnung erzeugt' : 'Keine E-Rechnung: es fehlen noch Angaben', rec.eRechnung.zugferd ? 'ok' : 'warn'); }
     return rec;
   }
+
+  // Warnungen vor dem Festschreiben oder Stornieren (z. B. PLZ des Kunden fehlt: keine E-Rechnung)
+  const pruefen = (id, storno = false) => sicher(() => call('cnc_one.api.erechnung.pruefen', { id, storno: storno ? 1 : 0 }));
 
   // ---- Zahlung
   async function zahlungErfassen(rechnungId, werte) {
@@ -146,7 +151,7 @@ export const useRechnung = defineStore('rechnung', () => {
 
   return {
     uebernehmen, nichtBerechnet, nichtBerechnetLaden,
-    rechnungen, mahnungen, rechnung, mahnung, fuerAuftrag, neuLaden, vorschlag, anlegen, speichern, verwerfen, festschreiben, stornieren, eRechnungNeu,
+    rechnungen, mahnungen, rechnung, mahnung, fuerAuftrag, neuLaden, vorschlag, anlegen, speichern, verwerfen, festschreiben, stornieren, pruefen, eRechnungNeu,
     zahlungErfassen, zahlungStornieren, mahnVorschlag, mahnungAnlegen, mahnungVersendet, mahnungZurueckziehen,
   };
 });

@@ -200,6 +200,21 @@ def positionen(text):
 	return out
 
 
+LEISTUNG = re.compile(r"(?:Liefer(?:datum|ung\s+am|tag)|Leistungs(?:datum|zeitraum|zeitpunkt)|Lieferung/Leistung|Delivery date|Service period)\s*[:.]?\s*(?:vom\s*)?(\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4})(?:\s*(?:-|–|bis)\s*(\d{1,2}\.\s?\d{1,2}\.\s?\d{2,4}))?", re.I)
+WIE_RECHNUNGSDATUM = re.compile(r"(?:Rechnungsdatum|Belegdatum)\s*(?:=|gleich|entspricht|ist(?:\s+gleich)?)\s*(?:dem\s+)?(?:Liefer|Leistungs)|(?:Liefer|Leistungs)(?:datum|zeitpunkt)\s*(?:=|gleich|entspricht|ist(?:\s+gleich)?)\s*(?:dem\s+)?(?:Rechnungs|Beleg)datum", re.I)
+
+
+def leistung(text, rechnungsdatum=None):
+	"""(von, bis) aus dem Liefer- oder Leistungsdatum im Text; auch „Leistungsdatum entspricht Rechnungsdatum“."""
+	t = LEISTUNG.search(text or "")
+	if t:
+		von = _datum(t.group(1))
+		return von, (_datum(t.group(2)) if t.group(2) else von)
+	if WIE_RECHNUNGSDATUM.search(text or ""):
+		return rechnungsdatum, rechnungsdatum
+	return None, None
+
+
 def lesen(text, eigene=None):
 	"""Die Angaben einer PDF-Rechnung als dict wie `eingangsrechnung.lesen` (ohne Positionen) plus `lieferant_daten`."""
 	text = text or ""
@@ -209,12 +224,14 @@ def lesen(text, eigene=None):
 	faellig = FAELLIG.search(text)
 	bestellung = BESTELLUNG.search(text)
 	netto, steuer, brutto = betraege(text)
+	von, bis = leistung(text, _datum(datum.group(1)) if datum else None)
 	gutschrift = bool(re.search(r"\bGutschrift\b|\bCredit note\b", text[:2000], re.I))
 	return {
 		"rechnungsnr": nr.group(1).strip(".") if nr else "",
 		"art": "Gutschrift" if gutschrift else "Rechnung",
 		"rechnungsdatum": _datum(datum.group(1)) if datum else None,
 		"faellig_am": _datum(faellig.group(1)) if faellig else None,
+		"leistung_von": von, "leistung_bis": bis,
 		"lieferant_name": steller["name"],
 		"lieferant_ust_id": steller["ust_id"],
 		"email": steller["email"],

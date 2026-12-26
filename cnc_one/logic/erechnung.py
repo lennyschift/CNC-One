@@ -79,6 +79,67 @@ def fehlende_angaben(d):
 	return fehlt
 
 
+def warnungen(d):
+	"""Was auf einer Rechnung stehen sollte, das XML aber nicht verhindert (Liste von Hinweisen für den Benutzer)."""
+	out = []
+	if not (d["verkaeufer"].get("strasse") or "").strip():
+		out.append("In den Firmendaten fehlt die Straße.")
+	if not (d["kaeufer"].get("strasse") or "").strip():
+		out.append("Beim Kunden fehlt die Straße. Auf eine Rechnung gehört die vollständige Anschrift (Ausnahme: Postfach oder eigene Postleitzahl).")
+	return out
+
+
+def gegenprobe(xml, d):
+	"""Liest das erzeugte XML wieder ein und vergleicht es mit der Rechnung. Liefert die Abweichungen (leer = alles stimmt).
+	So fällt vor dem Versand auf, wenn eine wichtige Angabe im XML fehlt oder anders ist als auf dem PDF."""
+	from cnc_one.logic import eingangsrechnung
+
+	x = eingangsrechnung.lesen(xml)
+	a = x["angaben"]
+	fehler = []
+
+	def gleich(name, soll, ist):
+		if (soll or "") != (ist or ""):
+			fehler.append(f"{name}: Rechnung „{soll or '–'}“, E-Rechnung „{ist or '–'}“")
+
+	def betrag_gleich(name, soll, ist, grenze=0.005):
+		if abs(abs(float(soll or 0)) - abs(float(ist or 0))) > grenze:
+			fehler.append(f"{name}: Rechnung {betrag(abs(soll or 0))}, E-Rechnung {betrag(abs(ist or 0))}")
+
+	def tag(wert):
+		return str(wert)[:10] if wert else ""
+
+	gleich("Rechnungsnummer", d["nummer"], x["rechnungsnr"])
+	gleich("Rechnungsdatum", tag(d["datum"]), x["rechnungsdatum"])
+	gleich("Leistungsdatum", tag(d.get("leistung_bis")), x["leistung_bis"])
+	if d["art"] != "Storno":
+		gleich("Fälligkeit", tag(d.get("faellig")), x["faellig_am"])
+		gleich("IBAN", d["verkaeufer"].get("iban"), x["iban"])
+	elif d.get("vorgaenger"):
+		gleich("Stornierte Rechnung", d["vorgaenger"]["nummer"], (a["bezuege"]["vorrechnungen"] or [{}])[0].get("nummer"))
+	gleich("Bestellnummer", (d.get("bestellnr") or "").strip(), x["bestellreferenz"])
+	for name, soll, ist in (("Unsere Firma", d["verkaeufer"], x["lieferant_daten"]), ("Kunde", d["kaeufer"], a["empfaenger"])):
+		for k in ("name", "strasse", "plz", "ort", "ust_id"):
+			gleich(f"{name}, {k}", " ".join((soll.get(k) or "").split()), " ".join((ist.get(k) or "").split()))
+	betrag_gleich("Netto", d["netto"], x["netto"])
+	betrag_gleich("Umsatzsteuer", d["steuer"], x["steuer"])
+	betrag_gleich("Brutto", d["brutto"], x["brutto"])
+	if len(d["zeilen"]) != len(x["positionen"]):
+		fehler.append(f"Positionen: Rechnung {len(d['zeilen'])}, E-Rechnung {len(x['positionen'])}")
+	for nr, (soll, ist) in enumerate(zip(d["zeilen"], x["positionen"]), 1):
+		gleich(f"Position {nr}, Bezeichnung", " ".join(str(soll["name"]).split()), " ".join(ist["bezeichnung"].split()))
+		gleich(f"Position {nr}, Teilenummer", soll.get("teilenummer"), ist["artikelnr"])
+		betrag_gleich(f"Position {nr}, Menge", soll["menge"], ist["menge"])
+		betrag_gleich(f"Position {nr}, Einzelpreis", soll["einzelpreis"], ist["einzelpreis"])
+		betrag_gleich(f"Position {nr}, Betrag", soll["netto"], ist["betrag"])
+	summe = sum(abs(z["netto"] or 0) if d["art"] == "Storno" else (z["netto"] or 0) for z in d["zeilen"])
+	betrag_gleich("Summe der Positionen", summe, d["netto"])
+	for text in d.get("hinweise") or []:
+		if text and " ".join(text.split()) not in " ".join(" ".join(a["hinweise"]).split()):
+			fehler.append(f"Text fehlt in der E-Rechnung: „{text[:60]}“")
+	return fehler
+
+
 class _Baum:
 	"""Kleine Hilfe zum Aufbau des XML mit Präfixen."""
 
@@ -96,6 +157,8 @@ class _Baum:
 def _partei(eltern, name, p, kontakt=False, steuer=True):
 	t = _Baum.neu(eltern, name)
 	_Baum.neu(t, "ram:Name", p["name"])
+	if p.get("rechtliches"):  # Rechtsform, Register, Geschäftsführer (BT-33)
+		_Baum.neu(t, "ram:Description", p["rechtliches"])
 	if kontakt and (p.get("ansprechpartner") or p.get("telefon") or p.get("email")):
 		c = _Baum.neu(t, "ram:DefinedTradeContact")
 		if p.get("ansprechpartner"):
@@ -141,8 +204,9 @@ def baue_cii(d):
 	_Baum.neu(dok, "ram:ID", d["nummer"])
 	_Baum.neu(dok, "ram:TypeCode", "381" if storno else "380")
 	_Baum.neu(_Baum.neu(dok, "ram:IssueDateTime"), "udt:DateTimeString", _d102(d["datum"]), format="102")
-	if d.get("bemerkung"):
-		_Baum.neu(_Baum.neu(dok, "ram:IncludedNote"), "ram:Content", d["bemerkung"])
+	for text in d.get("hinweise") or []:  # alle Texte der Rechnung (BT-22): Einleitung, Leistungsdatum, Bemerkung, Fußtext
+		if (text or "").strip():
+			_Baum.neu(_Baum.neu(dok, "ram:IncludedNote"), "ram:Content", text.strip())
 
 	handel = _Baum.neu(wurzel, "rsm:SupplyChainTradeTransaction")
 
@@ -160,6 +224,8 @@ def baue_cii(d):
 		if z.get("zeichnungsnr"):
 			_Baum.neu(prod, "ram:Description", f"Zeichnung {z['zeichnungsnr']}")
 		agr = _Baum.neu(li, "ram:SpecifiedLineTradeAgreement")
+		if z.get("bestellposition"):  # Position in der Bestellung des Kunden (BT-132)
+			_Baum.neu(_Baum.neu(agr, "ram:BuyerOrderReferencedDocument"), "ram:LineID", z["bestellposition"])
 		_Baum.neu(_Baum.neu(agr, "ram:NetPriceProductTradePrice"), "ram:ChargeAmount", betrag(pos(z["einzelpreis"]), 4))
 		lief = _Baum.neu(li, "ram:SpecifiedLineTradeDelivery")
 		_Baum.neu(lief, "ram:BilledQuantity", betrag(pos(z["menge"]), 4), unitCode=z.get("einheit") or EINHEIT_STUECK)
@@ -168,10 +234,11 @@ def baue_cii(d):
 		_Baum.neu(st, "ram:TypeCode", "VAT")
 		_Baum.neu(st, "ram:CategoryCode", kat)
 		_Baum.neu(st, "ram:RateApplicablePercent", betrag(satz))
-		for zs in z.get("zuschlaege", []):  # Positionszuschläge, z. B. Rüstkosten: Betrag und Begründung (BG-28)
+		for zs in z.get("zuschlaege", []):  # Positionszuschläge, z. B. Rüstkosten (BG-28); ein negativer Betrag ist ein Abschlag (BG-27)
+			b = -(zs["betrag"] or 0) if storno else (zs["betrag"] or 0)
 			sa = _Baum.neu(abr, "ram:SpecifiedTradeAllowanceCharge")
-			_Baum.neu(_Baum.neu(sa, "ram:ChargeIndicator"), "udt:Indicator", "true")
-			_Baum.neu(sa, "ram:ActualAmount", betrag(pos(zs["betrag"])))
+			_Baum.neu(_Baum.neu(sa, "ram:ChargeIndicator"), "udt:Indicator", "false" if b < 0 else "true")
+			_Baum.neu(sa, "ram:ActualAmount", betrag(abs(b)))
 			_Baum.neu(sa, "ram:Reason", zs["text"])
 		_Baum.neu(_Baum.neu(abr, "ram:SpecifiedTradeSettlementLineMonetarySummation"), "ram:LineTotalAmount", betrag(pos(z["netto"])))
 
@@ -180,17 +247,21 @@ def baue_cii(d):
 	_Baum.neu(agr, "ram:BuyerReference", d["kaeufer_referenz"])
 	_partei(agr, "ram:SellerTradeParty", d["verkaeufer"], kontakt=True)
 	_partei(agr, "ram:BuyerTradeParty", d["kaeufer"])
+	if d.get("auftrag"):  # unsere Auftragsnummer (BT-14)
+		_Baum.neu(_Baum.neu(agr, "ram:SellerOrderReferencedDocument"), "ram:IssuerAssignedID", d["auftrag"])
 	if d.get("bestellnr"):
 		_Baum.neu(_Baum.neu(agr, "ram:BuyerOrderReferencedDocument"), "ram:IssuerAssignedID", d["bestellnr"])
 
 	# --- Lieferung
 	lief = _Baum.neu(handel, "ram:ApplicableHeaderTradeDelivery")
-	_Baum.neu(_Baum.neu(_Baum.neu(lief, "ram:ActualDeliverySupplyChainEvent"), "ram:OccurrenceDateTime"), "udt:DateTimeString", _d102(d["leistung_bis"]), format="102")
+	if d.get("leistung_bis"):  # noch nicht geliefert: kein Datum, der voraussichtliche Termin steht im Text
+		_Baum.neu(_Baum.neu(_Baum.neu(lief, "ram:ActualDeliverySupplyChainEvent"), "ram:OccurrenceDateTime"), "udt:DateTimeString", _d102(d["leistung_bis"]), format="102")
 	if d.get("lieferscheine"):
 		_Baum.neu(_Baum.neu(lief, "ram:DespatchAdviceReferencedDocument"), "ram:IssuerAssignedID", ", ".join(d["lieferscheine"]))
 
 	# --- Abrechnung
 	abr = _Baum.neu(handel, "ram:ApplicableHeaderTradeSettlement")
+	_Baum.neu(abr, "ram:PaymentReference", d["nummer"])  # Verwendungszweck (BT-83)
 	_Baum.neu(abr, "ram:InvoiceCurrencyCode", d.get("waehrung", "EUR"))
 	v = d["verkaeufer"]
 	if v.get("iban"):
@@ -206,7 +277,7 @@ def baue_cii(d):
 	_Baum.neu(st, "ram:BasisAmount", betrag(netto))
 	_Baum.neu(st, "ram:CategoryCode", kat)
 	_Baum.neu(st, "ram:RateApplicablePercent", betrag(satz))
-	if d.get("leistung_von") and _d102(d["leistung_von"]) != _d102(d["leistung_bis"]):
+	if d.get("leistung_von") and d.get("leistung_bis") and _d102(d["leistung_von"]) != _d102(d["leistung_bis"]):
 		zeitraum = _Baum.neu(abr, "ram:BillingSpecifiedPeriod")
 		_Baum.neu(_Baum.neu(zeitraum, "ram:StartDateTime"), "udt:DateTimeString", _d102(d["leistung_von"]), format="102")
 		_Baum.neu(_Baum.neu(zeitraum, "ram:EndDateTime"), "udt:DateTimeString", _d102(d["leistung_bis"]), format="102")

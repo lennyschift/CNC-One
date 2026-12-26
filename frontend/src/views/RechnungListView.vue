@@ -2,7 +2,7 @@
 import FilterLeiste from '../components/FilterLeiste.vue';
 import ListenTabelle from '../components/ListenTabelle.vue';
 import { ref, computed, onMounted } from 'vue';
-import { Search, Receipt, PackageCheck, ChevronDown, Send } from '@lucide/vue';
+import { Search, Receipt, PackageCheck, ChevronDown, Send, TriangleAlert } from '@lucide/vue';
 import RechnungNav from '../components/RechnungNav.vue';
 import StatusBadge from '../components/StatusBadge.vue';
 import ProjektMarke from '../components/ProjektMarke.vue';
@@ -108,7 +108,7 @@ const SPALTEN = [
       <template #faelligAm="{ x }"><span class="tnum" :class="x.tageUeberfaellig > 0 && offenStatus(x) ? 'font-semibold text-accent' : ''">{{ de(x.faelligAm) }}</span><div v-if="x.tageUeberfaellig > 0 && offenStatus(x)" class="text-[11px] text-accent">{{ x.tageUeberfaellig }} Tage überfällig</div></template>
       <template #brutto="{ x }"><span class="font-semibold" :class="x.brutto < 0 ? 'text-accent' : ''">{{ eur(x.brutto) }}</span></template>
       <template #offen="{ x }"><span :class="offenStatus(x) ? 'text-warn' : 'text-mute'">{{ offenStatus(x) ? eur(x.offen) : '–' }}</span></template>
-      <template #status="{ x }"><div class="flex flex-col items-start gap-1"><StatusBadge :status="x.status" /><span v-if="x.nummer && x.status !== 'Entwurf' && x.status !== 'Storniert' && !x.gesendetAm" class="inline-flex items-center gap-1 text-[11px] text-warn" title="Die Rechnung ist noch nicht per Mail verschickt"><Send :size="11" /> nicht versendet</span></div></template>
+      <template #status="{ x }"><div class="flex flex-col items-start gap-1"><StatusBadge :status="x.status" /><span v-if="x.nummer && x.status !== 'Entwurf' && x.status !== 'Storniert' && !x.gesendetAm" class="inline-flex items-center gap-1 text-[11px] text-warn" title="Die Rechnung ist noch nicht per Mail verschickt"><Send :size="11" /> nicht versendet</span><span v-if="x.nummer && !['Entwurf', 'Storniert'].includes(x.status) && !x.eRechnung?.zugferd" class="inline-flex items-center gap-1 text-[11px] text-accent" :title="x.eRechnung?.hinweis || 'Es wurde keine E-Rechnung erzeugt'"><TriangleAlert :size="11" /> keine E-Rechnung</span></div></template>
       <template #leer>
         <div class="grid place-items-center px-6 py-16 text-center">
           <Receipt :size="36" class="text-mute" :stroke-width="1.4" />

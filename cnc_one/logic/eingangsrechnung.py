@@ -14,6 +14,8 @@ import frappe
 from frappe import _
 from lxml import etree
 
+from cnc_one.logic import erechnung_angaben
+
 # Dateinamen der eingebetteten XML in ZUGFeRD/Factur-X/XRechnung-PDFs
 XML_NAMEN = ("factur-x.xml", "zugferd-invoice.xml", "xrechnung.xml", "zugferd_invoice.xml")
 MAX_XML = 20 * 1024 * 1024
@@ -171,14 +173,14 @@ def _cii(b):
 		if (reg.get("schemeID") or "").upper() == "VA":
 			ust = (reg.text or "").strip()
 	steuer = sum(_zahl(t.text) for t in _alle(summe, "TaxTotalAmount") if not t.get("currencyID") or t.get("currencyID") == _x(sett, "InvoiceCurrencyCode"))
+	angaben, leistung_von, leistung_bis = erechnung_angaben.cii(b)
 	positionen = []
 	for z in _alle(tx, "IncludedSupplyChainTradeLineItem"):
 		menge_el = _el(z, "SpecifiedLineTradeDelivery/BilledQuantity")
 		positionen.append({
-			"bezeichnung": _x(z, "SpecifiedTradeProduct/Name"),
+			**erechnung_angaben.position_cii(z),
 			"menge": _zahl(menge_el.text if menge_el is not None else "0"),
 			"einheit": einheit(menge_el.get("unitCode", "")) if menge_el is not None else "",
-			"einzelpreis": _zahl(_x(z, "SpecifiedLineTradeAgreement/NetPriceProductTradePrice/ChargeAmount")),
 			"betrag": _zahl(_x(z, "SpecifiedLineTradeSettlement/SpecifiedTradeSettlementLineMonetarySummation/LineTotalAmount")),
 			"steuersatz": _zahl(_x(z, "SpecifiedLineTradeSettlement/ApplicableTradeTax/RateApplicablePercent")),
 		})
@@ -192,6 +194,7 @@ def _cii(b):
 	return {
 		"rechnungsnr": _x(doc, "ID"),
 		"art": "Gutschrift" if _x(doc, "TypeCode") == "381" else "Rechnung",
+		"leistung_von": leistung_von, "leistung_bis": leistung_bis, "angaben": angaben, "zahlbetrag": angaben["summen"]["zahlbar"],
 		"rechnungsdatum": rechnungsdatum,
 		"faellig_am": faellig or faellig_aus_bedingung(rechnungsdatum, bedingung),
 		"zahlungsbedingung": bedingung,
@@ -224,14 +227,16 @@ def _ubl(b):
 	for z in _alle(b, "CreditNoteLine" if gutschrift else "InvoiceLine"):
 		menge_el = _el(z, "CreditedQuantity" if gutschrift else "InvoicedQuantity")
 		positionen.append({
-			"bezeichnung": _x(z, "Item/Name"),
+			**erechnung_angaben.position_ubl(z),
 			"menge": _zahl(menge_el.text if menge_el is not None else "0"),
 			"einheit": einheit(menge_el.get("unitCode", "")) if menge_el is not None else "",
-			"einzelpreis": _zahl(_x(z, "Price/PriceAmount")),
 			"betrag": _zahl(_x(z, "LineExtensionAmount")),
 			"steuersatz": _zahl(_x(z, "Item/ClassifiedTaxCategory/Percent")),
 		})
-	steuer = sum(_zahl(t.text) for t in _alle(b, "TaxTotal/TaxAmount"))
+	waehrung = _x(b, "DocumentCurrencyCode")  # die Steuer kann zusätzlich in einer zweiten Währung angegeben sein
+	steuer = sum(_zahl(t.text) for t in _alle(b, "TaxTotal/TaxAmount") if not t.get("currencyID") or not waehrung or t.get("currencyID") == waehrung)
+	ust = erechnung_angaben.steuer_ids_ubl(party)[0]
+	angaben, leistung_von, leistung_bis = erechnung_angaben.ubl(b)
 	iban = _iban_aus([_x(pm, "PayeeFinancialAccount/ID") for pm in _alle(b, "PaymentMeans")])
 	rechnungsdatum = _datum(_x(b, "IssueDate"))
 	bedingung = " ".join(_x(t, "Note") for t in _alle(b, "PaymentTerms")).strip()
@@ -239,11 +244,12 @@ def _ubl(b):
 	return {
 		"rechnungsnr": _x(b, "ID"),
 		"art": "Gutschrift" if gutschrift or _x(b, "InvoiceTypeCode") == "381" else "Rechnung",
+		"leistung_von": leistung_von, "leistung_bis": leistung_bis, "angaben": angaben, "zahlbetrag": angaben["summen"]["zahlbar"],
 		"rechnungsdatum": rechnungsdatum,
 		"faellig_am": faellig or faellig_aus_bedingung(rechnungsdatum, bedingung),
 		"zahlungsbedingung": bedingung,
 		"lieferant_name": _x(party, "PartyLegalEntity/RegistrationName") or _x(party, "PartyName/Name"),
-		"lieferant_ust_id": _x(party, "PartyTaxScheme/CompanyID"),
+		"lieferant_ust_id": ust,
 		"email": _x(party, "Contact/ElectronicMail") or (_x(party, "EndpointID") if "@" in _x(party, "EndpointID") else ""),
 		"bestellreferenz": _x(b, "OrderReference/ID"),
 		"waehrung": _x(b, "DocumentCurrencyCode") or "EUR",
@@ -255,7 +261,7 @@ def _ubl(b):
 		"lieferant_daten": {
 			"name": _x(party, "PartyLegalEntity/RegistrationName") or _x(party, "PartyName/Name"), "strasse": _x(party, "PostalAddress/StreetName"),
 			"plz": _x(party, "PostalAddress/PostalZone"), "ort": _x(party, "PostalAddress/CityName"),
-			"land": _x(party, "PostalAddress/Country/IdentificationCode") or "DE", "ust_id": _x(party, "PartyTaxScheme/CompanyID"),
+			"land": _x(party, "PostalAddress/Country/IdentificationCode") or "DE", "ust_id": ust,
 			"email": _x(party, "Contact/ElectronicMail") or (_x(party, "EndpointID") if "@" in _x(party, "EndpointID") else ""),
 			"telefon": _x(party, "Contact/Telephone"), "web": "",
 			"iban": iban, "bic": next((x for x in (_x(pm, "PayeeFinancialAccount/FinancialInstitutionBranch/ID") for pm in _alle(b, "PaymentMeans")) if x), ""),
@@ -361,10 +367,14 @@ def aus_pdf_ergaenzen(daten, pdf_daten):
 	return ergaenzt
 
 
-def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", freemail=(), pdf_daten=None):
-	"""Legt eine Eingangsrechnung an (Status Neu). Mit `xml` werden die Angaben gelesen; eine PDF-Rechnung ohne XML wird aus
-	dem Text vorausgefüllt (`pdf_daten`) und von Hand geprüft. Liefert (doc, hinweis); eine schon vorhandene Rechnung wird
-	nicht doppelt angelegt (doc ist dann None)."""
+# Felder der Eingangsrechnung, die aus dem gelesenen dict kommen
+KOPF = ("lieferant_name", "lieferant_ust_id", "rechnungsnr", "rechnungsdatum", "faellig_am", "leistung_von", "leistung_bis", "art", "netto", "steuer", "brutto", "zahlbetrag", "waehrung", "iban", "bestellreferenz")
+
+
+def einlesen(xml, pdf_daten=None):
+	"""(daten, hinweise): alle Angaben lesen (E-Rechnung aus der XML, sonst aus dem Text der PDF) und prüfen."""
+	from cnc_one.logic import rechnungstext
+
 	daten, hinweise = {}, []
 	if xml:
 		daten = lesen(xml)
@@ -372,34 +382,75 @@ def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", fr
 			ergaenzt = aus_pdf_ergaenzen(daten, pdf_daten)
 			if ergaenzt:
 				hinweise.append(_("Nicht in den E-Rechnungsdaten, aus dem Text der PDF ergänzt (bitte prüfen): {0}.").format(", ".join(ergaenzt)))
+		hinweise += erechnung_angaben.pruefen(daten, eigene_angaben())
+		if pdf_daten:
+			hinweise += erechnung_angaben.pdf_abweichungen(daten, rechnungstext.pdf_text(pdf_daten, seiten=20))
+		summe = round(sum(p["betrag"] for p in daten["positionen"]) + sum(z["betrag"] for z in daten["angaben"]["zuAbschlaege"]), 2)
+		if daten["positionen"] and abs(summe - daten["netto"]) > 0.02:
+			hinweise.append(_("Summe der Positionen mit Zu- und Abschlägen ({0}) weicht vom Nettobetrag ({1}) ab.").format(summe, daten["netto"]))
+		if abs(round(daten["netto"] + daten["steuer"], 2) - daten["brutto"]) > 0.02:
+			hinweise.append(_("Netto + Steuer ergibt nicht den Bruttobetrag."))
 	elif pdf_daten:
 		daten = aus_pdf(pdf_daten)
 		if daten:
 			hinweise.append(_("PDF-Rechnung ohne E-Rechnungsdaten: Angaben aus dem Text gelesen, bitte prüfen."))
+			fehlt = [n for n, k in ((_("Rechnungsnummer"), "rechnungsnr"), (_("Rechnungsdatum"), "rechnungsdatum"), (_("Liefer- oder Leistungsdatum"), "leistung_von"), (_("Netto"), "netto"), (_("Umsatzsteuer"), "steuer"), (_("Brutto"), "brutto")) if not daten.get(k)]
+			if fehlt:
+				hinweise.append(_("Im PDF nicht erkannt, bitte nachsehen und eintragen: {0}.").format(", ".join(fehlt)))
+			hinweise += erechnung_angaben.pdf_hinweis(daten)
+	return daten, hinweise
+
+
+def iban_geaendert(lieferant, iban, ausser=""):
+	"""Warnung, wenn derselbe Lieferant bisher ein anderes Konto hatte (häufige Betrugsmasche)."""
+	if not lieferant or not iban:
+		return []
+	frueher = {re.sub(r"\s", "", x or "").upper() for x in frappe.get_all("Eingangsrechnung", filters={"lieferant": lieferant, "status": ["in", ["Geprüft", "Bezahlt"]], "iban": ["is", "set"], "name": ["!=", ausser or ""]}, pluck="iban")}
+	if not frueher or re.sub(r"\s", "", iban).upper() in frueher:
+		return []
+	return [_("Neue Bankverbindung: Bisher hatte dieser Lieferant eine andere IBAN. Bitte vor dem Bezahlen anrufen und nachfragen (bekannte Nummer, nicht die aus der Mail).")]
+
+
+def felder(daten):
+	"""Die Angaben als Felder des Doctypes. Leere Werte bleiben weg, zu lange Texte werden auf die Feldlänge gekürzt (alles
+	Weitere steht in `angaben` und in der XML)."""
+	return {k: (daten[k][:140] if isinstance(daten[k], str) else daten[k]) for k in KOPF if daten.get(k) not in (None, "")}
+
+
+def zeile(p):
+	"""Position ohne die Hilfswerte der Prüfung (beginnen mit _)."""
+	return {k: v for k, v in p.items() if not k.startswith("_")}
+
+
+def anlegen(format, xml=None, pdf_url="", xml_url="", mail=None, absender="", freemail=(), pdf_daten=None):
+	"""Legt eine Eingangsrechnung an (Status Neu). Mit `xml` werden die Angaben gelesen; eine PDF-Rechnung ohne XML wird aus
+	dem Text vorausgefüllt (`pdf_daten`) und von Hand geprüft. Liefert (doc, hinweis); eine schon vorhandene Rechnung wird
+	nicht doppelt angelegt (doc ist dann None)."""
+	daten, hinweise = einlesen(xml, pdf_daten)
 	lieferant = lieferant_finden(daten.get("lieferant_ust_id"), daten.get("email") or absender, daten.get("lieferant_name"), freemail) if daten else (
 		lieferant_finden("", absender, "", freemail) if absender else None)
 	vorhanden = doppelt(lieferant, daten.get("lieferant_name"), daten.get("rechnungsnr"))
 	if vorhanden:
+		alt = frappe.db.get_value("Eingangsrechnung", vorhanden, "brutto") or 0
+		if daten.get("brutto") and abs(alt - daten["brutto"]) > 0.005:
+			from cnc_one.logic.rechnung import euro
+
+			return None, _("Achtung: Rechnung {0} gibt es schon ({1}), aber mit anderem Betrag ({2} statt jetzt {3}). Das kann eine Korrektur sein; bitte prüfen.").format(daten.get("rechnungsnr"), vorhanden, euro(alt), euro(daten["brutto"]))
 		return None, _("Rechnung {0} gibt es schon ({1}).").format(daten.get("rechnungsnr"), vorhanden)
+	hinweise += iban_geaendert(lieferant, daten.get("iban"))
 	if daten and not lieferant:
 		hinweise.append(_("Rechnungssteller {0} ist noch kein Lieferant.").format(daten.get("lieferant_name") or "?"))
-	if daten and xml:
-		summe = round(sum(p["betrag"] for p in daten["positionen"]), 2)
-		if daten["positionen"] and abs(summe - daten["netto"]) > 0.02:
-			hinweise.append(_("Summe der Positionen ({0}) weicht vom Nettobetrag ({1}) ab, z. B. wegen Zu- oder Abschlägen.").format(summe, daten["netto"]))
-		if abs(round(daten["netto"] + daten["steuer"], 2) - daten["brutto"]) > 0.02:
-			hinweise.append(_("Netto + Steuer ergibt nicht den Bruttobetrag."))
 	doc = frappe.get_doc({
 		"doctype": "Eingangsrechnung", "status": "Neu", "format": format, "lieferant": lieferant,
-		**{k: daten.get(k) for k in ("lieferant_name", "lieferant_ust_id", "rechnungsnr", "rechnungsdatum", "faellig_am", "art", "netto", "steuer", "brutto", "waehrung", "iban", "bestellreferenz") if daten.get(k) not in (None, "")},
+		**felder(daten), "angaben": frappe.as_json(daten["angaben"]) if daten.get("angaben") else None,
 		# bei PDF-Rechnungen ist der gelesene Name nur geraten: ist der Lieferant bekannt, gilt sein Name
-		"lieferant_name": (frappe.db.get_value("Lieferant", lieferant, "lieferantenname") if lieferant and not xml else daten.get("lieferant_name"))
+		"lieferant_name": (frappe.db.get_value("Lieferant", lieferant, "lieferantenname") if lieferant and not xml else (daten.get("lieferant_name") or "")[:140])
 		or (frappe.db.get_value("Lieferant", lieferant, "lieferantenname") if lieferant else ""),
 		"mail": mail, "pdf_datei": pdf_url, "xml_datei": xml_url, "pruefhinweise": "\n".join(hinweise),
 		"lieferant_daten": frappe.as_json(daten.get("lieferant_daten")) if daten.get("lieferant_daten") and not lieferant else None,
 	})
 	for p in daten.get("positionen") or []:
-		doc.append("positionen", p)
+		doc.append("positionen", zeile(p))
 	doc.insert(ignore_permissions=True)
 	# die Dateien hängen auch an der Eingangsrechnung (DMS: Art Rechnung, Aufbewahrung wie Buchungsbelege)
 	neu = {f: datei_anhaengen(doc, u) for f, u in (("pdf_datei", pdf_url), ("xml_datei", xml_url)) if u}

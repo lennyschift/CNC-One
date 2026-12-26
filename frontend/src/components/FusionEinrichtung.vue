@@ -91,6 +91,6 @@ const zeit = (t) => (t ? new Date(t * 1000).toLocaleString('de-DE', { day: '2-di
       </div>
       <p class="flex items-start gap-1.5 text-xs text-mute"><PlugZap :size="14" class="mt-0.5 shrink-0" /> Weitere PCs: jeweils „PC einrichten“ mit eigenem Namen. Den Befehl nicht weitergeben und nirgends ablegen.</p>
     </div>
-    <p class="mt-3 flex items-start gap-1.5 text-[11px] text-mute"><ShieldCheck :size="13" class="mt-0.5 shrink-0" /> Der Schlüssel eines PCs erlaubt nur, Modelle abzuholen, die du gerade an Fusion schickst, Bauteile und ihre Arbeitsgänge zu suchen und dort Programme und Rüstblätter anzuhängen, sonst nichts in CNC One. Gespeichert ist nur sein Fingerabdruck; ein gesperrter PC kann sofort nichts mehr.</p>
+    <p class="mt-3 flex items-start gap-1.5 text-[11px] text-mute"><ShieldCheck :size="13" class="mt-0.5 shrink-0" /> Der Schlüssel eines PCs erlaubt nur, Modelle abzuholen, die du gerade an Fusion schickst, Bauteile und ihre Arbeitsgänge zu suchen, dort Programme und Rüstblätter anzuhängen und bei einem Bauteil ohne eigenen Arbeitsgang den Arbeitsplan anzulegen, sonst nichts in CNC One. Gespeichert ist nur sein Fingerabdruck; ein gesperrter PC kann sofort nichts mehr.</p>
   </section>
 </template>

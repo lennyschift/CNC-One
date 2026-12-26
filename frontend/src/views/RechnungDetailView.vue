@@ -1,6 +1,6 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
-import { watchDebounced } from '@vueuse/core';
+import { useEventListener, watchDebounced } from '@vueuse/core';
 import { useRoute, useRouter } from 'vue-router';
 import { ArrowLeft, Printer, Lock, Trash2, Banknote, BellRing, Undo2, FileText, Truck, ShieldCheck, FileDown, TriangleAlert, PenLine, FileType, Send, MailCheck, Download } from '@lucide/vue';
 import BelegPdf from '../components/BelegPdf.vue';
@@ -19,6 +19,7 @@ import { benutzer } from '../data/repo.js';
 import { eur } from '../lib/format.js';
 import DatumFeld from '../components/DatumFeld.vue';
 import VersandBeleg from '../components/VersandBeleg.vue';
+import RechnungPruefung from '../components/RechnungPruefung.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -36,13 +37,13 @@ const zeitpunkt = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '
 
 // ---- Entwurf bearbeiten: Einleitung, Hinweise je Position und Bemerkung direkt im Blatt (BelegEditor),
 // Datum, Zahlungsziel, Bestellnummer und Konto rechts; beides wird gleich gespeichert und die Vorschau zeigt es
-const form = reactive({ rechnungsdatum: '', zahlungszielTage: 0, kundenbestellnr: '', bankIban: '' });
+const form = reactive({ rechnungsdatum: '', zahlungszielTage: 0, kundenbestellnr: '', bankIban: '', leistungsdatum: '' });
 const ausForm = () => JSON.stringify({ ...form, zahlungszielTage: Number(form.zahlungszielTage) || 0 });
 let gespeichert = '';
 watch(() => r.value?.id, () => {
   const x = r.value;
   if (!x) return;
-  Object.assign(form, { rechnungsdatum: x.rechnungsdatum, zahlungszielTage: x.zahlungszielTage, kundenbestellnr: x.kundenbestellnr, bankIban: x.bankIban });
+  Object.assign(form, { rechnungsdatum: x.rechnungsdatum, zahlungszielTage: x.zahlungszielTage, kundenbestellnr: x.kundenbestellnr, bankIban: x.bankIban, leistungsdatum: x.leistungFrei ? x.leistungBis || '' : '' });
   gespeichert = ausForm();
 }, { immediate: true });
 const speichert = ref(false);
@@ -50,7 +51,7 @@ watchDebounced(form, async () => {
   if (r.value?.status !== 'Entwurf' || ausForm() === gespeichert || !form.rechnungsdatum) return;
   const stand = ausForm();
   speichert.value = true;
-  if (await store.speichern(r.value.id, { ...form, zahlungszielTage: Number(form.zahlungszielTage) || 0 })) { gespeichert = stand; geladen.value = Date.now(); }
+  if (await store.speichern(r.value.id, { rechnungsdatum: form.rechnungsdatum, kundenbestellnr: form.kundenbestellnr, bankIban: form.bankIban, zahlungszielTage: Number(form.zahlungszielTage) || 0, ...(r.value.leistungFrei ? { leistungsdatum: form.leistungsdatum || null } : {}) })) { gespeichert = stand; geladen.value = Date.now(); pruefen(); }
   speichert.value = false;
 }, { debounce: 600, deep: true });
 // Entwurf: im Blatt bearbeiten oder das PDF ansehen, wie es gedruckt wird
@@ -82,8 +83,20 @@ async function zahlungStorno(id) {
   if (await store.zahlungStornieren(id, stornoGrund.zahlung)) { zahlungWeg.value = ''; stornoGrund.zahlung = ''; }
 }
 
+// ---- Prüfung vor dem Festschreiben und Stornieren: fehlt z. B. die PLZ des Kunden, gibt es keine E-Rechnung
+const punkte = ref([]);
+const stornoPunkte = ref([]);
+const stopp = (liste) => liste.some((p) => p.stopp);
+async function pruefen() {
+  if (r.value?.status === 'Entwurf') punkte.value = (await store.pruefen(r.value.id)) ?? [];
+}
+watch(() => [r.value?.id, r.value?.status], () => { punkte.value = r.value?.pruefung ?? []; stornoPunkte.value = []; pruefen(); }, { immediate: true });
+// zurück aus den Stammdaten (auch in einem anderen Tab geändert): neu prüfen
+useEventListener(window, 'focus', () => pruefen());
+async function stornoPruefen() { if (festgeschrieben.value) stornoPunkte.value = (await store.pruefen(r.value.id, true)) ?? []; }
+
 // ---- Storno und Mahnung
-async function stornieren() { await store.stornieren(r.value.id, stornoGrund.rechnung); stornoGrund.rechnung = ''; }
+async function stornieren() { await store.stornieren(r.value.id, stornoGrund.rechnung, stopp(stornoPunkte.value)); stornoGrund.rechnung = ''; }
 const naechsteStufe = computed(() => {
   const aktive = (r.value?.mahnungen ?? []).filter((m) => m.status !== 'Zurückgezogen').map((m) => m.stufe);
   return ['Zahlungserinnerung', '1. Mahnung', '2. Mahnung'].find((s) => !aktive.includes(s)) ?? null;
@@ -110,7 +123,7 @@ async function drucken() {
 }
 async function festschreiben() {
   await editor.value?.alleSpeichern();
-  store.festschreiben(r.value.id);
+  store.festschreiben(r.value.id, stopp(punkte.value));
 }
 function zeigePdf() {
   editor.value?.alleSpeichern();
@@ -148,12 +161,14 @@ function zeigePdf() {
 
         <div class="mt-4 space-y-2">
           <template v-if="r.status === 'Entwurf'">
-            <button v-if="darfBuchen" class="btn w-full justify-center" :class="frage === 'fest' ? 'btn-primary' : 'btn-primary'" @click="bestaetigt('fest', festschreiben)"><Lock :size="16" /> {{ frage === 'fest' ? 'Wirklich festschreiben?' : 'Festschreiben' }}</button>
+            <RechnungPruefung :punkte="punkte" :kunde-id="r.kundeId" />
+            <button v-if="darfBuchen" class="btn w-full justify-center" :class="stopp(punkte) ? '!border-accent !text-accent' : 'btn-primary'" @click="bestaetigt('fest', festschreiben)"><Lock :size="16" /> {{ frage === 'fest' ? (stopp(punkte) ? 'Wirklich trotz Warnung?' : 'Wirklich festschreiben?') : stopp(punkte) ? 'Trotzdem festschreiben' : 'Festschreiben' }}</button>
             <p v-else class="text-xs text-mute">Festschreiben darf nur die Buchhaltung.</p>
             <p class="text-xs text-mute">Beim Festschreiben bekommt die Rechnung ihre lückenlose Nummer und das heutige Datum. Danach lässt sie sich nur noch stornieren.</p>
             <button class="btn w-full justify-center !text-mute" @click="bestaetigt('weg', verwerfen)"><Trash2 :size="16" /> {{ frage === 'weg' ? 'Wirklich verwerfen?' : 'Entwurf verwerfen' }}</button>
           </template>
           <template v-if="mitNummer">
+            <p v-if="!r.eRechnung?.zugferd && r.status !== 'Storniert'" class="flex items-start gap-2 rounded-xl border border-accent/50 bg-accent-soft px-3 py-2 text-xs text-accent" role="alert"><TriangleAlert :size="15" class="mt-0.5 shrink-0" /><span><strong>Keine E-Rechnung,</strong> nur ein normales PDF. {{ r.eRechnung?.hinweis || 'Bitte unten erzeugen.' }}</span></p>
             <button class="btn w-full justify-center" :class="r.gesendetAm ? '' : 'btn-primary'" @click="mailOffen = true"><Send :size="16" /> {{ r.gesendetAm ? 'Erneut per Mail senden' : 'Per Mail senden' }}</button>
             <p v-if="r.gesendetAm" class="flex items-start gap-1.5 text-xs text-mute"><MailCheck :size="14" class="mt-0.5 shrink-0 text-ok" /> Gesendet am {{ zeitpunkt(r.gesendetAm) }} an {{ r.gesendetAn }}</p>
             <VersandBeleg v-if="r.gesendetAm" typ="Rechnung" :name="r.id" :stand="r.gesendetAm" />
@@ -181,6 +196,10 @@ function zeigePdf() {
           <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><DatumFeld v-model="form.rechnungsdatum" /></label>
           <NumField v-model="form.zahlungszielTage" label="Zahlungsziel" unit="Tage" :decimals="0" />
           <label class="col-span-2 block"><span class="label mb-1 block">Bestellnummer des Kunden</span><BestellnrFeld v-model="form.kundenbestellnr" :kunde-id="r.kundeId" /></label>
+          <div class="col-span-2">
+            <label v-if="r.leistungFrei" class="block"><span class="label mb-1 block">Leistungsdatum (nur ohne Lieferschein)</span><DatumFeld v-model="form.leistungsdatum" /></label>
+            <p class="mt-1 text-xs text-mute">Leistungsdatum auf der Rechnung: <span class="text-ink">{{ r.leistungText || (r.leistungBis ? (r.leistungVon === r.leistungBis ? de(r.leistungBis) : `${de(r.leistungVon)} – ${de(r.leistungBis)}`) : 'fehlt') }}</span><template v-if="!r.leistungFrei"> (aus den Lieferscheinen)</template></p>
+          </div>
           <BankWahl v-model="form.bankIban" :text="r.zahlungshinweis" class="col-span-2" />
         </div>
         <p class="mt-3 text-xs text-mute">{{ speichert ? 'Wird gespeichert …' : 'Änderungen werden gleich gespeichert und im Blatt gezeigt.' }} Einleitung, Hinweise zu den Positionen und Bemerkung schreibst du direkt im Blatt.</p>
@@ -225,8 +244,9 @@ function zeigePdf() {
       <section v-if="festgeschrieben && darfBuchen" class="card p-5">
         <h3 class="mb-2 flex items-center gap-2 text-sm font-semibold"><Undo2 :size="16" class="text-accent" /> Stornieren</h3>
         <p class="mb-2 text-xs text-mute">Erzeugt eine Stornorechnung mit eigener Nummer. Menge und Sonderkosten sind danach im Auftrag wieder frei.</p>
-        <input v-model="stornoGrund.rechnung" class="field" placeholder="Grund (Pflicht)" />
-        <button class="btn mt-2 w-full justify-center" :class="frage === 'storno' ? '!border-accent !bg-accent-soft !text-accent' : '!text-mute'" :disabled="!stornoGrund.rechnung.trim()" @click="bestaetigt('storno', stornieren)">{{ frage === 'storno' ? 'Wirklich stornieren?' : 'Rechnung stornieren' }}</button>
+        <RechnungPruefung :punkte="stornoPunkte" :kunde-id="r.kundeId" class="mb-2" />
+        <input v-model="stornoGrund.rechnung" class="field" placeholder="Grund (Pflicht)" @focus="stornoPruefen" />
+        <button class="btn mt-2 w-full justify-center" :class="frage === 'storno' ? '!border-accent !bg-accent-soft !text-accent' : '!text-mute'" :disabled="!stornoGrund.rechnung.trim()" @click="bestaetigt('storno', stornieren)">{{ frage === 'storno' ? (stopp(stornoPunkte) ? 'Wirklich ohne E-Rechnung stornieren?' : 'Wirklich stornieren?') : 'Rechnung stornieren' }}</button>
       </section>
       <section v-if="r.stornoZu || r.storniertDurch" class="card p-5 text-sm">
         <p v-if="r.stornoZu">Stornorechnung zu <RouterLink :to="`/rechnungen/${r.stornoZu}`" class="text-accent hover:underline tnum">{{ store.rechnung(r.stornoZu)?.nummer || r.stornoZu }}</RouterLink>. Grund: {{ r.stornoGrund }}</p>

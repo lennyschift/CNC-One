@@ -16,6 +16,7 @@ import { eur } from '../lib/format.js';
 import { useUi } from '../stores/ui.js';
 import DatumFeld from '../components/DatumFeld.vue';
 import MailFeld from '../components/MailFeld.vue';
+import ERechnungAngaben from '../components/ERechnungAngaben.vue';
 
 const route = useRoute();
 const router = useRouter();
@@ -27,7 +28,7 @@ const speichert = ref(false);
 function lieferantenLaden() { repo.lieferanten.liste().then((l) => { lieferanten.value = l; }).catch(() => {}); }
 lieferantenLaden();
 
-const FELDER = ['lieferantId', 'lieferantName', 'lieferantUstId', 'rechnungsnr', 'rechnungsdatum', 'faelligAm', 'art', 'netto', 'steuer', 'brutto', 'waehrung', 'iban', 'bestellreferenz', 'bemerkung', 'positionen'];
+const FELDER = ['lieferantId', 'lieferantName', 'lieferantUstId', 'rechnungsnr', 'rechnungsdatum', 'faelligAm', 'leistungVon', 'leistungBis', 'art', 'netto', 'steuer', 'brutto', 'waehrung', 'iban', 'bestellreferenz', 'bemerkung', 'positionen'];
 function setzen(x) {
   r.value = x;
   form.value = JSON.parse(JSON.stringify(Object.fromEntries(FELDER.map((k) => [k, x[k]]))));
@@ -41,10 +42,12 @@ watch(() => route.params.id, (id) => { if (id) laden(); }, { immediate: true });
 const neu = computed(() => r.value?.status === 'Neu');
 const geaendert = computed(() => r.value && JSON.stringify(form.value) !== JSON.stringify(Object.fromEntries(FELDER.map((k) => [k, r.value[k]]))));
 const summePos = computed(() => Math.round((form.value?.positionen ?? []).reduce((n, p) => n + (Number(p.betrag) || 0), 0) * 100) / 100);
-const posAbweichung = computed(() => form.value?.positionen?.length && Math.abs(summePos.value - (form.value.netto || 0)) > 0.02);
+// Zu- und Abschläge auf die ganze Rechnung (z. B. Fracht, Rabatt) gehören zum Netto dazu
+const zuAbschlaege = computed(() => Math.round((r.value?.angaben?.zuAbschlaege ?? []).reduce((n, z) => n + (Number(z.betrag) || 0), 0) * 100) / 100);
+const posAbweichung = computed(() => form.value?.positionen?.length && Math.abs(summePos.value + zuAbschlaege.value - (form.value.netto || 0)) > 0.02);
 const rechenfehler = computed(() => form.value && Math.abs((form.value.netto || 0) + (form.value.steuer || 0) - (form.value.brutto || 0)) > 0.02);
 function steuerRechnen() { form.value.steuer = Math.round((form.value.netto || 0) * 19) / 100; form.value.brutto = Math.round(((form.value.netto || 0) + form.value.steuer) * 100) / 100; }
-function nettoAusPositionen() { form.value.netto = summePos.value; steuerRechnen(); }
+function nettoAusPositionen() { form.value.netto = Math.round((summePos.value + zuAbschlaege.value) * 100) / 100; steuerRechnen(); }
 // Betrag einer Zeile aus Menge × Einzelpreis, wenn er noch fehlt
 function betragRechnen(p) { if (Number(p.menge) && Number(p.einzelpreis)) p.betrag = Math.round(p.menge * p.einzelpreis * 100) / 100; }
 function zeileDazu() { form.value.positionen.push({ bezeichnung: '', menge: 1, einheit: 'Stk', einzelpreis: 0, betrag: 0, steuersatz: 19 }); }
@@ -67,6 +70,12 @@ async function status(s) {
   try {
     setzen(await call('cnc_one.api.eingangsrechnung.status_setzen', { id: r.value.id, status: s }));
     ui.toast(s === 'Neu' ? 'Wieder geöffnet' : `Als ${s.toLowerCase()} markiert`, 'ok');
+  } catch (e) { ui.toast(e.message, 'warn'); }
+}
+async function neuEinlesen() {
+  try {
+    setzen(await call('cnc_one.api.eingangsrechnung.neu_einlesen', { id: r.value.id }));
+    ui.toast('Aus dem Original neu eingelesen', 'ok');
   } catch (e) { ui.toast(e.message, 'warn'); }
 }
 const loeschFrage = ref(false);
@@ -121,7 +130,7 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
         <button v-if="['Neu', 'Geprüft'].includes(r.status)" class="btn" @click="status('Bezahlt')"><Banknote :size="15" /> Bezahlt</button>
         <button v-if="r.status === 'Neu'" class="btn !text-mute" @click="status('Abgelehnt')"><XCircle :size="15" /> Ablehnen</button>
         <button v-if="r.status !== 'Neu'" class="btn !text-mute" @click="status('Neu')"><RotateCcw :size="15" /> Wieder öffnen</button>
-        <button v-if="r.status === 'Neu'" class="btn !text-mute" :class="loeschFrage ? '!border-accent !text-accent' : ''" @click="loeschen" @blur="loeschFrage = false"><Trash2 :size="15" /> {{ loeschFrage ? 'Wirklich löschen?' : 'Löschen' }}</button>
+        <button v-if="r.loeschbar" class="btn !text-mute" title="Nur für falsche Dateien. Eine echte Rechnung bitte ablehnen, sie muss aufbewahrt werden." :class="loeschFrage ? '!border-accent !text-accent' : ''" @click="loeschen" @blur="loeschFrage = false"><Trash2 :size="15" /> {{ loeschFrage ? 'Keine echte Rechnung? Löschen' : 'Löschen' }}</button>
       </div>
     </div>
 
@@ -183,9 +192,11 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
             <label class="block"><span class="label mb-1 block">Rechnungsnummer</span><input v-model="form.rechnungsnr" class="field tnum" :class="!form.rechnungsnr ? '!border-warn' : ''" /></label>
             <label class="block"><span class="label mb-1 block">Rechnungsdatum</span><DatumFeld v-model="form.rechnungsdatum" :class="!form.rechnungsdatum ? '!border-warn' : ''" /></label>
             <label class="block"><span class="label mb-1 block">Fällig am</span><DatumFeld v-model="form.faelligAm" /></label>
+            <label class="block"><span class="label mb-1 block">Leistung von</span><DatumFeld v-model="form.leistungVon" /></label>
+            <label class="block"><span class="label mb-1 block">Leistung bis (Lieferdatum)</span><DatumFeld v-model="form.leistungBis" :class="!form.leistungBis ? '!border-warn' : ''" /></label>
             <label class="block"><span class="label mb-1 block">Art</span><select v-model="form.art" class="field"><option>Rechnung</option><option>Gutschrift</option></select></label>
             <label class="block"><span class="label mb-1 block">Unsere Bestellung</span><input v-model="form.bestellreferenz" class="field tnum" /></label>
-            <label class="block"><span class="label mb-1 block">IBAN des Lieferanten</span><input v-model="form.iban" class="field tnum" /></label>
+            <label class="col-span-2 block"><span class="label mb-1 block">IBAN des Lieferanten</span><input v-model="form.iban" class="field tnum" /></label>
           </fieldset>
         </section>
 
@@ -209,10 +220,10 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
               <tbody :class="!neu ? 'pointer-events-none' : ''">
                 <tr v-for="(p, i) in form.positionen" :key="i" class="zeile border-b border-line/70 align-middle">
                   <td class="py-1 pl-5 pr-1 text-xs text-mute tnum">{{ i + 1 }}</td>
-                  <td class="px-1 py-1"><input v-model="p.bezeichnung" class="zelle w-full" :disabled="!neu" /></td>
-                  <td class="px-1 py-1"><NumField v-model="p.menge" :decimals="2" class="zahl" @update:model-value="betragRechnen(p)" /></td>
+                  <td class="px-1 py-1"><textarea v-model="p.bezeichnung" rows="1" class="zelle block w-full resize-none [field-sizing:content] [overflow-wrap:anywhere]" :disabled="!neu" @keydown.enter.prevent /><div v-if="p.artikelnr || p.beschreibung" class="whitespace-pre-line px-1.5 pb-1 text-xs text-mute [overflow-wrap:anywhere]"><span v-if="p.artikelnr" class="tnum">Art.-Nr. {{ p.artikelnr }}{{ p.beschreibung ? '\n' : '' }}</span>{{ p.beschreibung }}</div></td>
+                  <td class="px-1 py-1"><NumField v-model="p.menge" :decimals="3" :min="-1e9" class="zahl" @update:model-value="betragRechnen(p)" /></td>
                   <td class="px-1 py-1"><input v-model="p.einheit" class="zelle w-full" :disabled="!neu" /></td>
-                  <td class="px-1 py-1"><NumField v-model="p.einzelpreis" :decimals="2" :min="-1e9" class="zahl" @update:model-value="betragRechnen(p)" /></td>
+                  <td class="px-1 py-1"><NumField v-model="p.einzelpreis" :decimals="4" :min="-1e9" class="zahl" @update:model-value="betragRechnen(p)" /></td>
                   <td class="px-1 py-1"><NumField v-model="p.steuersatz" :decimals="0" class="zahl" /></td>
                   <td class="px-1 py-1"><NumField v-model="p.betrag" :min="-1e9" class="zahl font-medium" /></td>
                   <td class="pr-3 text-right"><button v-if="neu" type="button" class="text-mute opacity-0 transition hover:text-accent [.zeile:hover_&]:opacity-100" title="Zeile entfernen" @click="form.positionen.splice(i, 1)"><Trash2 :size="14" /></button></td>
@@ -227,6 +238,7 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
             <fieldset :disabled="!neu" class="m-0 ml-auto grid w-full max-w-[340px] grid-cols-[1fr_150px] items-center gap-x-3 gap-y-1.5 border-0 p-0 text-sm">
               <template v-if="form.positionen.length">
                 <span class="text-mute">Summe der Positionen</span><span class="pr-2 text-right tnum" :class="posAbweichung ? 'text-warn' : 'text-mute'">{{ eur(summePos) }}</span>
+                <template v-if="zuAbschlaege"><span class="text-mute">Zu- und Abschläge</span><span class="pr-2 text-right tnum text-mute">{{ eur(zuAbschlaege) }}</span></template>
               </template>
               <span class="flex items-center gap-2">Netto <button v-if="neu && posAbweichung" type="button" class="text-[11px] text-accent hover:underline" title="Netto = Summe der Positionen, USt 19 % und Brutto mitrechnen" @click="nettoAusPositionen">aus Positionen</button></span>
               <NumField v-model="form.netto" unit="€" :min="-1e9" class="zahl" />
@@ -234,11 +246,14 @@ const de = (iso) => (iso ? new Date(iso).toLocaleString('de-DE', { day: '2-digit
               <NumField v-model="form.steuer" unit="€" :min="-1e9" class="zahl" />
               <span class="border-t border-line pt-1.5 font-semibold">Brutto</span>
               <div class="border-t border-line pt-1.5"><NumField v-model="form.brutto" unit="€" :min="-1e9" class="zahl font-semibold" /></div>
+              <template v-if="Math.abs(r.zahlbetrag - r.brutto) > 0.004"><span class="font-semibold">Zu zahlen</span><span class="pr-2 text-right font-semibold tnum">{{ eur(r.zahlbetrag) }}</span></template>
               <p v-if="rechenfehler" class="col-span-2 text-right text-xs text-warn">Netto + USt ergibt nicht den Bruttobetrag.</p>
-              <p v-if="posAbweichung" class="col-span-2 text-right text-xs text-warn">Die Positionen ergeben {{ eur(summePos) }}, netto steht {{ eur(form.netto) }} (z. B. Zu- oder Abschläge).</p>
+              <p v-if="posAbweichung" class="col-span-2 text-right text-xs text-warn">Die Positionen ergeben {{ eur(summePos + zuAbschlaege) }}, netto steht {{ eur(form.netto) }}.</p>
             </fieldset>
           </div>
         </section>
+
+        <ERechnungAngaben v-if="['ZUGFeRD', 'XRechnung'].includes(r.format)" :rechnung="r" @neu-einlesen="neuEinlesen" />
 
         <section class="card p-5">
           <label class="block"><span class="label mb-1 block">Bemerkung (intern)</span><textarea v-model="form.bemerkung" rows="2" class="field resize-y text-sm" /></label>

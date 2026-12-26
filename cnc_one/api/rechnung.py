@@ -27,6 +27,13 @@ def _zahlung_ui(z):
 	return {"id": z.name, "betrag": z.betrag or 0, "datum": datum(z.datum), "referenz": z.referenz or "", "konto": z.konto or "", "storniert": bool(z.storniert), "stornoGrund": z.storno_grund or "", "benutzer": z.benutzer or ""}
 
 
+def _pruefung(doc):
+	"""Warnungen am Entwurf: was für die E-Rechnung fehlt oder vor dem Festschreiben zu klären ist (api/erechnung.py)."""
+	from cnc_one.api.erechnung import pruefung
+
+	return pruefung(doc)
+
+
 def _refs(p):
 	"""Lieferscheine einer Rechnungsposition: [{ lieferschein, menge }]."""
 	return json.loads(p.lieferungen) if p.lieferungen and isinstance(p.lieferungen, str) else list(p.lieferungen or [])
@@ -83,6 +90,10 @@ def rechnung_ui(d):
 		"rechnungsdatum": datum(d.rechnungsdatum),
 		"leistungVon": datum(d.leistung_von),
 		"leistungBis": datum(d.leistung_bis),
+		"pruefung": _pruefung(d) if entwurf else [],
+		"leistungText": d.get("leistung_text") or "",
+		# ohne Lieferschein lässt sich das Leistungsdatum im Entwurf eintragen (z. B. Abholung)
+		"leistungFrei": entwurf and not any(_refs(p) for p in d.positionen),
 		"zahlungszielTage": d.zahlungsziel_tage or 0,
 		"faelligAm": datum(d.faellig_am),
 		"tageUeberfaellig": tage_ueberfaellig(d.faellig_am) if offen_status and d.faellig_am and tage_ueberfaellig(d.faellig_am) > 0 else 0,
@@ -250,8 +261,11 @@ def vorschlag(auftrag):
 		e = lieferscheine.setdefault(r.lieferschein, {"id": r.lieferschein, "status": r.status, "datum": datum(_ls_datum(r)), "positionen": []})
 		schon = je_ls.get((r.lieferschein, r.pos_key), 0)
 		e["positionen"].append({"auftragPosKey": r.pos_key, "menge": r.menge, "berechnet": schon, "frei": max(0, r.menge - schon)})
+	kunde = frappe.get_doc("Kunde", auf.kunde)
+	warnungen = [{"art": "fehlt", "stopp": True, "text": _("Beim Kunden fehlen PLZ, Ort oder ein gültiges Land in der Rechnungsadresse. So entsteht keine E-Rechnung, nur ein normales PDF.")}] \
+		if empfaenger_unvollstaendig(kaeufer_felder(kunde)) else []
 	return {
-		"auftragId": auf.name, "kundeId": auf.kunde, "kundeName": auf.kunde_name,
+		"warnungen": warnungen, "auftragId": auf.name, "kundeId": auf.kunde, "kundeName": auf.kunde_name,
 		"positionen": positionen, "lieferscheine": list(lieferscheine.values()),
 		# Konto für die Überweisung: Vorgabe des Kunden, sonst die erste Bank
 		"bankIban": iban_kurz((bank_waehlen(firma_ui()["banken"], frappe.db.get_value("Kunde", auf.kunde, "bank_iban")) or {}).get("iban")),
@@ -276,7 +290,20 @@ def kaeufer_felder(kunde):
 	}
 
 
-def _rechnungsadresse(kunde):
+def empfaenger_unvollstaendig(doc):
+	"""Fehlen an der Rechnung PLZ, Ort oder ein gültiges Land des Kunden?"""
+	return not (doc.get("kunde_plz") or "").strip() or not (doc.get("kunde_ort") or "").strip() or not erechnung.laendercode(doc.get("kunde_land"))
+
+
+def empfaenger_ergaenzen(doc):
+	"""Fehlte die Anschrift beim Anlegen, gilt die inzwischen beim Kunden eingetragene (vor dem Festschreiben)."""
+	if empfaenger_unvollstaendig(doc) and doc.kunde:
+		kunde = frappe.get_doc("Kunde", doc.kunde)
+		doc.update(kaeufer_felder(kunde))
+		doc.rechnungsadresse = "\n".join(rechnungsadresse(kunde))
+
+
+def rechnungsadresse(kunde):
 	a = _adresse_des_kunden(kunde)
 	zeilen = [kunde.kundenname]
 	if a:
@@ -372,7 +399,7 @@ def anlegen(auftrag, art, mengen=None, rechnungsdatum=None, bemerkung="", bank_i
 	doc.rechnungsdatum = getdate(rechnungsdatum or today())
 	doc.zahlungsziel_tage = kunde.zahlungsziel_tage or firma["zahlungszielTage"]
 	doc.kundenbestellnr = auf.kundenbestellnr or ""
-	doc.rechnungsadresse = "\n".join(_rechnungsadresse(kunde))
+	doc.rechnungsadresse = "\n".join(rechnungsadresse(kunde))
 	doc.kunde_ust_id = kunde.ust_id or ""
 	doc.leitweg_id = kunde.leitweg_id or ""
 	doc.update(kaeufer_felder(kunde))
@@ -421,8 +448,7 @@ def anlegen(auftrag, art, mengen=None, rechnungsdatum=None, bemerkung="", bank_i
 				"zeilen_id": f"{nr}.{k}", "art": "Sonderkosten", "bezeichnung": f"{kz.bezeichnung} ({p.bezeichnung})", "menge": 1, "einheit": "pauschal",
 				"einzelpreis": kz.betrag or 0, "netto": r2(kz.betrag), "auftragsposition_key": p.position_key, "auftragskosten_name": kz.name,
 			})
-	doc.leistung_von = min(daten) if daten else doc.rechnungsdatum
-	doc.leistung_bis = max(daten) if daten else doc.rechnungsdatum
+	_leistung_setzen(doc, daten)
 	doc.netto, doc.steuerbetrag, doc.brutto = summen(netto_zeilen, satz)
 	doc.bezahlt = 0
 	doc.offen = doc.brutto
@@ -435,6 +461,23 @@ def _geladen(id):
 	doc = frappe.get_doc("Rechnung", id)
 	doc.check_permission("write")
 	return doc
+
+
+def _leistung_setzen(doc, tage):
+	"""Leistungsdatum aus den Lieferscheinen. Ohne Lieferung gibt es keins; dann steht der voraussichtliche Termin aus dem
+	Auftrag als Text auf der Rechnung, oder das von Hand eingetragene Datum gilt. True, wenn sich etwas änderte."""
+	vorher = (str(doc.leistung_von or ""), str(doc.leistung_bis or ""), doc.get("leistung_text") or "", str(doc.get("leistung_termin") or ""))
+	doc.leistung_text, doc.leistung_termin = "", None
+	if tage:
+		doc.leistung_von, doc.leistung_bis = getdate(min(tage)), getdate(max(tage))
+	elif not doc.leistung_von:
+		keys = {p.auftragsposition_key for p in doc.positionen if p.art == "Bauteil"}
+		termine = [getdate(t) for k, t in frappe.get_all("Auftragsposition", filters={"parent": doc.auftrag, "parenttype": "Auftrag"}, fields=["position_key", "liefertermin"], as_list=True) if k in keys and t]
+		doc.leistung_bis = None
+		if termine:
+			doc.leistung_termin = max(termine)
+			doc.leistung_text = f"noch nicht geliefert, voraussichtlich {_datum_de(min(termine))}" + (f" bis {_datum_de(max(termine))}" if min(termine) != max(termine) else "")
+	return vorher != (str(doc.leistung_von or ""), str(doc.leistung_bis or ""), doc.leistung_text, str(doc.leistung_termin or ""))
 
 
 def lieferungen_auffrischen(doc):
@@ -453,6 +496,7 @@ def lieferungen_auffrischen(doc):
 	daten = {ls: f["datum"] for (ls, _k), f in frei.items()}
 	geaendert = False
 	tage = []
+	von_hand = bool(doc.leistung_von) and not any(_refs(p) for p in doc.positionen) and not any(f["frei"] for f in frei.values())
 	for p in doc.positionen:
 		if p.art != "Bauteil":
 			continue
@@ -479,14 +523,13 @@ def lieferungen_auffrischen(doc):
 				p.serien_text = ", ".join(serien)
 				geaendert = True
 		text = _lieferungen_text(refs, rest, daten)
+		if von_hand and not refs:
+			text = ""  # das Leistungsdatum steht oben, einen Lieferschein gibt es nicht
 		if text != (p.lieferungen_text or ""):
 			p.lieferungen_text = text
 			geaendert = True
 		tage += [daten[x["lieferschein"]] for x in refs if daten.get(x["lieferschein"])]
-	if tage and (getdate(doc.leistung_von) != getdate(min(tage)) or getdate(doc.leistung_bis) != getdate(max(tage))):
-		doc.leistung_von, doc.leistung_bis = getdate(min(tage)), getdate(max(tage))
-		geaendert = True
-	return geaendert
+	return _leistung_setzen(doc, tage) or geaendert
 
 
 @frappe.whitelist(methods=["POST"])
@@ -510,6 +553,11 @@ def speichern(id, felder):
 		if felder["bankIban"] and (not bank or iban_kurz(bank["iban"]) != iban_kurz(felder["bankIban"])):
 			frappe.throw(_("Diese Bankverbindung gibt es in den Firmendaten nicht."))
 		doc.bank_iban = iban_kurz((bank or {}).get("iban"))
+	if "leistungsdatum" in felder and not any(_refs(p) for p in doc.positionen):
+		tag = getdate(felder["leistungsdatum"]) if felder["leistungsdatum"] else None
+		if tag and tag > getdate(today()):
+			frappe.throw(_("Das Leistungsdatum liegt in der Zukunft. Ist noch nicht geliefert, bitte leer lassen; dann steht der Liefertermin aus dem Auftrag auf der Rechnung."))
+		doc.leistung_von = doc.leistung_bis = tag
 	doc.faellig_am = faellig_am(doc.rechnungsdatum, doc.zahlungsziel_tage)
 	lieferungen_auffrischen(doc)
 	doc.save()
@@ -544,6 +592,7 @@ def _hash_inhalt(d):
 		# der Hinweis zur Position nur, wenn es einen gibt (die Prüfsumme älterer Rechnungen bleibt gleich)
 		"positionen": [[p.zeilen_id, p.art, p.bezeichnung, p.menge, p.einzelpreis, p.netto, p.lieferungen_text, p.serien_text] + ([p.hinweis] if p.get("hinweis") else []) for p in d.positionen],
 		"firma": d.firma_snapshot,
+		**({"leistung": d.leistung_text} if d.get("leistung_text") else {}),
 	})
 
 
@@ -560,9 +609,16 @@ def _erechnung(doc):
 	ablage.erzeugen_sicher(doc)
 
 
+def _anhalten(punkte, trotzdem):
+	stopp = [p["text"] for p in punkte if p["stopp"]]
+	if stopp and not frappe.utils.cint(trotzdem):
+		frappe.throw("<br>".join(stopp), title=_("Bitte zuerst klären"))
+
+
 @frappe.whitelist(methods=["POST"])
-def festschreiben(id):
+def festschreiben(id, trotzdem=0):
 	"""Schreibt den Entwurf fest: lückenlose Rechnungsnummer, Rechnungsdatum heute, Firmendaten als Snapshot, Prüfsumme.
+	Fehlt etwas Wichtiges (z. B. PLZ des Kunden, dann gäbe es keine E-Rechnung), hält es an, bis `trotzdem` gesetzt ist.
 	Danach ist die Rechnung unveränderlich, Korrektur nur per Storno."""
 	frappe.only_for(BUCHHALTUNG)
 	doc = _geladen(id)
@@ -579,7 +635,9 @@ def festschreiben(id):
 			schon = frappe.db.get_value("Auftragskosten", z.auftragskosten_name, "abgerechnet_in")
 			if schon and schon != doc.name:
 				frappe.throw(_("Die Sonderkosten {0} sind schon in {1} abgerechnet.").format(z.bezeichnung, schon))
+	empfaenger_ergaenzen(doc)
 	lieferungen_auffrischen(doc)
+	_anhalten(_pruefung(doc), trotzdem)
 	daten = _ls_daten([x["lieferschein"] for p in doc.positionen for x in _refs(p)])
 	for z in doc.positionen:
 		z.lieferungen_text = _mit_datum(z.lieferungen_text, daten) if z.lieferungen_text else z.lieferungen_text
@@ -587,8 +645,6 @@ def festschreiben(id):
 	heute = getdate(today())
 	doc.rechnungsdatum = heute
 	doc.faellig_am = faellig_am(heute, doc.zahlungsziel_tage)
-	doc.leistung_von = doc.leistung_von or heute
-	doc.leistung_bis = doc.leistung_bis or heute
 	doc.rechnungsnummer = nummernkreis.rechnungsnummer(heute.year)
 	doc.firma_snapshot = json.dumps(firma, ensure_ascii=False)
 	doc.zahlungshinweis = _zahlungshinweis(firma, doc.rechnungsnummer, doc)
@@ -607,8 +663,9 @@ def festschreiben(id):
 
 
 @frappe.whitelist(methods=["POST"])
-def stornieren(id, grund):
-	"""Storniert eine festgeschriebene Rechnung mit einer Stornorechnung (Gutschrift, eigene Nummer, negative Beträge).
+def stornieren(id, grund, trotzdem=0):
+	"""Auch die Stornorechnung muss eine E-Rechnung sein; fehlen Angaben dafür, hält es an, bis `trotzdem` gesetzt ist.
+	Storniert eine festgeschriebene Rechnung mit einer Stornorechnung (Gutschrift, eigene Nummer, negative Beträge).
 	Die berechneten Mengen und Sonderkosten sind danach im Auftrag wieder frei, offene Mahnungen werden zurückgezogen."""
 	frappe.only_for(BUCHHALTUNG)
 	if not (grund or "").strip():
@@ -616,6 +673,9 @@ def stornieren(id, grund):
 	orig = _geladen(id)
 	if orig.status not in FESTGESCHRIEBEN:
 		frappe.throw(_("Nur eine festgeschriebene Rechnung lässt sich stornieren."))
+	from cnc_one.api.erechnung import pruefung
+
+	_anhalten(pruefung(orig, storno=True), trotzdem)
 	heute = getdate(today())
 	s = frappe.new_doc("Rechnung")
 	for f in ("kunde", "auftrag", "kundenbestellnr", "rechnungsadresse", "kunde_ust_id", "leitweg_id", "kunde_email", "kunde_strasse", "kunde_plz", "kunde_ort", "kunde_land",
@@ -626,7 +686,9 @@ def stornieren(id, grund):
 	s.storno_zu = orig.name
 	s.storno_grund = grund.strip()
 	s.rechnungsdatum = heute
-	s.leistung_von = s.leistung_bis = heute
+	# das Leistungsdatum ist das der stornierten Rechnung, nicht der Tag des Stornos
+	s.leistung_von, s.leistung_bis, s.leistung_text = orig.leistung_von, orig.leistung_bis, orig.get("leistung_text")
+	empfaenger_ergaenzen(s)
 	s.zahlungsziel_tage = 0
 	s.faellig_am = heute
 	s.einleitung = f"Stornorechnung zur Rechnung {orig.rechnungsnummer} vom {orig.rechnungsdatum.strftime('%d.%m.%Y')}. Grund: {grund.strip()}"
@@ -634,7 +696,7 @@ def stornieren(id, grund):
 		s.append("positionen", {
 			"zeilen_id": z.zeilen_id, "art": z.art, "bauteil": z.bauteil, "teilenummer": z.teilenummer, "bezeichnung": z.bezeichnung, "zeichnungsnr": z.zeichnungsnr,
 			"menge": -(z.menge or 0), "einheit": z.einheit, "einzelpreis": z.einzelpreis, "netto": -(z.netto or 0),
-			"lieferungen_text": z.lieferungen_text, "serien_text": z.serien_text,
+			"lieferungen_text": z.lieferungen_text, "serien_text": z.serien_text, "hinweis": z.get("hinweis"),
 		})
 	s.netto, s.steuerbetrag, s.brutto = -orig.netto, -orig.steuerbetrag, -orig.brutto
 	s.bezahlt = 0

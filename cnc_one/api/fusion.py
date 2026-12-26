@@ -10,11 +10,12 @@ unter public/fusion/CNCOne), das alle zwei Sekunden fragt, ob etwas zu öffnen i
 
 Zurück aus Fusion: Das geöffnete Modell weiß, zu welchem Bauteil bzw. Fertigungsbauteil es gehört (`ziel` am Auftrag). Das
 Add-in fragt mit `ziele` nach den Arbeitsgängen und schickt mit `senden` das fertige CNC-Programm und das Rüstblatt (Bild
-der Aufspannung) an den Arbeitsgang; verteilt wird in api/programm.py (`verteilen`).
+der Aufspannung) an den Arbeitsgang; verteilt wird in api/programm.py (`verteilen`). Hat das Bauteil noch keinen eigenen
+Arbeitsgang, bietet `ziele` den Arbeitsplan aus dem Angebot oder die Arbeitsgangarten an; `plan_anlegen` legt ihn an.
 
 Schlüssel: Jeder PC bekommt beim Einrichten einen eigenen Fusion-Schlüssel (Doctype „Fusion Zugang“). Er gilt nur für
-`abholen`, `datei` (nur Modelle, die gerade an Fusion geschickt wurden), `ziele`, `senden` und `fassung`, nicht für den Rest
-des ERP, und lässt sich je PC sperren. Gespeichert wird nur sein Fingerabdruck
+`abholen`, `datei` (nur Modelle, die gerade an Fusion geschickt wurden), `ziele`, `plan_anlegen` (nur wo es noch keinen
+eigenen Arbeitsgang gibt), `senden` und `fassung`, nicht für den Rest des ERP, und lässt sich je PC sperren. Gespeichert wird nur sein Fingerabdruck
 (SHA-256); den Schlüssel selbst sieht der Benutzer einmal im Einrichtungsbefehl, danach steht er nur auf dem PC."""
 
 import hashlib
@@ -29,7 +30,7 @@ from frappe import _
 from frappe.utils import get_datetime, now_datetime
 
 from cnc_one.api import programm
-from cnc_one.api.stamm import nur_cnc
+from cnc_one.api.stamm import arbeitsgang_zeile, nur_cnc
 from cnc_one.logic import programm as regel
 
 WARTEN_SEK = 120  # so lange wartet ein Modell auf Fusion
@@ -89,6 +90,36 @@ def _ziel_daten(z):
 	zeilen = doc.arbeitsgaenge if z.fb else doc.arbeitsplan
 	ags = [{"id": a.ag_id or a.name, "nr": n, "name": a.bezeichnung or "", "maschine": a.maschine or ""} for n, a in enumerate(zeilen, start=1) if (a.typ or "Intern") == "Intern"]
 	return {"bauteil": z.bauteil or "", "fb": z.fb or "", "revision": z.revision or "", "teilenummer": t.teilenummer or "", "bezeichnung": t.bezeichnung or "", "ags": ags}
+
+
+def _plan_aus_angebot(bauteil):
+	"""Der zuletzt kalkulierte Arbeitsplan des Bauteils (Workbench), wenn er eigene Arbeitsgänge hat, sonst []."""
+	zeilen = frappe.db.sql(
+		"""select ap.kalkulation from `tabAngebotsposition` ap join `tabAngebot` a on a.name = ap.parent
+		where ap.bauteil = %s order by a.creation desc, ap.idx desc""", (bauteil,))
+	for (roh,) in zeilen:
+		plan = [a for a in (frappe.parse_json(roh) or {}).get("arbeitsgaenge") or [] if a.get("name")] if roh else []
+		if any(a.get("typ") != "fremd" for a in plan) and all(a.get("id") for a in plan):
+			return plan
+	return []
+
+
+def _eigene_arten():
+	"""Arbeitsgangarten, an die ein CNC-Programm gehören kann; Fräsen und Drehen zuerst."""
+	namen = frappe.get_all("Arbeitsgangart", filters={"aktiv": 1, "typ": "Intern", "serie": 0}, pluck="bezeichnung", order_by="creation asc")
+	return sorted(namen, key=lambda n: not any(x in n.lower() for x in ("fräs", "dreh")))
+
+
+def _ohne_plan(d):
+	"""Bauteil ohne eigenen Arbeitsgang: Was kann das Add-in anbieten? Mit kalkuliertem Arbeitsplan dessen Arbeitsgänge
+	(`ausAngebot`): Ein einzelner leerer Arbeitsgang am Bauteil würde diesen Plan sonst im Auftrag verdrängen. Sonst `arten`."""
+	if d["ags"] or d["fb"]:
+		return d
+	plan = [] if frappe.db.exists("Arbeitsgang Plan", {"parent": d["bauteil"], "parenttype": "Bauteil"}) else _plan_aus_angebot(d["bauteil"])
+	if plan:
+		ags = [{"id": a["id"], "nr": n, "name": a["name"], "maschine": a.get("maschine") or ""} for n, a in enumerate(plan, start=1) if a.get("typ") != "fremd"]
+		return {**d, "ags": ags, "ausAngebot": True}
+	return {**d, "arten": _eigene_arten()}
 
 
 def _verknuepfung(bauteil="", fb=""):
@@ -279,7 +310,7 @@ def ziele(suche="", bauteil="", fb=""):
 	if fb or bauteil:
 		if not frappe.db.exists("Fertigungsbauteil" if fb else "Bauteil", fb or bauteil):
 			return []
-		return [_ziel_daten(programm._ziel("" if fb else bauteil, fb))]
+		return [_ohne_plan(_ziel_daten(programm._ziel("" if fb else bauteil, fb)))]
 	suche = " ".join((suche or "").split())
 	if len(suche) < 3:
 		return []
@@ -287,7 +318,44 @@ def ziele(suche="", bauteil="", fb=""):
 	oder = [["teilenummer", "like", muster], ["bezeichnung", "like", muster]]
 	fbs = frappe.get_list("Fertigungsbauteil", filters={"status": ["!=", "Fertig"]}, or_filters=[*oder, ["name", "like", muster]], pluck="name", order_by="creation desc", limit=10)
 	teile = frappe.get_list("Bauteil", or_filters=oder, pluck="name", order_by="modified desc", limit=10)
-	return [_ziel_daten(programm._ziel("", n)) for n in fbs] + [_ziel_daten(programm._ziel(n)) for n in teile]
+	return [_ziel_daten(programm._ziel("", n)) for n in fbs] + [_ohne_plan(_ziel_daten(programm._ziel(n))) for n in teile]
+
+
+@frappe.whitelist(allow_guest=True, methods=["POST"])
+def plan_anlegen(bauteil, namen=""):
+	"""Bauteil ohne eigenen Arbeitsgang: vor dem Senden den Arbeitsplan anlegen. Ohne `namen` den aus dem Angebot, sonst je
+	Name (JSON-Liste von Arbeitsgangarten) einen Arbeitsgang ohne Zeiten, vor den Fremdvergaben. Einen vorhandenen Plan
+	ändert das nie. Liefert die eigenen Arbeitsgänge."""
+	_zugang_pruefen()
+	doc = frappe.get_doc("Bauteil", bauteil, for_update=True)
+	doc.check_permission("write")
+	namen = list(dict.fromkeys(str(n) for n in (json.loads(namen) if namen else [])))
+	eigene = {(a.bezeichnung or "").lower() for a in doc.arbeitsplan if (a.typ or "Intern") == "Intern"}
+	if eigene:
+		# inzwischen angelegt (zweiter PC, Doppelklick): nur weiter, wenn es passt
+		if not namen or any(n.lower() not in eigene for n in namen):
+			frappe.throw(_("Das Bauteil hat inzwischen einen Arbeitsplan. Bitte „An CNC One senden“ neu öffnen und dort den Arbeitsgang wählen."))
+		return _ziel_daten(programm._ziel(bauteil))["ags"]
+	if namen:
+		arten = _eigene_arten()
+		for n in namen:
+			if n not in arten:
+				frappe.throw(_("Die Arbeitsgangart {0} gibt es nicht.").format(n))
+		neu = [{"name": n, "typ": "intern"} for n in namen]
+	else:
+		neu = [] if doc.arbeitsplan else _plan_aus_angebot(bauteil)
+		if not neu:
+			frappe.throw(_("Den Arbeitsplan aus dem Angebot gibt es nicht mehr. Bitte „An CNC One senden“ neu öffnen."))
+	fremd = list(doc.arbeitsplan)
+	doc.set("arbeitsplan", [])
+	for a in neu:
+		doc.append("arbeitsplan", arbeitsgang_zeile(a))
+	for a in fremd:
+		doc.append("arbeitsplan", a)
+	for i, a in enumerate(doc.arbeitsplan, start=1):
+		a.idx = i
+	doc.save()
+	return _ziel_daten(programm._ziel(bauteil))["ags"]
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
